@@ -277,7 +277,8 @@
       for (let k = 0; k < E.length; k += 4) add('trees', E, k, 4);
     }
     // lantaarns buiten de gemeentegrens weg: hun lichtpoel (ShaderMaterial) wordt niet door de diorama-rand afgeknipt
-    const R = H.areaInfo.outline, inside = (x, y) => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
+    const RS = H.areaInfo.rings || [H.areaInfo.outline], R = RS[0], in1 = (R, x, y) => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
+    const inside = (x, y) => RS.some(r => in1(r, x, y)); // los eiland (Valkenburg zonder Voerendaal) = 2 ringen
     for (let k = 0; k < P.lamps.length; k += 5) if (!R || inside(P.lamps[k], P.lamps[k + 1])) add('lamps', P.lamps, k, 5);
     for (let k = 0; k < P.benches.length; k += 4) add('benches', P.benches, k, 4);
     for (let k = 0; k < P.gear.length; k += 4) add('gear', P.gear, k, 4);

@@ -1,4 +1,4 @@
-// Parkstad 3D — interface: zoeken, categorieën, pins (OSM + eigen), infokaartje, kaartstijl, kompas.
+// Zuid-Limburg 3D — interface: zoeken, categorieën, pins (OSM + eigen), infokaartje, kaartstijl, kompas.
 (() => {
   const $ = id => document.getElementById(id);
   const gemNames = () => (H3D.areaInfo?.parts || [{ name: 'Heerlen' }]).map(p => p.name); // gemeenten die aan staan (zoeken, teksten)
@@ -471,10 +471,35 @@
   const sfeer = $('g-sfeer').querySelector('div'), stad = $('g-stad').querySelector('div'), stijl = $('g-stijl').querySelector('div');
   sfeer.innerHTML = `<h4>Licht</h4><div class="lseg">${Object.entries(LIGHTS).map(([k, l]) => `<button data-light="${k}">${l}</button>`).join('')}</div><div class="lseg"><button data-dag60 title="klok ×1440: licht volgt de zon, na 60 s terug naar nu">⏩ Dag in 60 s</button></div><h4>Seizoen</h4><div class="lseg">${Object.entries(SEASONS).map(([k, l]) => `<button data-season="${k}">${l}</button>`).join('')}</div><div class="sep2"></div><h4>Effecten</h4>${GRP.sfeer.map(fxRow).join('')}<p class="hint" id="weertxt"></p><div class="sep2"></div>${fxRow('zuinig')}`;
   stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}`; // foto/poster/miniatuur: cameraknop (blok "Camera")
-  const gemRow = g => `<label title="${g} laden (±50% meer vakken); omzetten herlaadt de pagina"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= 3 ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
+  const gemVak = g => (H3D.areaInfo?.allParts || []).find(p => p.name === g)?.only?.length || 0;
+  const gemRow = g => `<label title="${g} laden (+${gemVak(g)} vakken); omzetten herlaadt de pagina"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= 3 ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
   stad.innerHTML = GRP.stad.map(fxRow).join('')
     + (H3D.gemParts?.().length ? '<div class="sep2"></div><h4>Gebied</h4>' + H3D.gemParts().map(gemRow).join('') + '<p class="hint">Omzetten herlaadt de kaart.</p>' : '');
   stad.addEventListener('change', e => { const g = e.target.dataset?.gem; if (g) H3D.setGem(g, e.target.checked); });
+
+  // ---------- Gemeente tonen? (knop boven de wolken waar een uitgezette gemeente ligt; klik = aanzetten + herladen) ----------
+  const gemAsk = (H3D.areaInfo?.offParts || []).filter(() => !/[?&]nogem/.test(location.search)).map(p => {
+    let ax = 0, ay = 0, aa = 0; const r = p.ring; // zwaartepunt van de gemeentering
+    for (let k = 0, n = r.length; k < n; k++) { const [x0, y0] = r[k], [x1, y1] = r[(k + 1) % n], c = x0 * y1 - x1 * y0; aa += c; ax += (x0 + x1) * c; ay += (y0 + y1) * c; }
+    const short = p.name.replace(/ aan de .*/, ''), el = document.createElement('button');
+    el.className = 'gemask'; el.title = `${p.name} laden (+${(p.only || []).length} vakken); de kaart herlaadt`;
+    el.innerHTML = `<b>${short} tonen?</b><small>+${(p.only || []).length} km² · kaart herlaadt</small>`;
+    el.addEventListener('click', () => { el.classList.add('busy'); H3D.setGem(p.name, true); });
+    $('gemasks').appendChild(el);
+    return { el, x: ax / (3 * aa), y: ay / (3 * aa) };
+  });
+  const gv = new THREE.Vector3();
+  const placeGemAsk = () => {
+    if (!gemAsk.length) return;
+    const cam = H3D.camera(), W = innerWidth, Hh = innerHeight;
+    for (const g of gemAsk) {
+      gv.copy(H3D.toWorld(g.x, g.y, (H3D.baseH ?? 100) + 60)).project(cam);
+      const off = gv.z > 1 || gv.z < -1 || Math.abs(gv.x) > 0.95 || Math.abs(gv.y) > 0.95;
+      g.el.style.display = off ? 'none' : '';
+      if (!off) g.el.style.transform = `translate(${((gv.x + 1) / 2 * W).toFixed(1)}px,${((1 - gv.y) / 2 * Hh).toFixed(1)}px) translate(-50%,-50%)`;
+    }
+  };
+  H3D.on('frame', placeGemAsk);
   const showLight = () => sfeer.querySelectorAll('[data-light]').forEach(b => b.classList.toggle('on', b.dataset.light === H3D.getLight()));
   const showSeason = () => sfeer.querySelectorAll('[data-season]').forEach(b => b.classList.toggle('on', b.dataset.season === H3D.getSeason?.()));
   sfeer.addEventListener('click', e => { const b = e.target.closest('[data-light]'); if (b) { H3D.setLight(b.dataset.light); showLight(); } const z = e.target.closest('[data-season]'); if (z) { H3D.setSeason(z.dataset.season); showSeason(); } if (e.target.closest('[data-dag60]')) H3D.dag60?.(); });

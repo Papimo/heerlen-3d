@@ -28,12 +28,12 @@
     float dioIn(vec3 w, int ch) { vec2 m = (vec2(w.x, -w.z) - uMB.xy) * uMB.zw;
       if (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) return 0.0; vec4 t = texture2D(uMask, m); return ch == 0 ? t.r : t.g; }`;
   function makeMask() {
-    const o = area.outline; let X0 = 1e9, X1 = -1e9, Y0 = 1e9, Y1 = -1e9;
-    for (const [x, y] of o) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Y0 = Math.min(Y0, y); Y1 = Math.max(Y1, y); }
+    const RS = area.rings || [area.outline]; let X0 = 1e9, X1 = -1e9, Y0 = 1e9, Y1 = -1e9; // los eiland = meerdere ringen (wand alleen om de eerste, makeRing)
+    for (const [x, y] of RS.flat()) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Y0 = Math.min(Y0, y); Y1 = Math.max(Y1, y); }
     X0 -= 100; Y0 -= 100; X1 += 100; Y1 += 100;
     const res = 4, W = Math.ceil((X1 - X0) / res), Hh = Math.ceil((Y1 - Y0) / res);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
-    const x = cv.getContext('2d'), path = () => { x.beginPath(); o.forEach(([px, py], k) => x[k ? 'lineTo' : 'moveTo']((px - X0) / res, (Y1 - py) / res)); x.closePath(); };
+    const x = cv.getContext('2d'), path = () => { x.beginPath(); for (const o of RS) { o.forEach(([px, py], k) => x[k ? 'lineTo' : 'moveTo']((px - X0) / res, (Y1 - py) / res)); x.closePath(); } };
     x.fillStyle = '#000'; x.fillRect(0, 0, W, Hh);
     path(); x.fillStyle = x.strokeStyle = '#00ff00'; x.lineWidth = 2 * 8 / res; x.lineJoin = 'round'; x.fill(); x.stroke();
     x.globalCompositeOperation = 'lighter'; path(); x.fillStyle = '#ff0000'; x.fill();

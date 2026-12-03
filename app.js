@@ -1,4 +1,4 @@
-// Parkstad 3D — kern: scène, km-vakken (gebouwen + terrein), kaarttegels als textuur, aanklikken, camera.
+// Zuid-Limburg 3D — kern: scène, km-vakken (gebouwen + terrein), kaarttegels als textuur, aanklikken, camera.
 // Coördinaten: RD (EPSG:28992) → three: x = RDx − O.x, y = NAP-hoogte, z = −(RDy − O.y)  (noord = −z).
 // Data komt uit data/*.js (gebouwd met tools/build-data.cjs) en roept H3D.area/chunk/pois aan.
 const H3D = (() => {
@@ -278,21 +278,28 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   H.toWorld = toWorld; H.toRD = toRD;
 
   // ---------- Gebied + vakken laden ----------
-  // gemeenten aan/uit (area.parts; opt = uitzetbaar, `only` = eigen vakken). Uit = die vakken niet laden, buitengrens = hoofdgemeente → net zo licht als alleen Heerlen
-  let gemOff = []; try { gemOff = JSON.parse(localStorage.getItem('h3d.gemOff') || '[]'); } catch {}
+  // gemeenten aan/uit (area.parts; opt = uitzetbaar, `only` = vakken buiten de hoofdgemeente). Standaard alleen de hoofdgemeente:
+  // de rest ligt onder de wolken met een vraag "X tonen?" (ui.js `gemAsk`); aan = vakken laden (herlaadt). Uit = die vakken niet laden.
+  // Buitengrens per combinatie uit build-data (`outlines`, sleutel namen met '+'); niet-aangrenzend (Valkenburg zonder Voerendaal) = los eiland → area.rings.
+  let gemOn = []; try { gemOn = JSON.parse(localStorage.getItem('h3d.gemOn') || '[]'); } catch {} // nieuwe sleutel (oude h3d.gemOff telt niet meer: iedereen start met alleen Heerlen)
+  if (QS.has('gem')) gemOn = QS.get('gem').split(',').filter(Boolean); // ?gem=Voerendaal,… = testschakelaar, niet bewaard
   H.gemParts = () => (H.areaInfo?.allParts || []).filter(p => p.opt).map(p => p.name);
-  H.gemOn = name => !gemOff.includes(name);
-  H.setGem = (name, on) => { gemOff = gemOff.filter(n => n !== name).concat(on ? [] : [name]); try { localStorage.setItem('h3d.gemOff', JSON.stringify(gemOff)); } catch {} location.reload(); };
+  H.gemOn = name => gemOn.includes(name);
+  H.setGem = (name, on) => { gemOn = gemOn.filter(n => n !== name).concat(on ? [name] : []); try { localStorage.setItem('h3d.gemOn', JSON.stringify(gemOn)); } catch {} location.reload(); };
   H.area = a => {
     const parts = a.allParts = a.parts || [];
-    const offP = parts.filter(p => p.opt && (gemOff.includes(p.name) || QS.has('nogem'))); // ?nogem = testschakelaar (meten zonder extra gemeenten, niet bewaard)
+    const offP = parts.filter(p => p.opt && (!gemOn.includes(p.name) || QS.has('nogem'))); // ?nogem = alleen hoofdgemeente (meten)
+    const onP = parts.filter(p => !offP.includes(p));
+    a.rings = [a.outline];
     if (offP.length) {
-      const drop = new Set(offP.flatMap(p => p.only || []));
+      const keep = new Set(onP.flatMap(p => p.only || [])), drop = new Set(offP.flatMap(p => p.only || []).filter(c => !keep.has(c)));
       a.chunks = a.chunks.filter(([i, j]) => !drop.has(i + '_' + j));
-      a.parts = parts.filter(p => !offP.includes(p));
-      if (a.parts.length === 1) a.outline = a.parts[0].ring; // (bij >2 gemeenten: buitengrens van de rest in build-data samenstellen)
+      a.parts = onP;
+      a.rings = a.outlines?.[onP.map(p => p.name).join('+')] || [onP[0].ring];
+      a.outline = a.rings[0];
       a.off = true;
     }
+    a.offParts = offP;
     area = a; O = a.origin; H.areaInfo = a; if (renderer) start();
   };
   function start() {
@@ -379,9 +386,10 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     const P = r => r.map(([x, y]) => toWorld(x, y, heightAt(x, y) + 1.5));
     outline = new THREE.Group();
     const add = (pts, loop, mat) => { if (pts.length < 2) return; const l = new (loop ? THREE.LineLoop : THREE.Line)(new THREE.BufferGeometry().setFromPoints(pts), mat); l.computeLineDistances(); outline.add(l); };
-    add(P(area.outline), true, new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 18, gapSize: 12, transparent: true, opacity: 0.8 }));
+    const outMat = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 18, gapSize: 12, transparent: true, opacity: 0.8 });
+    for (const r of area.rings || [area.outline]) add(P(r), true, outMat); // los eiland = eigen buitengrens
     if ((area.parts || []).length > 1) {
-      const onOut = new Set(area.outline.map(p => p[0] + ',' + p[1])), inner = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 8, gapSize: 10, transparent: true, opacity: 0.55 });
+      const onOut = new Set((area.rings || [area.outline]).flat().map(p => p[0] + ',' + p[1])), inner = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 8, gapSize: 10, transparent: true, opacity: 0.55 });
       for (const p of area.parts.slice(1)) { // gedeelde grens één keer (van de 2e, 3e … gemeente)
         const r = p.ring, n = r.length; let run = [];
         for (let k = 0; k <= n; k++) {
