@@ -98,10 +98,10 @@
     return merge(P);
   }
   function willowGeo() { // afgeplatte kroon + krans hangende slierten
-    const P = [part(cyl(0.3, 0.17, 3.2, 6), '#4b3f37'), part(ico(1, 1), '#fff', { p: [0, 4.7, 0], s: [3.0, 1.4, 3.0], tint: 1 })];
+    const P = [part(cyl(0.3, 0.17, 3.2, 6), '#4b3f37'), part(ico(1, 1), '#fff', { p: [0, 4.7, 0], s: [3.0, 1.4, 3.0], tint: 1, glow: -1 })];
     for (let k = 0; k < 16; k++) {
       const a = k / 16 * 6.283, L = 2.6 + ((k * 7) % 5) * 0.3, r = 2.5 + (k % 2) * 0.3;
-      P.push(part(boxc(1.05, L, 0.3), '#fff', { p: [Math.cos(a) * r, 4.6 - L / 2, Math.sin(a) * r], r: [0, -a + Math.PI / 2, (k % 2 ? 0.08 : -0.06)], tint: 0.88 }));
+      P.push(part(boxc(1.05, L, 0.3), '#fff', { p: [Math.cos(a) * r, 4.6 - L / 2, Math.sin(a) * r], r: [0, -a + Math.PI / 2, (k % 2 ? 0.08 : -0.06)], tint: 0.88, glow: -1 }));
     }
     return merge(P);
   }
@@ -118,10 +118,10 @@
   const TRUNK = '#6b5444', GLASS = '#f4efe2';
   let ST = null; // pas bij het eerste vak bouwen (THREE + H3D zijn er dan zeker)
   const style = () => ST ||= {
-    tree: [merge([part(cyl(0.05, 0.035, 0.5, 5), TRUNK), part(H.blobCrown ? H.blobCrown(1, 11) : ico(1, 0), '#fff', H.blobCrown ? { tint: 1 } : { p: [0, 0.58, 0], s: [0.32, 0.4, 0.32], tint: 1 })]), // bolle klont (dichtbij: fijnere bollen)
-           merge([part(cyl(0.05, 0.035, 0.3, 5), TRUNK), part(cone(0.22, 0.85, 7), '#fff', { p: [0, 0.13, 0], tint: 1 })])],
-    treeLo: [merge([part(new THREE.OctahedronGeometry(1, 0), '#fff', { p: [0, 0.62, 0], s: [0.4, 0.4, 0.4], tint: 1 })]), // ver weg: alleen kroon (zoals bossen)
-             merge([part(cone(0.22, 0.85, 5), '#fff', { p: [0, 0.13, 0], tint: 1 })])],
+    tree: [merge([part(cyl(0.05, 0.035, 0.5, 5), TRUNK), part(H.blobCrown ? H.blobCrown(1, 11) : ico(1, 0), '#fff', H.blobCrown ? { tint: 1, glow: -1 } : { p: [0, 0.58, 0], s: [0.32, 0.4, 0.32], tint: 1, glow: -1 })]), // bolle klont (dichtbij: fijnere bollen)
+           merge([part(cyl(0.05, 0.035, 0.3, 5), TRUNK), part(cone(0.22, 0.85, 7), '#fff', { p: [0, 0.13, 0], tint: 1, glow: -1 })])],
+    treeLo: [merge([part(new THREE.OctahedronGeometry(1, 0), '#fff', { p: [0, 0.62, 0], s: [0.4, 0.4, 0.4], tint: 1, glow: -1 })]), // ver weg: alleen kroon (zoals bossen)
+             merge([part(cone(0.22, 0.85, 5), '#fff', { p: [0, 0.13, 0], tint: 1, glow: -1 })])],
     lamp: [merge([part(cyl(0.08, 0.06, 4.8, 6), '#4a4d55'), part(cyl(0.34, 0.12, 0.32, 4), '#4a4d55', { p: [0, 4.9, 0], r: [0, Math.PI / 4, 0] }), part(box(0.42, 0.06, 0.42), GLASS, { p: [0, 4.85, 0], tint: 1, glow: 1 })]),
            merge([part(cyl(0.12, 0.07, 8, 6), '#8a9098'), rod([0, 7.8, 0], [1.6, 8.1, 0], 0.05, '#8a9098', 5), part(box(0.8, 0.12, 0.3), '#8a9098', { p: [1.8, 8.0, 0] }), part(box(0.7, 0.04, 0.24), GLASS, { p: [1.8, 7.97, 0], tint: 1, glow: 1 })])],
     // ver weg (< TREE_LO_PPM px/m, = startzoom iso): blokjes zonder onderkant. Auto 60 → 10, lantaarn 52/68 → 20/30 driehoeken (scheelde ±1,2 M driehoeken in beeld)
@@ -214,7 +214,8 @@
         #endif
         vGlow = aGlow;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight; varying float vGlow;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vGlow * uNight * 1.8;');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * max(vGlow, 0.0) * uNight * 1.8;');
+      H.leafNrm?.(s, 'vGlow < -0.5'); // boomkroon = glow -1 → alleen silhouet
       H.seasonize?.(s, 'leaf'); // groen (kronen, hagen) kleurt mee met het seizoen
     };
     H.celify(PMAT, 'prop');
@@ -481,13 +482,14 @@
     for (const [L, noShadow] of [[lampB, true], [restB, false]]) {
       if (!L.length) continue;
       const m = new THREE.Mesh(bake(L), PMAT); m.userData.noShadow = noShadow; group.add(m); v.small.push(m);
-      if (L === lampB) { m.geoHi = m.geometry; m.geoLo = bake(lampLoB); }
+      if (L === lampB) { m.geoHi = m.geometry; m.geoLo = bake(lampLoB); m.userData.far = 1; } // lantaarns: ook uitgezoomd (avondbeeld)
     }
     H.scene.add(H.freeze ? H.freeze(group) : group); VAK.push(v);
     detail(v); H.shadowDirty();
   }
 
   // ---------- uitdunnen naar afstand (gelijkwaardige afstand = chunkDist × lens, zoals bossen) ----------
+  const ZD_OLD = /[?&]nozoomdetail\b/.test(location.search);
   function detail(v) {
     const d = H.treeDist(H.chunkDist(v.c) * H.lens()), drv = !!H.driving?.(), far = drv && H.chunkDist(v.c) > (H.DRV_FAR || 650) + 100;
     const f = far ? 0 : drv ? 1 : d < 1800 ? 1 : d < 4000 ? 1 / 3 : 0, cast = !drv && d < 1800, lo = !!H.treeLo?.(d); let ch = false;
@@ -497,10 +499,12 @@
       if (im.count !== n) { im.count = n; ch = true; }
       if (im.castShadow !== cast) { im.castShadow = cast; ch = true; }
     }
-    const near = drv ? !far : d < 2200; // lantaarns, banken, toestellen: klein → ver weg weg
+    // details volgen de zoom (suggestie 7): auto's, banken, hekken, grafstenen alleen ingezoomd (voorbij TREE_LO_PPM); lantaarns tot 2200 m. ?nozoomdetail = oud
+    const near = drv ? !far : d < 2200, close = near && (drv || !lo || ZD_OLD);
     for (const im of v.small) {
       if (im.geoLo) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; } }
-      if (im.visible !== near) { im.visible = near; ch = true; }
+      const vis = im.userData.far ? near : close;
+      if (im.visible !== vis) { im.visible = vis; ch = true; }
       const cs = cast && !im.userData.noShadow;
       if (im.castShadow !== cs) { im.castShadow = cs; ch = true; }
     }

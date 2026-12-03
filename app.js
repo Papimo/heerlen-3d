@@ -13,15 +13,18 @@ const H3D = (() => {
   // #ifdef gl_FragColor = alleen fragment shader in WebGL2 (daar is het een macro).
   // Normaal/diepte-doel = RG32F (half zoveel geheugenverkeer als RGBA32F in de omlijning): R = normaal octaëdrisch 2×12 bit als geheel getal, G = diepte (> 0, leeg = 0).
   const NRM_GLSL = `
+const highp float LEAF = 8390656.0;
 vec2 nrmPack(vec3 n, float d) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   e = floor(clamp(e * 0.5 + 0.5, 0.0, 1.0) * 4095.0 + 0.5); return vec2(e.x * 4096.0 + e.y, d); }
 vec3 nrmUnpack(float p) { float x = floor(p / 4096.0); vec2 e = vec2(x, p - x * 4096.0) / 4095.0 * 2.0 - 1.0;
   vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y)); float t = max(-n.z, 0.0); n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t); return normalize(n); }
 `;
   H.NRM_GLSL = NRM_GLSL;
+  // boomkronen (look Strakke lijn): één vaste 'normaal' LEAF → geen vouwlijnen tussen facetten, alleen silhouet (iso/stijl.js edgeJ). cond = GLSL-voorwaarde voor gemengde materialen
+  H.leafNrm = (s, cond = 'true') => { s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n#ifdef gl_FragColor\nif (uCl > 0.5 && gNrm.y > 0.0 && (${cond})) gNrm.x = LEAF;\n#endif`); };
   // mrtOff = afstand camera ↔ grondpunt midden in beeld (iso); varying blijft klein, echte diepte = mrtOff() - vMrtV.z, in de fragmentshader (highp) gerekend
   const MRT_OFF = `float mrtOff() { vec3 fw = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]); return isOrthographic && fw.y < -0.05 ? (cameraPosition.y - 120.0) / -fw.y : 0.0; }\n`;
-  THREE.ShaderChunk.common += '\nvarying vec3 vMrtV;\n' + MRT_OFF + '#ifdef gl_FragColor\nlayout(location = 1) out highp vec4 gNrm;\n' + NRM_GLSL + '#endif\n';
+  THREE.ShaderChunk.common += '\nvarying vec3 vMrtV;\n' + MRT_OFF + '#ifdef gl_FragColor\nuniform float uCl;\nlayout(location = 1) out highp vec4 gNrm;\n' + NRM_GLSL + '#endif\n';
   // xyz = kijkpositie voor de normaal, klein gehouden (z t.o.v. grondpunt midden in beeld; iso-camera staat 2–11 km weg → telefoon-GPU's rondden af → strepen); w = echte diepte
   const MRT_V = 'vMrtV = mvPosition.xyz; vMrtV.z += mrtOff();';
   H.MRT_V = MRT_V;
@@ -898,14 +901,26 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
 
   // gedeelde shader-uniforms (licht, iso-look)
   const pal = a => a.map(c => new THREE.Color(c));
+  // ---------- Basispalet (suggestie 8): 12 kleuren; daken, gevels, grond, wegen en water zijn ervan afgeleid (iso/ground.js ST via H.pal) ----------
+  // design/27 f Schematisch beperkt (2026-12-03); vorige paletten + proefpaletten a–g afgewezen. Oud bewaard 'h3d.palet' telt niet meer.
+  const PALETS = {
+    '0': { dakR: '#d0705a', dakB: '#7c8a99', dakO: '#d0705a', gevel: '#f6f2ea', grond: '#efebe2', gras: '#b5d69a', bos: '#8fbf7e', akker: '#e8dca6', water: '#7fb8dc', weg: '#c4c6c9', pad: '#e8e2d6', inkt: '#4a5260' },
+  };
+  const PAL = { k: '0', P: PALETS['0'] };
+  { const hx = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), to = a => '#' + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+    const mx = (a, b, t) => { const A = hx(a), B = hx(b); return to(A.map((v, i) => v + (B[i] - v) * t)); }; // mengen
+    const sh = (c, k) => k >= 0 ? mx(c, '#ffffff', k) : mx(c, '#000000', -k); // lichter (k > 0) / donkerder (k < 0)
+    H.pal = { k: PAL.k, P: PAL.P, mx, sh, all: PALETS }; }
+  const { P: PP, mx: pmx, sh: psh } = H.pal;
   const U = { uNight: { value: 0 }, uIso: { value: 0 }, uLvl: { value: 1 }, uDim: { value: 0 }, uEye: { value: new THREE.Vector3() },
-    uPalR: { value: pal(['#c95f48', '#b85443', '#5f7f9e', '#d08a52', '#a9584a', '#6f8f6a', '#c96e4f', '#6d86a3']) },   // iso-daken
-    uPalW: { value: pal(['#f2dcb6', '#f4e6c9', '#dfe6cf', '#d6e2e8', '#efd5c4', '#f7ecd8', '#e9d3c9', '#e7e2cc']) }, // iso-gevels
+    uPalR: { value: pal([PP.dakR, psh(PP.dakR, -0.08), PP.dakB, PP.dakO, psh(PP.dakR, -0.16), pmx(PP.bos, PP.dakB, 0.35), pmx(PP.dakR, PP.dakO, 0.25), psh(PP.dakB, 0.08)]) }, // iso-daken (uit het basispalet)
+    uPalW: { value: pal([PP.gevel, psh(PP.gevel, 0.35), pmx(psh(PP.gevel, 0.5), PP.gras, 0.15), pmx(psh(PP.gevel, 0.55), PP.water, 0.15), pmx(psh(PP.gevel, 0.3), PP.dakR, 0.12), psh(PP.gevel, 0.55), pmx(psh(PP.gevel, 0.35), PP.dakR, 0.1), pmx(psh(PP.gevel, 0.4), PP.akker, 0.15)]) }, // iso-gevels
     // anime-look (design/15_anime.html): uAnime 1 = daken/gevels op bouwjaar (schakelaar Sfeer › Daken op bouwjaar), uLine 0 inkt / 1 licht randje,
     // uShC = kleur van de cel-schaduw (iso; middag zacht = blauwgrijs, 's avonds neutraal)
     uAnime: { value: 1 }, uLine: { value: 1 }, uShC: { value: new THREE.Color(1, 1, 1) },
     // gevelstijl (design/20_stijl.html, ronde 2026-11-14): uGev 0 huidig · 1 A maquette · 2 B echte gevels · 3 D schilderij; uDak 1 = C dakrand (+ iso/dakdetail.js)
     uGev: { value: 0 }, uDak: { value: 0 },
+    uCl: { value: 0 }, // look Strakke lijn (design/26 c): 1 = vlakke kleuren zonder korrel/vlekken (H.setLookP)
     // avondlicht (design/21): lichtkaart rond de camera (iso/nacht.js: tLmp = licht rgb, tLmpH = bovenkant lamp), uLmpR = (x0, z0, 1/maat, basis-y), uLmpK = sterkte (0 = uit),
     tLmp: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() }, tLmpH: { value: null },
     uLmpR: { value: new THREE.Vector4(0, 0, 1, 0) }, uLmpK: { value: 0 }, uSkyS: { value: 0 } };
@@ -946,7 +961,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     const vec3 SN_COL = vec3(0.80, 0.84, 0.90);
     vec3 snWP = vec3(0.0); // wereldpositie (seasonize zet hem bij 'leaf'/'roof'); herfst: bospalet in plukken
     float snHash(vec3 c) { vec3 q = fract(c * 0.1031); q += dot(q, q.zyx + 31.32); return fract((q.x + q.y) * q.z); }
-    float snN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    float snN(vec2 p) { if (uCl > 0.5) return 0.5; vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(snHash(vec3(i, 1.7)), snHash(vec3(i + vec2(1, 0), 1.7)), f.x), mix(snHash(vec3(i + vec2(0, 1), 1.7)), snHash(vec3(i + vec2(1, 1), 1.7)), f.x), f.y); }
     bool snConifer(vec3 c) { return c.b > c.r * 1.05; } // naaldbomen (blauwgroen) houden hun kleur
     vec3 seasonLeaf(vec3 c, float up) { // c lineair; alleen groen (blad) verandert, stam/rest blijft
@@ -1224,7 +1239,7 @@ ${QS.has('noshfast') ? `
   const BK_SH = b => `float sh; if (uBaked > 0.5) sh = ${b}; else sh = mix(1.0, softSh(), bkLF);`;
   function addLit(s, sh) {
     for (const k of ['uIso', 'uLvl', 'uShC', 'uL', 'uSunC', 'uSkyC', 'uGndC', 'uHor', 'uZen', 'uSoft', 'uGloss', 'uGlass', 'uMat', 'uPerM', 'uDR', 'uShX', 'uShT', 'tShOld', 'uShO', 'uShOP', 'uShOD', 'tLmp', 'tLmpH', 'uLmpR', 'uLmpK']) s.uniforms[k] = U[k];
-    s.uniforms.uLmN = U.uNight; // eigen naam: veel materialen declareren uNight zelf
+    s.uniforms.uCl = U.uCl; s.uniforms.uLmN = U.uNight; // eigen naam: veel materialen declareren uNight zelf
     const i = LIT_PARS.indexOf('// SH-PARS');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + LIT_PARS.slice(0, i))
       .replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n' + LIT_PARS.slice(i))
@@ -1260,7 +1275,7 @@ ${QS.has('noshfast') ? `
   const ROOF_MIJN = `
         vec3 dn = normalize(cross(dFdx(vRW), dFdy(vRW))); if (dn.y < 0.0) dn = -dn;
         float h1 = fract(vS * 13.7), rw = vRW.y / 0.42, fw = fwidth(rw);
-        float rows = mix(1.0 - smoothstep(0.0, fw * 1.5 + 0.04, fract(rw)), 0.08, smoothstep(0.3, 0.8, fw));
+        float rows = mix(1.0 - smoothstep(0.0, fw * 1.5 + 0.04, fract(rw)), 0.08, smoothstep(0.3, 0.8, fw)); if (uCl > 0.5) rows = 0.0;
         vec3 T[4]; T[0] = vec3(0.25, 0.26, 0.28); T[1] = vec3(0.62, 0.25, 0.17); T[2] = vec3(0.74, 0.39, 0.22); T[3] = vec3(0.36, 0.23, 0.18);
         p = dn.y > 0.97 ? (h1 < 0.6 ? vec3(0.30, 0.30, 0.31) : vec3(0.55, 0.53, 0.49)) : T[int(h1 * 3.999)] * (1.0 - 0.25 * rows);`;
   // anime (uAnime 1, design/15_anime.html kleur C "Mix op bouwjaar"): schuin dak = oud rood (<1940) / oranje (<1975) / antraciet (nieuwer),
@@ -1306,7 +1321,7 @@ vec3 bzAcc(float s) { vec3 ac; ${pickV('ac', MIJN, 'fract(s * 5.7)')} return ac;
           vec3 wn = normalize(cross(dFdx(vRW), dFdy(vRW)));
           float u = abs(wn.x) > abs(wn.z) ? vRW.z : vRW.x, fy = (vRW.y - 1.0) / 3.1, hb = vRW.y - vI.z, ht = vI.z + vHt - vRW.y;
           if (yr < 1965.0) { ${glPick(W_BRICK, 'vS')}
-            if (uMat > 0.5) { float bf = 1.0 - smoothstep(0.25, 0.6, fwidth(vRW.y / 0.3)); // baksteen: korrel per steen + voeg, alleen dichtbij (B)
+            if (uMat > 0.5 && uCl < 0.5) { float bf = 1.0 - smoothstep(0.25, 0.6, fwidth(vRW.y / 0.3)); // baksteen: korrel per steen + voeg, alleen dichtbij (B)
               p *= mix(1.0, 0.9 + 0.16 * bzH(floor(vec2(u / 0.9 + floor(vRW.y / 0.3) * 0.5, vRW.y / 0.3))), bf) * (0.94 + 0.1 * bzN(vec2(u, vRW.y) * 0.5));
               p = mix(p, ${lin('#cbbfae')}, step(fract(vRW.y / 0.3), 0.15) * 0.6 * bf); } }
           else if (fract(vS * 5.3) < 0.35) { ${glPick(W_MOD, 'fract(vS * 3.7)')} } else { ${glPick(W_PALE, 'vS')} }
@@ -1416,6 +1431,12 @@ vec3 gSat(vec3 c, float k) { return max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))),
             p = mix(p, ${lin('#a9a295')} * mix(0.78 + 0.4 * gr, 0.98, gf) * (0.9 + 0.16 * gb), 0.85); gGloss = 0.0;
           }
         }`;
+  // look Strakke lijn: platte daken één vlakke tint per pand, geen grind/banen/plassen
+  const CLEAN_ROOF = `if (uCl > 0.5) {
+          bool plat = dn.y > 0.97, hal = bzHal(vI, vHt); float ck = fract(vS * 3.1);
+          if (plat) { p = hal ? ${lin('#d2cfc7')} : ck < 0.34 ? ${lin('#8d8a86')} : ck < 0.67 ? ${lin('#bab4a8')} : ${lin('#a8a298')}; gGloss = 0.0; }
+          else gGloss *= 0.4;
+        }`;
   const isoPal = (s, roof) => {
     Object.assign(s.uniforms, { uPalR: U.uPalR, uPalW: U.uPalW, uDim: U.uDim, uAnime: U.uAnime, uHlN: U.uNight, uGev: U.uGev, uDak: U.uDak, uWonA: U.uWonA });
     // oplichten (87): vHl = (kleur, stijl) uit de pand-textuur; stijl 1 = plek (dak in kleur, gevel band begane grond), 2 = heel pand (bouwjaar-filter, uitgelicht)
@@ -1432,7 +1453,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
         : `if (vHl.a > 1.5) totalEmissiveRadiance += ${hlGlow}; else if (vHl.a > 0.5) totalEmissiveRadiance = mix(totalEmissiveRadiance, vHl.rgb * (1.0 - hlLip) * 0.32 * (1.0 + 1.6 * uHlN), hlIn);`}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       {
-        vec3 p = ${roof ? 'uPalR[int(fract(vS * 7.31) * 7.999)]' : 'uPalW[int(vS * 7.999)]'};${roof ? ROOF_MIJN + ANIME_ROOF + GEV_ROOF : ANIME_WALL + GEV_WALL}
+        vec3 p = ${roof ? 'uPalR[int(fract(vS * 7.31) * 7.999)]' : 'uPalW[int(vS * 7.999)]'};${roof ? ROOF_MIJN + ANIME_ROOF + GEV_ROOF + CLEAN_ROOF : ANIME_WALL + GEV_WALL}
         diffuseColor.rgb = mix(p, vec3(dot(p, vec3(0.3, 0.59, 0.11)) * 1.1), 0.7 * uDim); gGlass *= 1.0 - uDim; gGloss *= 1.0 - uDim;
       }
       float hlIn = 0.0, hlLip = 0.0, hlHb = 0.0; // gevel: binnen de band, luifelrand, hoogte boven de voet
@@ -1534,9 +1555,9 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   // dag 0 · schemer 0,5 · nacht 1 ('avond' = nacht, oude sleutel); nu = naar de zon: 4° boven → 6° onder de horizon
   const goalFor = m => m === 'dag' ? 0 : m === 'schemer' ? 0.5 : m === 'avond' ? 1 : Math.round(10 * Math.min(1, Math.max(0, (4 - sunElev(new Date())) / 10))) / 10; // 'nu': stappen van 0,1 (elke stap = zon opnieuw bakken)
   // iso-licht (design/17_licht.html): B Materiaal-middag standaard, E Filmisch = schakelaar Sfeer › Filmisch licht (fxOn.film). sun = zonshoogte°
-  // zon van opzij: 82° naast de kijkrichting van de standaard-kwartslag, vast in de wereld (draait niet mee, isoSun)
+  // tegenlicht (design/27 § 4 c): zon 262° naast de kijkrichting van de standaard-kwartslag (= van achteren), dag 30° hoog (B.sun), vast in de wereld (draait niet mee, isoSun); B = Studio-licht (design/27 § 3 f)
   const ISO_L = {
-    B: { sun: 38, sunC: '#fff2dc', sunI: 0.95, sky: '#a5c1e4', gnd: '#b9ad98', ambI: 0.46, hor: '#e3edf3', zen: '#7fb0e6', soft: 0.02, gloss: 1.5, glass: 1.3, mat: 1 },
+    B: { sun: 30, sunC: '#ffffff', sunI: 0.8, sky: '#e6e6e6', gnd: '#d4d0c8', ambI: 0.62, hor: '#e3edf3', zen: '#7fb0e6', soft: 0.06, gloss: 1.5, glass: 1.3, mat: 1 },
     E: { sun: 19, sunC: '#ffd3a0', sunI: 1.2, sky: '#86a7d6', gnd: '#9c8a72', ambI: 0.4, hor: '#f2dcc0', zen: '#7aa5dc', soft: 0.075, gloss: 1.0, glass: 1.1, mat: 1 }, // mat 1 sinds test12: baksteen + lateien ook in Filmisch (anders verdwenen details),
     eve: { sun: 6, sunC: '#ff8f52', sunI: 0.95, sky: '#4d5c94', gnd: '#3b3242', ambI: 0.34, hor: '#f2a070', zen: '#2c3a72' },
     night: { sun: 35, sunC: '#aebfff', sunI: 0.22, sky: '#3c4a78', gnd: '#24222c', ambI: 0.32, hor: '#1c2640', zen: '#070d22' } };
@@ -1550,8 +1571,8 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     let k;
     if (iso) {
       // zon vast in de wereld (gebruiker: schaduw blijft liggen bij draaien); richting = zoals in de standaard-kwartslag (th π/4)
-      const th = Math.PI / 4, az = Math.PI / 2 - th + 82 * Math.PI / 180, el = isoNum(sunLockN ?? nightGoal, 'sun') * Math.PI / 180;
-      k = el.toFixed(3);
+      const th = Math.PI / 4, az = Math.PI / 2 - th + 262 * Math.PI / 180, el = isoNum(sunLockN ?? nightGoal, 'sun') * Math.PI / 180;
+      k = el.toFixed(3) + az.toFixed(3);
       if (k !== sunKey) SUN_DIR.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
     } else { k = 'oud'; if (k !== sunKey) SUN_DIR.copy(SUN_OLD); }
     if (k === sunKey) return;
@@ -2185,10 +2206,10 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
       });
       // tN/tDN highp: three r160 zet geen sampler-precisie → standaard lowp → telefoon (Mali e.d.) las de diepte als 16 bit → streeplijnen
       post = new THREE.ShaderMaterial({
-        uniforms: { tC: { value: useMRT ? rtC.texture[0] : rtC.texture }, tN: { value: rtN.texture }, tSky: { value: skyTex }, tGlow: { value: null }, uGlowK: { value: 1.6 }, uMrt: { value: useMRT ? 1 : 0 }, uPd: { value: 0 }, uFog: { value: new THREE.Vector2() }, tD: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uRes: { value: new THREE.Vector2() }, uW: { value: 2 }, uDk: { value: 0 }, uK: { value: 0.85 }, uInk: { value: H.isoColors.ink }, uLine: U.uLine, uFilm: U.uFilm, uSat: U.uSat, uCon: U.uCon, uBri: U.uBri, uWarm: U.uWarm, uVib: U.uVib, uDbg: DBG_U,
+        uniforms: { tC: { value: useMRT ? rtC.texture[0] : rtC.texture }, tN: { value: rtN.texture }, tSky: { value: skyTex }, tGlow: { value: null }, uGlowK: { value: 1.6 }, uMrt: { value: useMRT ? 1 : 0 }, uPd: { value: 0 }, uFog: { value: new THREE.Vector2() }, tD: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uRes: { value: new THREE.Vector2() }, uW: { value: 2 }, uDk: { value: 0 }, uK: { value: 0.85 }, uInk: { value: H.isoColors.ink }, uLine: U.uLine, uFilm: U.uFilm, uSat: U.uSat, uCon: U.uCon, uBri: U.uBri, uWarm: U.uWarm, uVib: U.uVib, uPost: { value: 0 }, uDbg: DBG_U,
           uSkyS: U.uSkyS, uSkyT: { value: 0 }, uCamR: { value: new THREE.Matrix3() }, uTanF: { value: new THREE.Vector2(1, 1) }, uSkL: U.uL, uSkH: U.uHor, uSkZ: U.uZen, uSkSun: U.uSunC, uSkN: U.uNight },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-        fragmentShader: `varying vec2 vUv; uniform sampler2D tC, tD, tSky${GLOW4 ? ', tGlow' : ''}; uniform highp sampler2D tN, tDN; uniform vec2 uRes; uniform float uW, uDk, uK, uDyn, uMrt, uLine, uFilm, uPd, uGlowK, uSat, uCon, uBri, uWarm, uVib; uniform vec2 uFog; uniform vec3 uInk; uniform vec2 uDbg;
+        fragmentShader: `varying vec2 vUv; uniform sampler2D tC, tD, tSky${GLOW4 ? ', tGlow' : ''}; uniform highp sampler2D tN, tDN; uniform vec2 uRes; uniform float uW, uDk, uK, uDyn, uMrt, uLine, uFilm, uPd, uGlowK, uSat, uCon, uBri, uWarm, uVib, uPost; uniform vec2 uFog; uniform vec3 uInk; uniform vec2 uDbg;
           ${NRM_GLSL}
           ${SKY_DOME}
           ivec2 tq(highp sampler2D t, vec2 o) { return clamp(ivec2(gl_FragCoord.xy + o), ivec2(0), textureSize(t, 0) - 1); } // exacte pixel (vUv+o/uRes rondde op telefoons af → strepen)
@@ -2217,8 +2238,9 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
               c.rgb = max(mix(vec3(dot(lc, vec3(0.2126, 0.7152, 0.0722))), lc, 1.0 + uVib * (0.7 * (1.0 - sv) + 0.8 * max(gr, og))), 0.0); } // kleurkracht: flauwe kleuren meer, groen + oranje extra
             if (uCon != 1.0) c.rgb = 0.18 * pow(max(c.rgb, 0.0) / 0.18, vec3(uCon)); // contrast rond middengrijs (lineair 0,18)
             c.rgb *= uBri * vec3(1.0 + 0.12 * uWarm, 1.0 + 0.02 * uWarm, 1.0 - 0.14 * uWarm); // helderheid + warmte
+            if (uPost > 0.5 && n0.w > 0.0) { vec3 ps = pow(clamp(c.rgb, 0.0, 1.0), vec3(1.0 / 2.2)); float pl = dot(ps, vec3(0.299, 0.587, 0.114)), pq = floor(pl * 5.0 + 0.5) / 5.0; c.rgb = pow(clamp(ps * (pq + 0.04) / (pl + 0.04), 0.0, 1.0), vec3(2.2)); } // posterkleuren (design/27 § 2 d, iso): helderheid in 6 stappen, tint blijft; lucht niet
             float ed = smoothstep(1.7, 2.1, dd) * uDbg.y;
-            vec3 ik = mix(uInk, vec3(0.03), uDk); c.rgb = uLine > 0.5 ? mix(c.rgb, ik, ed * mix(0.45, 0.9, uDk)) : mix(c.rgb, ik, k * max(uK, uDk * 0.95)); // dun (alleen silhouet) of inkt; uDk = dik + zwart
+            vec3 ik = mix(uInk, vec3(0.03), uDk); if (uLine < 1.5) c.rgb = uLine > 0.5 ? mix(c.rgb, ik, ed * mix(0.45, 0.9, uDk)) : mix(c.rgb, ik, k * max(uK, uDk * 0.95)); // dun (alleen silhouet) of inkt; uDk = dik + zwart
             if (uFog.y > 0.0 && n0.w > 0.0) c.rgb = mix(c.rgb, skyC(vUv), smoothstep(uFog.x, uFog.y, n0.w)); // rijden: mist naar de lucht erachter (verbergt de kijkgrens)
             gl_FragColor = c;
             #include <colorspace_fragment>
@@ -2417,7 +2439,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     const ppm = dbs.y / (2 * isoHalf());
     // uW altijd 1: symmetrisch bemonsterd → lijn ±2 px; uW 2 gaf ±4 px (te dik bij startzoom)
     post.uniforms.uRes.value.copy(rtS); const dk = inkW > 1 && (driveCam || ppm >= 4) ? 1 : 0; post.uniforms.uW.value = dk ? 2 : 1; post.uniforms.uDk.value = dk; // Dikke lijnen alleen dichtbij (dichtste stand / rijden), dan zwart en vol (gebruiker 0.9.2-test5: ver weg te zwaar) // uRes = maat van rtN (kleiner tijdens bewegen)
-    post.uniforms.uK.value = driveCam ? 0.75 : 0.85 * Math.min(1, 0.4 + ppm * 0.3); post.uniforms.uPd.value = driveCam ? 1 : 0; post.uniforms.uFog.value.set(driveCam ? DRV_FAR * 0.45 : 0, driveCam ? DRV_FAR * 0.95 : 0);
+    post.uniforms.uK.value = driveCam ? 0.75 : 0.85 * Math.min(1, 0.4 + ppm * 0.3); post.uniforms.uPd.value = driveCam ? 1 : 0; post.uniforms.uPost.value = iso ? 1 : 0; post.uniforms.uFog.value.set(driveCam ? DRV_FAR * 0.45 : 0, driveCam ? DRV_FAR * 0.95 : 0);
     if (driveCam) { const pu = post.uniforms, tf = Math.tan(camera.fov * Math.PI / 360); pu.uCamR.value.setFromMatrix4(camera.matrixWorld); pu.uTanF.value.set(tf * camera.aspect, tf); pu.uSkyT.value = performance.now() / 1000; } // lucht bij rijden (SKY_DOME)
     let on = posts.filter(p => p.enabled !== false && (!driveCam || p.drive)); for (const p of on) p.before?.(); // rijden: wolken/tilt/papier gaan uit van de iso-camera
     if (GLOW4) { if (U.uFilm.value > 0.5) { if (fresh || !glowHave) makeGlow(); } else glowHave = false; } // 92
@@ -2434,7 +2456,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     }
     const run = (i, to, from) => {
       const m = steps[i]; mq(i ? 'post ' + (m.name || i) : 'omlijning');
-      if (i) { const u = m.uniforms; if (u.tIn) u.tIn.value = from.texture; if (u.tN) u.tN.value = rtN.texture; if (u.uRes) u.uRes.value.copy(dbs); if (u.uTime) u.uTime.value = performance.now() / 1000; if (u.uHalf) u.uHalf.value = isoHalf(); if (u.uMove) u.uMove.value = moveNow ? 1 : 0; }
+      if (i) { const u = m.uniforms; if (u.tIn) u.tIn.value = from.texture; if (u.tN) u.tN.value = rtN.texture; if (u.tDN) { u.tDN.value = dynOn ? rtDN.texture : null; u.uDyn.value = dynOn ? 1 : 0; } if (u.uFog) u.uFog.value.copy(post.uniforms.uFog.value); if (u.uRes) u.uRes.value.copy(dbs); if (u.uTime) u.uTime.value = performance.now() / 1000; if (u.uHalf) u.uHalf.value = isoHalf(); if (u.uMove) u.uMove.value = moveNow ? 1 : 0; }
       pq.material = m; renderer.setRenderTarget(to); renderer.render(postScene, postCam);
     };
     let src = null, dst = rtA;
@@ -2838,24 +2860,34 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   // inkt (zwarte omlijning i.p.v. licht randje) standaard uit, bouwjaar (daken/gevels op bouwjaar i.p.v. Mijnstreek-palet) standaard aan
   const FXK = ['wolken', 'lucht', 'verkeer', 'props', 'randen', 'ao', 'diorama', 'zuinig', 'inkt', 'bouwjaar', 'film', 'dik', 'weer', 'aquarel', 'kaart', 'foto', 'poster', 'mini']; // weer = echt weer (iso/weer.js), standaard aan; aquarel/kaart = iso/stijl.js, foto/poster/mini = iso/foto.js (standaard uit)
   // wolken (wolkschaduw) standaard uit (buggy): alleen aan als de gebruiker hem zelf aanzet (eigen sleutel h3d.wolken, oude h3d.fx-waarde telt niet)
-  const fxOn = Object.fromEntries(FXK.map(k => [k, ['zuinig', 'wolken', 'inkt', 'dik', 'film', 'kaart', 'foto', 'poster', 'mini'].includes(k) ? 0 : 1])); // sinds test13: Filmisch uit, aquarel aan // film (Filmisch licht) standaard aan sinds 0.9-test5
+  const fxOn = Object.fromEntries(FXK.map(k => [k, ['zuinig', 'wolken', 'randen', 'inkt', 'dik', 'film', 'kaart', 'foto', 'poster', 'mini'].includes(k) ? 0 : 1])); // sinds test13: Filmisch uit, aquarel aan // film (Filmisch licht) standaard aan sinds 0.9-test5
   try { const t = localStorage.getItem('h3d.tilt'); if (t != null) fxOn.randen = t === '0' ? 0 : 1; Object.assign(fxOn, JSON.parse(localStorage.getItem('h3d.fx') || '{}')); fxOn.wolken = localStorage.getItem('h3d.wolken') === '1' ? 1 : 0;
     if (!localStorage.getItem('h3d.look2')) { fxOn.film = 0; fxOn.aquarel = 1; fxOn.kaart = 0; localStorage.setItem('h3d.look2', '1'); localStorage.removeItem('h3d.sat'); } } catch { fxOn.wolken = 0; } fxOn.foto = fxOn.poster = 0; // foto/poster (UI weg) nooit bewaard aan; eenmalig: bewaarde 'uit' van vóór de nieuwe standaard telt niet; daarna geldt de eigen keuze
   // uLine 0 = inkt (silhouet + vouwen) · 1 = dun (alleen dieptesprongen, 45%); film = licht E + nabewerking (gloed, ACES, waas)
-  const applyLook = () => { U.uLine.value = fxOn.inkt ? 0 : 1; inkW = fxOn.dik ? 2 : 1; U.uAnime.value = fxOn.bouwjaar ? 1 : 0;
+  let lookP = 'eigen';
+  const applyLook = () => { U.uCl.value = LOOKS[lookP]?.line ? 1 : 0;
+    U.uLine.value = U.uCl.value && !fxOn.aquarel && !fxOn.kaart ? 2 : fxOn.inkt ? 0 : 1; // 2 = geen lijn hier: iso/stijl.js tekent hem (anders dubbel)
+    inkW = fxOn.dik ? 2 : 1; U.uAnime.value = fxOn.bouwjaar ? 1 : 0;
     if (isoFilm !== fxOn.film) { isoFilm = U.uFilm.value = fxOn.film; sunKey = ''; applyNight(); } };
-  applyLook();
   // Look-voorkeuzes (test16, keuze uit 5 voorstellen: 1 Zomermiddag + 3 Prentenboek, met meer kleur); zet stijl-schakelaars + schuiven in één keer
-  const LOOKS = { zomer: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.2, con: 1.1, bri: 1.05, warm: 0, vib: 0.8, aq: [0.7, 1, 1.25] },
-    prent: { fx: { film: 0, aquarel: 1, kaart: 0 }, sat: 1.3, con: 0.95, bri: 1.08, warm: 0.15, vib: 0.9, aq: [0.3, 0.5, 1.4] } }; // aq: minder papierwas + zachtere randen dan gewone aquarel
-  let lookP = 'eigen'; try { lookP = localStorage.getItem('h3d.lookp') || 'eigen'; } catch {}
+  const LOOKS = {
+    zomer: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.2, con: 1.1, bri: 1.05, warm: 0, vib: 0.8, aq: [0.7, 1, 1.25] },
+    prent: { fx: { film: 0, aquarel: 1, kaart: 0 }, sat: 1.3, con: 0.95, bri: 1.08, warm: 0.15, vib: 0.9, aq: [0.3, 0.5, 1.4] }, // aq: minder papierwas + zachtere randen dan gewone aquarel
+    // Strakke lijn (design/26 c, standaard): vlakke kleuren (uCl) + één lijn uit iso/stijl.js; line = [verzadiging, schaduw oplichten, lijnsterkte, witwas], ink = lijnkleur
+    lijn: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.25, con: 1.02, bri: 1.1, warm: 0.05, vib: 1, aq: [0.7, 1, 1.25], line: [1.2, 0.14, 0.85, 0], ink: PP.inkt } }; // aq: papier, randen, verzadiging; prent: minder papierwas + zachtere randen dan gewone aquarel
+  try { lookP = localStorage.getItem('h3d.lookp') || 'eigen'; } catch {}
+  applyLook();
   if (LOOKS[lookP]) U.uAq.value.set(...LOOKS[lookP].aq);
-  H.setLookP = k => { const L = LOOKS[k]; if (!L) return; lookP = k;
-    for (const f in L.fx) if (!!fxOn[f] !== !!L.fx[f]) H.setFx(f, L.fx[f]);
+  H.setLookP = k => { const L = LOOKS[k]; if (!L) return; const was = LOOKS[lookP]; lookP = k; let fx = L.fx;
+    // randen (miniatuur-waas) en weer: uit bij kiezen van Strakke lijn, zelf weer aan te zetten; andere look → terug zoals het was
+    try { if (L.line && !was?.line) { localStorage.setItem('h3d.lookbk', JSON.stringify({ randen: fxOn.randen, weer: fxOn.weer })); fx = { ...fx, randen: 0, weer: 0 }; }
+      else if (!L.line && was?.line) fx = { ...fx, ...JSON.parse(localStorage.getItem('h3d.lookbk') || '{}') }; } catch {}
+    applyLook();
+    for (const f in fx) if (!!fxOn[f] !== !!fx[f]) H.setFx(f, fx[f]);
     H.setSat(L.sat); for (const t of ['con', 'bri', 'warm', 'vib']) H.setTone(t, L[t]); U.uAq.value.set(...L.aq);
-    try { localStorage.setItem('h3d.lookp', k); } catch {} emit('lookp', k); redraw(); };
+    try { localStorage.setItem('h3d.lookp', k); } catch {} shadowDirty = true; emit('lookp', k); redraw(); };
+  H.getLook = () => LOOKS[lookP];
   H.getLookP = () => lookP; H.aqU = U.uAq;
-  try { if (!localStorage.getItem('h3d.look4')) { localStorage.setItem('h3d.look4', '1'); H.setLookP('prent'); } } catch {} // eenmalig: iedereen naar de standaard Prentenboek (test17; look3 = Zomermiddag in test16)
   H.FXK = FXK;
   H.fxOn = k => k === 'zuinig' ? zuinigNow() : !!fxOn[k];
   if (IDLE && navigator.getBattery) navigator.getBattery().then(b => { // op accu → Zuinig automatisch (zonder fxOn/localStorage aan te raken); gebruikerskeuze blijft staan
@@ -2863,6 +2895,8 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     b.addEventListener('chargingchange', upd); upd();
   }).catch(() => {});
   H.setFx = (k, on) => { fxOn[k] = on ? 1 : 0; try { localStorage.setItem('h3d.fx', JSON.stringify(fxOn)); if (k === 'wolken') localStorage.setItem('h3d.wolken', on ? '1' : '0'); } catch {} applyLook(); shadowDirty = true; emit('fx', k, !!on); redraw(); };
+  try { if (!localStorage.getItem('h3d.look6')) { localStorage.setItem('h3d.look6', '1'); for (const f of ['wolken', 'randen']) if (fxOn[f]) H.setFx(f, 0); } } catch {} // eenmalig: zware effecten uit (design/27 § 6 f); daarna eigen keuze
+  try { if (!localStorage.getItem('h3d.look5')) { localStorage.setItem('h3d.look5', '1'); localStorage.setItem('h3d.look4', '1'); H.setLookP('lijn'); } } catch {} // eenmalig: iedereen naar de standaard Strakke lijn (design/26 c; look2–4 = oudere omzettingen); ná H.setFx
   const layerObjs = {}; // laag → [meshes]
   let layersBuilt = false, allIn = false;
   H.layerOn = k => !!layerOn[k];
@@ -3085,7 +3119,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTT; attribute float aTA;')
           .replace('#include <begin_vertex>', `#include <begin_vertex>
           { float k = clamp((uTT - aTA) / ${TREE_FADE.toFixed(2)}, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k); transformed *= k; }`);
-        H.seasonize(sh, 'leaf');
+        H.seasonize(sh, 'leaf'); H.leafNrm(sh);
       };
       treeRes = { geo: [treeGeo(false), treeGeo(true)], geoLo: [treeGeo(false, true), treeGeo(true, true)], mat: celify(m, 'tree') };
     }

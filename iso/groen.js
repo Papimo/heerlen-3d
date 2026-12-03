@@ -16,10 +16,11 @@
   const dry = im => { H.treesDry?.(im); return im; };
 
   // ---------- materialen ----------
-  let MAT, FLAT, WATER;
+  let MAT, KROON, FLAT, WATER;
   function mats() {
     if (MAT) return;
     MAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'groen');
+    KROON = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); KROON.onBeforeCompile = s => H.leafNrm?.(s); H.celify(KROON, 'groenkroon'); // boomkroon: alleen silhouet
     FLAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide }), 'groenflat');
     WATER = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide }), 'groenwater');
     WATER.onBeforeCompile = s => { // plat, stil (water c, design/23): lichte glinstering op wereldpositie, geen tijd
@@ -155,7 +156,7 @@
       const grp = new THREE.Group(), w = new THREE.Mesh(triGeo(WP, WC), WATER), f = new THREE.Mesh(triGeo(P, C), FLAT); w.receiveShadow = f.receiveShadow = true; grp.add(w, f);
       const seas = [];
       if (reeds.length) { const im = inst(GEO.reed, MAT, reeds); grp.add(im); seas.push({ im, slot: 0 }); }
-      if (stam.length) { grp.add(dry(inst(GEO.wilgStam, MAT, stam, true))); const im = dry(inst(GEO.wilgKroon, MAT, kroon, true)); grp.add(im); seas.push({ im, slot: 2 }); }
+      if (stam.length) { grp.add(dry(inst(GEO.wilgStam, MAT, stam, true))); const im = dry(inst(GEO.wilgKroon, KROON, kroon, true)); grp.add(im); seas.push({ im, slot: 2 }); }
       return { grp, seas };
     },
     vijver(key, B) { // vijvers: rietkraag op ±40% van de oever, waterlelies langs de rand, eenden, fontein in grote vijvers
@@ -211,8 +212,8 @@
       if (!stam.length) return null;
       const grp = new THREE.Group(), seas = [];
       grp.add(dry(inst(GEO.fruitStam, MAT, stam, true)));
-      const k1 = dry(inst(GEO.fruitKroon, MAT, kroon, true)); grp.add(k1); seas.push({ im: k1, slot: 3 });
-      const k2 = dry(inst(GEO.fruitStip, MAT, stip)); grp.add(k2); seas.push({ im: k2, slot: 4 });
+      const k1 = dry(inst(GEO.fruitKroon, KROON, kroon, true)); grp.add(k1); seas.push({ im: k1, slot: 3 });
+      const k2 = dry(inst(GEO.fruitStip, KROON, stip)); grp.add(k2); seas.push({ im: k2, slot: 4 });
       return { grp, seas };
     },
     blad(key, B) { // bladtapijt onder echte loofbomen (OSM/props), alleen herfst; niet op water

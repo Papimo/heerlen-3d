@@ -432,8 +432,21 @@
   // ---------- Lagen aan/uit ----------
   const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', paden: 'Wandelpaden', mijn: 'Mijnverleden', gebouwen: '◆ Bekende gebouwen' };
   const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', paden: '🥾', mijn: '⛏', gebouwen: '◆' };
-  $('layers').innerHTML = Object.entries(LAYERS).map(([k, l]) => `<label><span class="ic">${LIC[k] || ''}</span><span class="nm">${l.replace(/^◆ /, '')}</span><span class="cost"></span><input type="checkbox" class="sw" data-layer="${k}"${H3D.layerOn(k) ? ' checked' : ''}></label>`).join('');
-  $('layers').addEventListener('change', e => { const k = e.target.dataset.layer; if (k) { H3D.setLayer(k, e.target.checked); showCounts(); } });
+  // lagen per doel (suggestie 6): 3 schakelaars; losse lagen (incl. Mijnverleden) onder "Losse lagen". Onderweg zet ook bussen en treinen (fx verkeer) mee
+  const DOEL = { verkennen: ['🧭', 'Verkennen', 'namen, wijken, stations en bekende gebouwen', ['straten', 'wijken', 'gebouwen'], []],
+    onderweg: ['🛣', 'Onderweg', 'wegen, spoor, bussen en treinen', ['wegen', 'spoor'], ['verkeer']],
+    natuur: ['🌲', 'Natuur', 'water, bossen en wandelpaden', ['water', 'bomen', 'paden'], []] };
+  const layRow = k => `<label><span class="ic">${LIC[k] || ''}</span><span class="nm">${LAYERS[k].replace(/^◆ /, '')}</span><span class="cost"></span><input type="checkbox" class="sw" data-layer="${k}"${H3D.layerOn(k) ? ' checked' : ''}></label>`;
+  const doelN = d => { const [, , , L, F] = DOEL[d]; return [L.filter(H3D.layerOn).length + F.filter(k => H3D.fxOn(k)).length, L.length + F.length]; };
+  $('layers').innerHTML = Object.entries(DOEL).map(([d, [ic, n, t]]) => `<label title="${t}"><span class="ic">${ic}</span><span class="nm">${n}</span><span class="cost"></span><input type="checkbox" class="sw" data-doel="${d}"></label>`).join('')
+    + `<details class="losse"><summary>Losse lagen</summary>${Object.keys(LAYERS).map(layRow).join('')}</details>`;
+  const showDoel = () => { for (const d in DOEL) { const i = $('layers').querySelector(`[data-doel="${d}"]`), [on, all] = doelN(d); i.checked = on === all; i.indeterminate = on > 0 && on < all; }
+    $('layers').querySelectorAll('[data-layer]').forEach(i => { i.checked = H3D.layerOn(i.dataset.layer); }); };
+  $('layers').addEventListener('change', e => { const k = e.target.dataset.layer, d = e.target.dataset.doel;
+    if (d) { const [, , , L, F] = DOEL[d], on = e.target.checked; for (const l of L) if (H3D.layerOn(l) !== on) H3D.setLayer(l, on); for (const f of F) if (H3D.fxOn(f) !== on) H3D.setFx(f, on); }
+    if (k) H3D.setLayer(k, e.target.checked);
+    if (k || d) { e.stopPropagation(); showDoel(); showCounts(); } });
+  showDoel();
   // ---------- Effecten: menu's Sfeer (licht + wolken, lucht, randen) en Stad (verkeer, meubilair, schaduw, diorama) ----------
   const FX = { // naam, icoon, kosten 1–3, uitleg
     wolken: ['Wolkschaduw', '☁', 2, '±1,3 ms per beeld'], lucht: ['Ballon en vogels', '🎈', 1, 'af en toe iets in de lucht'], randen: ['Zachte randen', '◎', 3, '±2,1 ms per beeld · toets T'],
@@ -450,14 +463,14 @@
   const fxRow = k => { const [n, ic, c, t] = FX[k]; return `<label title="${t}"><span class="ic">${ic}</span><span class="nm">${n}</span><span class="cost">${c ? [1, 2, 3].map(i => `<i class="${i <= c ? 'f' : ''}"></i>`).join('') : ''}</span><input type="checkbox" class="sw" data-fx="${k}"${H3D.fxOn(k) ? ' checked' : ''}></label>`; };
   // tooncurve-schuiven (H.setTone): con/bri in %, warm −100…100; dubbelklik = terug naar gewoon
   const TONE_UI = { con: [50, 150, 100, '%'], bri: [50, 150, 100, '%'], warm: [-100, 100, 0, ''], vib: [0, 150, 0, '%'] };
-  const LOOKS_UI = { zomer: '☀ Zomermiddag', prent: '📖 Prentenboek' };
+  const LOOKS_UI = { lijn: '✏ Strakke lijn', zomer: '☀ Zomermiddag', prent: '📖 Prentenboek' };
   const toneRow = (k, ic, n, t) => { const [lo, hi] = TONE_UI[k], v = Math.round((H3D.getTone?.(k) ?? TONE_UI[k][2] / 100) * 100);
     return `<label class="slrow" title="${t} (dubbelklik = terug)"><span class="ic">${ic}</span>${n}<input type="range" min="${lo}" max="${hi}" step="5" data-tone="${k}" value="${v}"><b>${v}${TONE_UI[k][3]}</b></label>`; };
   const LIGHTS = { dag: '☀ Dag', schemer: '🌇 Schemer', avond: '🌙 Nacht', nu: '🕒 Nu' };
   const SEASONS = { lente: '🌸 Lente', zomer: '🌳 Zomer', herfst: '🍂 Herfst', winter: '❄ Winter' };
   const sfeer = $('g-sfeer').querySelector('div'), stad = $('g-stad').querySelector('div'), stijl = $('g-stijl').querySelector('div');
   sfeer.innerHTML = `<h4>Licht</h4><div class="lseg">${Object.entries(LIGHTS).map(([k, l]) => `<button data-light="${k}">${l}</button>`).join('')}</div><div class="lseg"><button data-dag60 title="klok ×1440: licht volgt de zon, na 60 s terug naar nu">⏩ Dag in 60 s</button></div><h4>Seizoen</h4><div class="lseg">${Object.entries(SEASONS).map(([k, l]) => `<button data-season="${k}">${l}</button>`).join('')}</div><div class="sep2"></div><h4>Effecten</h4>${GRP.sfeer.map(fxRow).join('')}<p class="hint" id="weertxt"></p><div class="sep2"></div>${fxRow('zuinig')}`;
-  stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}<div class="sep2"></div><h4>Foto</h4>${fxRow('foto')}${fxRow('poster')}${fxRow('mini')}`;
+  stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}`; // foto/poster/miniatuur: cameraknop (blok "Camera")
   const gemRow = g => `<label title="${g} laden (±50% meer vakken); omzetten herlaadt de pagina"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= 3 ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
   stad.innerHTML = GRP.stad.map(fxRow).join('')
     + (H3D.gemParts?.().length ? '<div class="sep2"></div><h4>Gebied</h4>' + H3D.gemParts().map(gemRow).join('') + '<p class="hint">Omzetten herlaadt de kaart.</p>' : '');
@@ -474,6 +487,19 @@
       const r = stijl.querySelector('[data-sat]'), v = Math.round(H3D.getSat() * 100); r.value = v; stijl.querySelector('[data-satv]').textContent = v + '%';
       stijl.querySelectorAll('[data-tone]').forEach(t => { const w = Math.round(H3D.getTone(t.dataset.tone) * 100); t.value = w; t.nextElementSibling.textContent = w + TONE_UI[t.dataset.tone][3]; }); });
     showLookP(); }
+  // ---------- Camera (suggestie 9): één knop 📷 naast Rijden → keuze foto / A3-poster / miniatuur (miniatuur = aan/uit, blijft staan) ----------
+  { const CAM = { foto: 'Schoon beeld, knop 📷 slaat het op als PNG', poster: 'Staand A3-kader met titel, noordpijl en schaalbalk', mini: 'Scherpe band, rest vaag: de stad als maquette' };
+    const btn = $('cambtn'), menu = $('cammenu');
+    const draw = () => { menu.innerHTML = Object.entries(CAM).map(([k, t]) => { const [n, ic] = FX[k]; return `<button data-cam="${k}"><span>${ic}</span>${n}<small>${t}</small>${k === 'mini' && H3D.fxOn('mini') ? '<b>aan</b>' : ''}</button>`; }).join('');
+      btn.classList.toggle('on', H3D.fxOn('mini')); };
+    const open = on => { if (on) draw(); menu.hidden = !on; btn.setAttribute('aria-expanded', on); };
+    btn?.addEventListener('click', e => { e.stopPropagation(); open(menu.hidden); });
+    menu?.addEventListener('click', e => { const b = e.target.closest('[data-cam]'); if (!b) return; const k = b.dataset.cam;
+      if (H3D.getMode?.() !== 'iso') { open(false); return; } // alleen iso (zoals de oude schakelaars)
+      H3D.setFx(k, k === 'mini' ? !H3D.fxOn('mini') : 1); open(false); });
+    document.addEventListener('pointerdown', e => { if (menu && !menu.hidden && !e.target.closest('#camw')) open(false); });
+    H3D.on('fx', k => { if (k === 'mini') btn?.classList.toggle('on', H3D.fxOn('mini')); });
+    if (btn) btn.classList.toggle('on', H3D.fxOn('mini')); }
   H3D.on('dag60', on => sfeer.querySelector('[data-dag60]')?.classList.toggle('on', on));
   showLight(); showSeason(); H3D.on('light', showLight); // klok versnellen zet licht op 'nu'
   function showCounts() {
@@ -494,7 +520,7 @@
   };
   H3D.on('slow', fps => askZuinig(`De kaart loopt wat stroef (±${fps} beelden/s).`));
   H3D.on('loaded', () => navigator.getBattery?.().then(b => { if (!b.charging) askZuinig('Je laptop draait op de accu.'); }).catch(() => {}));
-  H3D.on('fx', (k, on) => { const i = document.querySelector(`[data-fx="${k}"]`); if (i) i.checked = on; showCounts(); });
+  H3D.on('fx', (k, on) => { const i = document.querySelector(`[data-fx="${k}"]`); if (i) i.checked = on; showDoel(); showCounts(); });
   showCounts();
   // één groep tegelijk open; klik ernaast sluit
   const grps = [...document.querySelectorAll('.grp')];

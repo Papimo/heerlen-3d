@@ -18,7 +18,7 @@
     g = flat(g);
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(o.r || [0, 0, 0])));
     g.applyMatrix4(new THREE.Matrix4().compose(V3(...(o.p || [0, 0, 0])), q, V3(...(o.s || [1, 1, 1]))));
-    return { g, c: new THREE.Color(c), tint: o.tint === true ? 1 : (o.tint || 0) };
+    return { g, c: new THREE.Color(c), tint: o.leaf ? 2 : o.tint === true ? 1 : (o.tint || 0) }; // 2 = boomkroon (kleur per exemplaar + alleen silhouet)
   }
   const bx0 = (w, h, d) => { const g = new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), I = Array.from(g.index.array); I.splice(18, 6); g.setIndex(I); return g; }; // voet op 0, zonder onderkant
   const cyl = (r0, r1, h, s = 6) => new THREE.CylinderGeometry(r1, r0, h, s).translate(0, h / 2, 0);
@@ -45,8 +45,8 @@
   function geos() {
     if (GEO) return GEO;
     const W = '#fff', T = { tint: true };
-    const treeHi = (cr, tr, ty) => merge([part(cyl(0.05, 0.04, tr, 5), '#5b4330'), part(ico(cr, 0), W, { p: [0, ty, 0], s: [1, 0.9, 1], tint: true })]); // hoogte ±1
-    const treeLo = (cr, ty) => merge([part(cone(cr * 1.1, ty + cr, 5), W, { tint: true })]);
+    const treeHi = (cr, tr, ty) => merge([part(cyl(0.05, 0.04, tr, 5), '#5b4330'), part(ico(cr, 0), W, { p: [0, ty, 0], s: [1, 0.9, 1], leaf: true })]); // hoogte ±1
+    const treeLo = (cr, ty) => merge([part(cone(cr * 1.1, ty + cr, 5), W, { leaf: true })]);
     // dieren: lengte ±1,5 m langs +x, voorkant +x
     const cow = (body, spot, head) => {
       const P = [part(bx0(1.5, 0.7, 0.62), body, { p: [0, 0.55, 0] }), part(bx0(0.5, 0.42, 0.42), head, { p: [0.95, 0.9, 0] }), part(bx0(0.14, 0.1, 0.5), '#e8c9b8', { p: [1.18, 0.9, 0] })];
@@ -63,8 +63,8 @@
     const vine = merge([part(bx0(1, 1, 1), W, { tint: true })]); // schaal (lengte, 1,4, 0,5)
     GEO = {
       fruitHi: treeHi(0.45, 0.3, 0.62), fruitLo: treeLo(0.45, 0.4),
-      wood: merge([part(cyl(0.05, 0.04, 0.4, 5), '#5b4330'), part(ico(0.34, 0), W, { p: [0, 0.68, 0], s: [1, 1.15, 1], tint: true })]), woodLo: treeLo(0.34, 0.5),
-      xmas: merge([part(cone(0.3, 1, 5), W, { tint: true })]),
+      wood: merge([part(cyl(0.05, 0.04, 0.4, 5), '#5b4330'), part(ico(0.34, 0), W, { p: [0, 0.68, 0], s: [1, 1.15, 1], leaf: true })]), woodLo: treeLo(0.34, 0.5),
+      xmas: merge([part(cone(0.3, 1, 5), W, { leaf: true })]),
       vine, cowZ: cow('#f2efe8', '#1f1d1d', '#1f1d1d'), cowR: cow('#8c3d22', '#f2efe8', '#f2efe8'), sheep, bale, stack: merge(stack)
     };
     return GEO;
@@ -76,11 +76,14 @@
     if (FMAT) return;
     FMAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     FMAT.onBeforeCompile = s => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint; varying float vLeaf;')
         .replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
-        vColor.rgb = mix(color, vColor.rgb, aTint);
-        #endif`);
+        vColor.rgb = mix(color, vColor.rgb, min(aTint, 1.0));
+        #endif
+        vLeaf = aTint;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeaf;');
+      H.leafNrm?.(s, 'vLeaf > 1.5');
       H.seasonize?.(s, 'leaf'); // blad kleurt mee met het seizoen (alleen waar groen domineert)
     };
     H.celify(FMAT, 'farm');

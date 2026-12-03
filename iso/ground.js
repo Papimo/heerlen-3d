@@ -120,24 +120,26 @@
   if (window.H3D_DATA.bgt) GD.bgt = window.H3D_DATA.bgt.land; // BGT-vlakken (tools/build-bgt.cjs): wat de grond echt is; OSM-land blijft eronder (wonen/werk onder erf en panden)
 
   // ---------- stijl Speelgoedmat ----------
+  // basispalet (suggestie 8, app.js PALETS → H.pal): hoofdvlakken afgeleid van 12 kleuren; bijzondere vlakken (heide, werk, sport…) houden een eigen tint
+  const { P, mx, sh } = H.pal || { P: { grond: '#e7dfcc', gras: '#9fd27e', bos: '#6fae5f', akker: '#e8d58a', water: '#5aa9d6', weg: '#a4a7ad', pad: '#e0d3b9', gevel: '#f2dcb6', dakR: '#c95f48', dakO: '#d08a52' }, mx: (a) => a, sh: (a) => a };
   const ST = {
-    base: '#e7dfcc',
-    land: { akker: ['#e8d58a', '#d9df8c', '#efc987', '#dfe39a'], erf: '#e3d3b4', weide: '#a9d585', gras: '#9fd27e', park: '#8fca72', boomgaard: '#a2cf7d',
-      tuin: '#b3d98c', sport: '#a6d482', speel: '#e8cf9a', kerkhof: '#9fa38b', wonen: '#ece3d0', werk: '#e2dbe6', winkel: '#efd9cf', industrie: '#d9d6df', bouw: '#dccaa6',
-      heide: '#c9aecb', struik: '#a7cd85', bos: '#6fae5f', spoorterrein: '#cfc6b8' },
-    area: { plein: '#e6d7bb', asfalt: '#9a9ea5', fietsvlak: '#c9786a', parkeren: '#aeb0b4', water: '#5aa9d6', zwembad: '#59c3e0', baan: '#c8664b', perron: '#c9c3b8' },
-    line: { snelweg: '#80858e', hoofd: '#8b9098', weg: '#979ba2', straat: '#a4a7ad', erfweg: '#bcb5a8', dienst: '#b0b2b6', voet: '#ddd0b6', pad: '#e0d3b9',
-      stoep: '#d0c9bd', fiets: '#c46f62', zand: '#d9c08f', beek: '#5aa9d6', spoor: '#9a8f84', tram: '#a59c92' },
+    base: P.grond,
+    land: { akker: [P.akker, mx(P.akker, P.gras, 0.25), mx(P.akker, P.dakO, 0.2), mx(P.akker, P.gras, 0.15)], erf: mx(P.pad, P.akker, 0.15), weide: sh(P.gras, 0.08), gras: P.gras, park: sh(P.gras, -0.06), boomgaard: mx(P.gras, P.bos, 0.15),
+      tuin: sh(P.gras, 0.2), sport: sh(P.gras, 0.05), speel: mx(P.pad, P.akker, 0.35), kerkhof: mx(P.bos, P.weg, 0.5), wonen: mx(P.grond, P.gevel, 0.3), werk: '#e2dbe6', winkel: '#efd9cf', industrie: '#d9d6df', bouw: '#dccaa6',
+      heide: '#c9aecb', struik: mx(P.gras, P.bos, 0.2), bos: P.bos, spoorterrein: mx(P.pad, P.weg, 0.35) },
+    area: { plein: mx(P.pad, P.grond, 0.3), asfalt: sh(P.weg, -0.05), fietsvlak: mx(P.dakR, P.weg, 0.25), parkeren: sh(P.weg, 0.04), water: P.water, zwembad: sh(P.water, 0.12), baan: mx(P.dakR, P.dakO, 0.3), perron: mx(P.pad, P.weg, 0.4) },
+    line: { snelweg: sh(P.weg, -0.2), hoofd: sh(P.weg, -0.14), weg: sh(P.weg, -0.07), straat: P.weg, erfweg: mx(P.weg, P.pad, 0.5), dienst: sh(P.weg, 0.06), voet: P.pad, pad: P.pad,
+      stoep: mx(P.pad, P.weg, 0.25), fiets: mx(P.dakR, P.weg, 0.15), zand: mx(P.akker, P.pad, 0.5), beek: P.water, spoor: '#9a8f84', tram: '#a59c92' },
     // BGT (tools/build-bgt.cjs): erf en rijbanen zitten er niet in (= OSM-land / OSM-linten)
-    bgt: { tegels: '#ddd5c6', stenen: '#cac5bb', klinkers: '#c9a08a', asfalt: '#a4a7ad', grind: '#d8cdb2', zand: '#e6d3a3', gras: '#9fd27e', weide: '#a9d585',
-      heesters: '#86bf6a', bos: '#6fae5f', akker: '#e8d58a', boomgaard: '#a2cf7d', heide: '#c9aecb', moeras: '#9cc59a', water: '#5aa9d6',
-      tuin: '#b3d98c' }, // tuin = BGT-erf in een woonwijk (achter-/voortuinen)
-    grind: '#d8cdb2', // grindpaden begraafplaats
+    bgt: { tegels: mx(P.pad, P.grond, 0.5), stenen: mx(P.pad, P.weg, 0.4), klinkers: '#c9a08a', asfalt: P.weg, grind: mx(P.pad, P.akker, 0.2), zand: mx(P.akker, P.pad, 0.4), gras: P.gras, weide: sh(P.gras, 0.08),
+      heesters: mx(P.gras, P.bos, 0.5), bos: P.bos, akker: P.akker, boomgaard: mx(P.gras, P.bos, 0.15), heide: '#c9aecb', moeras: mx(P.gras, P.water, 0.25), water: P.water,
+      tuin: sh(P.gras, 0.2) }, // tuin = BGT-erf in een woonwijk (achter-/voortuinen)
+    grind: mx(P.pad, P.akker, 0.2), // grindpaden begraafplaats
     graveBlots: ['#8b8a6c', '#b2ae94', '#7e8a72', '#a49a7c'], gravePlot: '#8f957d', // kerkhof Verwilderd (design/12_begraafplaats.html)
     pitch: { gras: '#8cc96a', kunstgras: '#5fae5a', hard: '#6f93a8', gravel: '#c8653f', zand: '#e1c993', beton: '#c9c6c0' },
     // velden BRP (tools/build-ground.cjs CROPS): [vulkleur (zomer), soort]. Soort 1/2 = gras(+bloemen), 0 = vlak, ≥ 8 = gewas-shader GMAT (rijen + seizoen)
     crop: [['#a9d585', 1], ['#e3c76b', 8], ['#619d40', 9], ['#6fae4a', 10], ['#7cae55', 11], ['#ccbb6c', 12], ['#9fca78', 13], ['#9ac476', 14], ['#99c273', 15],
-      ['#b4cf86', 2], ['#7fb262', 1], ['#6fae5f', 1], ['#93c27a', 2], ['#5aa9d6', 0]],
+      ['#b4cf86', 2], ['#7fb262', 1], ['#6fae5f', 1], ['#93c27a', 2], [P.water, 0]], // laatste = water (sleutel grWat)
     berm: ['#a9d585', 6.5], // grasberm langs het spoor: kleur, halve breedte (m) vanaf de hartlijn (ballast 3 m ligt erover)
     chalk: '#ffffff', mow: 0.06, rails: '#5c544c', bridge: '#5f574e',
     // oude lint-look (app.js): [wegdek, stoeprand]; erf/voetgangers zachter. extra = lint was iets breder dan de OSM-breedte, kerb = deel binnen de stoeprand (26/32)
@@ -713,7 +715,7 @@
   const BIKE1 = hex3(ST.road.bike), BIKE2 = hex3(ST.area.fietsvlak), BIKE3 = hex3(ST.road.bikeX);
   const W1 = hex3(ST.area.water), W2 = hex3(ST.area.zwembad), BASEV = hex3(ST.base);
   const SEAS = ['zomer', 'herfst', 'winter', 'lente'];
-  const GT = { uTpm: { value: 1 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (app.js SEASONS)
+  const GT = { uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (app.js SEASONS)
   if (H) H.noMed = new URLSearchParams(location.search).has('nomed'); // ?nomed = gescheiden rijbanen niet dichtsmeren (zie medians)
   const GMS = new URLSearchParams(location.search).has('nogmsaa') ? 4 : 0; // ?nogmsaa = oud gedrag (rtG MSAA 4× bij PR<1,5); standaard uit (terrein leest rtG bilineair)
   const NOGD = new URLSearchParams(location.search).has('nogdiscard'); // ?nogdiscard = oud gedrag (discard); anders alfa 0 (materiaal blendt zonder diepte → zelfde beeld, geen TBDR-straf)
@@ -727,12 +729,12 @@
         vP = p; vD = aO; vU = aU / 100.0; vC = aC; vKind = aK.x; vFine = aK.y;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
       }`,
-    fragmentShader: `uniform float uTpm, uSeason; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
+    fragmentShader: `uniform float uTpm, uSeason, uCl; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
       float h12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }
       float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
       // rij-masker: 1 op een rij (breedte w, periode P m); te klein in texels → gemiddelde dekking (geen flikkering ver weg)
-      float rowM(float s, float P, float w, float aa) { float d = abs(fract(s / P) - 0.5) * P; return mix(w / P, smoothstep(w * 0.5 + aa, w * 0.5 - aa, d), smoothstep(1.5, 4.0, P * uTpm)); }
+      float rowM(float s, float P, float w, float aa) { if (uCl > 0.5) return w / P; float d = abs(fract(s / P) - 0.5) * P; return mix(w / P, smoothstep(w * 0.5 + aa, w * 0.5 - aa, d), smoothstep(1.5, 4.0, P * uTpm)); }
       // velden (BRP): ci = gewas (ST.crop soort − 8), s = afstand dwars op de rijen, n = ruis; sRGB. Seizoen 0 zomer · 1 herfst · 2 winter (kaal + ploegvoren) · 3 lente
       vec3 crop(int ci, float s, float n, float aa) {
         float S = uSeason, vr = 0.93 + 0.14 * n;
@@ -741,7 +743,7 @@
         float tw = max(0.55, 1.1 / uTpm), tram = max(rowM(s + 0.9, 24.0, tw, aa), rowM(s - 0.9, 24.0, tw, aa)); // spuitsporen graan (ver weg ≥ 1 texel)
         if (ci == 0) { // graan
           if (S < 0.5) { // rijp: diep goud, windgolven dwars op de rijen (licht/donker banden), vlekken, spuitsporen donker
-            float wv = smoothstep(0.35, 0.65, sin(s / 9.0 + n * 5.0) * 0.5 + 0.5);
+            float wv = uCl > 0.5 ? 0.5 : smoothstep(0.35, 0.65, sin(s / 9.0 + n * 5.0) * 0.5 + 0.5);
             vec3 g = mix(vec3(0.80, 0.58, 0.17), vec3(0.98, 0.83, 0.38), wv) * (0.9 + 0.2 * n);
             g = mix(g, vec3(0.70, 0.50, 0.16), 0.35 * rowM(s, 0.25, 0.09, aa));
             return mix(g, vec3(0.47, 0.40, 0.22), 0.85 * tram); }
@@ -783,19 +785,19 @@
         if (vFine > 0.5) c.a *= fk;
         { vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
           if (min(dot(b1, b1), min(dot(b2, b2), dot(b3, b3))) < 0.004) c.rgb = dot(b3, b3) < 0.004 ? vec3(0.62, 0.2, 0.17) : vec3(0.71, 0.27, 0.22); }
-        if (k > 22.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
+        if (k > 22.5) { if (uCl < 0.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
           vec2 q = floor(vP / 0.3); float g = h12(q) * 0.6 + h12(floor(vP / 1.1) + 9.1) * 0.4;
-          c.rgb *= 1.0 + fk * (g - 0.5) * 0.22;
+          c.rgb *= 1.0 + fk * (g - 0.5) * 0.22; }
         } else if (k > 21.5) { // blokmarkering 1 m / 3 m
           if (mod(vU, 4.0) > 1.0) ${NOGD ? 'discard' : 'c.a = 0.0'};
         } else if (k > 7.5) { // velden (BRP), rijen dwars op vD
-          c.rgb = crop(int(k - 7.5), dot(vP, vec2(-vD.y, vD.x)), vn(vP / 9.0 + 3.7) * 0.6 + vn(vP / 2.7) * 0.4, aa);
+          c.rgb = crop(int(k - 7.5), dot(vP, vec2(-vD.y, vD.x)), uCl > 0.5 ? 0.5 : vn(vP / 9.0 + 3.7) * 0.6 + vn(vP / 2.7) * 0.4, aa);
         } else if (k > 3.5) { // streepjes (DASH in ground.js)
           float P = k < 4.5 ? 9.0 : k < 5.5 ? 12.0 : k < 6.5 ? 0.85 : 0.65, on = k < 5.5 ? 3.0 : k < 6.5 ? 0.3 : 0.27;
           if (mod(vU, P) > on) ${NOGD ? 'discard' : 'c.a = 0.0'};
         } else if (k > 2.5) { // maaistrepen 5 m (2,5 m lichter)
-          if (fract(dot(vP, vec2(-vD.y, vD.x)) / 5.0) < 0.5) c.rgb = min(c.rgb * 1.06, 1.0);
-        } else if (k > 0.5) { // gras: vlekken licht/donker/droog, dichtbij plukjes (en bloemetjes)
+          if (uCl < 0.5 && fract(dot(vP, vec2(-vD.y, vD.x)) / 5.0) < 0.5) c.rgb = min(c.rgb * 1.06, 1.0);
+        } else if (k > 0.5 && uCl < 0.5) { // gras: vlekken licht/donker/droog, dichtbij plukjes (en bloemetjes)
           vec3 col = c.rgb; vec2 p = vP;
           float n = vn(p / 8.0 + 13.1) * 0.65 + vn(p / 3.1 - 4.2) * 0.35, m = vn(p / 12.0 + 71.0);
           c.rgb = mix(c.rgb, col * 0.88, 0.45 * smoothstep(0.42, 0.32, n));
@@ -924,6 +926,7 @@
   }
   H.addPreScene?.(gPass);
   H.on?.('season', () => { gDirty = true; });
+  H.on?.('lookp', () => { gDirty = true; });
   H.groundMB = () => G.mb || 0;
 
   // ---------- opbouw in stukjes (±12 ms per tik) ----------
@@ -1012,7 +1015,7 @@
             wc = mix(wc, wc * vec3(0.5, 0.64, 0.8), deep);
             wc = mix(wc, vec3(0.78, 0.88, 0.92), shore * 0.55);
             vec3 V = normalize(cameraPosition - vGrW); float sp = pow(max(dot(reflect(-V, vec3(0.0, 1.0, 0.0)), uL), 0.0), 4.0);
-            float n = grN(vGrW.xz * 0.9) * grN(vGrW.xz * 2.3);
+            float n = uCl > 0.5 ? 0.0 : grN(vGrW.xz * 0.9) * grN(vGrW.xz * 2.3); // schoon: geen glinstervlekjes
             wc = mix(wc, vec3(1.6), smoothstep(0.36, 0.44, n) * (0.35 + 0.65 * sp) * (0.3 + 0.7 * deep));
             diffuseColor.rgb = mix(diffuseColor.rgb, wc, grW); grK = 0.0;
           }`;
