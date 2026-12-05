@@ -21,6 +21,9 @@
   .what { margin-top: 5px; font-size: 12.5px; min-height: 2.6em; }
   .what b { display: block; }
   .what span { color: var(--ink2); }
+  .sl { display: grid; grid-template-columns: 78px 1fr 40px; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink2); margin-top: 2px; }
+  .sl input { accent-color: var(--accent); width: 100%; }
+  .sl b { font-weight: 600; text-align: right; }
   .sw { display: flex; height: 10px; border-radius: 3px; overflow: hidden; margin-top: 4px; }
   .sw i { flex: 1; }
   .view { grid-row: 1; position: relative; overflow: hidden; }
@@ -39,7 +42,7 @@
 <body>
 <aside>
   <h1>29 · Kleuren</h1>
-  <p class="sub">Voorbeeldstraatje (geen echte kaart): klik een nummer, het verandert meteen. 0 = zoals de app nu is. Mengen mag.</p>
+  <p class="sub">Voorbeeldstraatje (geen echte kaart): klik een nummer, het verandert meteen. 0 = zoals de app nu is. Start = jouw vorige keuze; schuiven stellen de gekozen optie bij.</p>
   <div id="secs"></div>
 </aside>
 <div class="view">
@@ -54,7 +57,7 @@
 const $ = id => document.getElementById(id);
 // ---- huidige waarden uit de app (app.js R_OLD/R_MID/R_NEW ±1364, W_BRICK ±1362, ISO_L.B ±1637, iso/sky.js TILT.vig) ----
 const CUR = { rOld: ['#a8463a', '#b5503d', '#93412f'], rMid: ['#d06a3e', '#de7c48', '#c75f38'], rNew: ['#454952', '#5a616c', '#6f7378'],
-  wBrick: ['#c4836a', '#b5745c', '#d59c7e', '#ead8c2', '#e4cfae', '#c99a7c'], amb: 1, vig: 1, hor: '#e3edf3', zen: '#7fb0e6' };
+  wBrick: ['#c4836a', '#b5745c', '#d59c7e', '#ead8c2', '#e4cfae', '#c99a7c'], amb: 1, vig: 1, hor: '#e3edf3', zen: '#7fb0e6', sunC: '#ffffff', sunI: 1 };
 const h2r = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const r2h = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
 const r2l = ([r, g, b]) => { const M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2; let h = 0, s = 0; if (M > m) { const d = M - m; s = l > 0.5 ? d / (2 - M - m) : d / (M + m); h = M === r ? (g - b) / d + (g < b ? 6 : 0) : M === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s, l]; };
@@ -71,6 +74,9 @@ const SECS = [
     { n: 'Lei', d: 'Oude daken leigrijs-blauw, midden gedempt rood.', v: { rOld: ['#4f5866', '#5d6674', '#454d59'], rMid: CUR.rMid.map(c => hsl(c, -8, 0.7, -0.04)) } },
     { n: 'Terracotta', d: 'Pannen oranjer, nieuwbouw warmgrijs.', v: { rOld: CUR.rOld.map(c => hsl(c, 6, 1.05)), rMid: CUR.rMid.map(c => hsl(c, 4, 1.08, -0.02)), rNew: ['#5a524c', '#6b625b', '#7a716a'] } },
     { n: 'Speelgoed', d: 'Helderder, wijken duidelijker uit elkaar.', v: { rOld: CUR.rOld.map(c => hsl(c, -4, 1.2, 0.02)), rMid: CUR.rMid.map(c => hsl(c, 6, 1.15, 0.03)), rNew: CUR.rNew.map(c => hsl(c, 0, 1, -0.05)) } },
+    { n: 'Gebakken klei', d: 'Bruin-oranje, gesmoord, als oude Limburgse pannen.', v: { rOld: ['#8a4a32', '#7d4330', '#96553a'], rMid: ['#b8683f', '#a95e3a', '#c4744a'], rNew: ['#3c3a38', '#4a4744', '#585450'] } },
+    { n: 'Antraciet', d: 'Oude daken zwartgrijs geglazuurd, midden donkerrood.', v: { rOld: ['#3a3d42', '#45484e', '#32353a'], rMid: ['#9c3f2e', '#8f3a2b', '#a84a34'], rNew: ['#6b6f75', '#7c8086', '#5d6167'] } },
+    { n: 'Zuidelijk', d: 'Licht oranje-roze pannen, nieuwbouw zandgrijs.', v: { rOld: ['#d9825a', '#e39466', '#cc7450'], rMid: ['#eba06a', '#f0ae78', '#e19260'], rNew: ['#b5aca2', '#c4bcb2', '#a69d94'] } },
   ] },
   { id: 'gevel', n: 'Gevels (baksteen)', opts: [
     { n: 'Huidig', d: 'Zes baksteentinten, van rood tot zandkleur.', v: {} },
@@ -78,43 +84,70 @@ const SECS = [
     { n: 'Mergel', d: 'Deels lichte mergel/wit, streekeigen.', v: { wBrick: ['#c4836a', '#e8dcc0', '#d8c79f', '#efe6d2', '#b5745c', '#e2d3b0'] } },
     { n: 'Zonnig', d: 'Warmer en iets lichter.', v: { wBrick: CUR.wBrick.map(c => hsl(c, 4, 1.1, 0.02)) } },
     { n: 'Licht', d: 'Alles lichter: daken springen eruit.', v: { wBrick: CUR.wBrick.map(c => hsl(c, 0, 0.9, 0.07)) } },
+    { n: 'Donkerrood', d: 'Diepe rode baksteen, stevig.', v: { wBrick: ['#9a5442', '#8a4a3a', '#a85e48', '#b36a52', '#7f4536', '#94503f'] } },
+    { n: 'Gepleisterd', d: 'Wit en gebroken wit: dorpse look.', v: { wBrick: ['#f2ede4', '#e9e2d6', '#f5f1ea', '#ddd5c7', '#ece4d5', '#e2d8c6'] } },
+    { n: 'Geel', d: 'Gele baksteen en mergelgeel.', v: { wBrick: ['#e0c27e', '#d6b56e', '#e8cf96', '#cfa964', '#ead7a8', '#dcbc80'] } },
   ] },
   { id: 'sch', n: 'Schaduwdiepte', opts: [
     { n: 'Huidig', d: 'Zachte schaduw (ambI 0,62).', v: {} },
     { n: 'Iets dieper', d: 'Hemellicht −15%.', v: { amb: 0.85 } },
     { n: 'Diep', d: 'Hemellicht −30%: duidelijke donkere kant.', v: { amb: 0.7 } },
     { n: 'Lichter', d: 'Hemellicht +15%: luchtiger.', v: { amb: 1.15 } },
-    null,
+    { n: 'Heel diep', d: 'Hemellicht −50%: harde schaduw.', v: { amb: 0.5 } },
+    { n: 'Heel licht', d: 'Hemellicht +35%: bijna geen schaduw.', v: { amb: 1.35 } },
   ] },
   { id: 'vig', n: 'Vignet (rand)', opts: [
     { n: 'Huidig', d: 'Warme zachte rand.', v: {} },
     { n: 'Uit', d: 'Geen rand.', v: { vig: 0 } },
     { n: 'Half', d: 'Nog net een rand.', v: { vig: 0.5 } },
     { n: 'Sterk', d: 'Diorama-gevoel.', v: { vig: 1.8 } },
-    null,
+    { n: 'Heel sterk', d: 'Donkere randen, kijkdoos.', v: { vig: 3 } },
   ] },
   { id: 'lucht', n: 'Lucht', opts: [
     { n: 'Huidig', d: 'Bleek naar helder blauw.', v: {} },
     { n: 'Zomerblauw', d: 'Dieper blauw bovenin.', v: { hor: '#dfeaf4', zen: '#5a94dc' } },
     { n: 'Warme nevel', d: 'Perzik aan de horizon.', v: { hor: '#f3e2cc', zen: '#8fb2dc' } },
     { n: 'Papier', d: 'Bijna kleurloos.', v: { hor: '#f1ede4', zen: '#c9d3dc' } },
-    null,
+    { n: 'Avond', d: 'Oranje horizon, diep blauw erboven.', v: { hor: '#f6c89a', zen: '#4d6aa8' } },
+    { n: 'Grijze dag', d: 'Limburgse wolkenlucht.', v: { hor: '#d9dcde', zen: '#9aa6b2' } },
+    { n: 'Diep helder', d: 'Strakblauw, hoog contrast.', v: { hor: '#cfe3f5', zen: '#2f74d0' } },
+  ] },
+  { id: 'zon', n: 'Zon', opts: [
+    { n: 'Huidig', d: 'Wit zonlicht (sunI 0,8).', v: {} },
+    { n: 'Warm', d: 'Licht geel-oranje zon.', v: { sunC: '#ffe2b8', sunI: 1.1 } },
+    { n: 'Fel', d: '35% sterker: meer contrast licht/donker.', v: { sunI: 1.35 } },
+    { n: 'Zacht', d: '25% zwakker: vlakker licht.', v: { sunI: 0.75 } },
+    { n: 'Gouden uur', d: 'Diep goud, sterk.', v: { sunC: '#ffc887', sunI: 1.2 } },
+    { n: 'Koel', d: 'Blauwig wit, frisse ochtend.', v: { sunC: '#e4eeff', sunI: 1 } },
   ] },
 ];
-const pick = Object.fromEntries(SECS.map(s => [s.id, 0]));
+const pick = { dak: 3, gevel: 3, sch: 3, vig: 1, lucht: 1, zon: 0 }; // start = keuze gebruiker 2026-12-05 (test26)
+// schuiven bovenop de optie: kleur [tint°, verzadiging %, helderheid] of factor
+const SL = { dak: 'hsl', gevel: 'hsl', lucht: 'hsl', zon: 'hsl', sch: ['amb', 0.3, 1.6], vig: ['vig', 0, 3] }, ADJ = {};
+const COLK = { dak: ['rOld', 'rMid', 'rNew'], gevel: ['wBrick'], lucht: ['hor', 'zen'], zon: ['sunC'] };
 let showCur = false;
-const pal = () => showCur ? { ...CUR } : Object.assign({ ...CUR }, ...SECS.map(s => s.opts[pick[s.id]].v));
-const swatch = (s, o) => { const p = Object.assign({ ...CUR }, o.v);
-  return s.id === 'dak' ? [...p.rOld, ...p.rMid, ...p.rNew] : s.id === 'gevel' ? p.wBrick : s.id === 'lucht' ? [p.zen, mix(p.zen, p.hor, 0.5), p.hor] : null; };
+const pal = () => { if (showCur) return { ...CUR };
+  const p = Object.assign({ ...CUR }, ...SECS.map(s => s.opts[pick[s.id]].v));
+  for (const id in ADJ) { const a = ADJ[id]; if (SL[id] === 'hsl') for (const k of COLK[id]) p[k] = Array.isArray(p[k]) ? p[k].map(c => hsl(c, a[0], a[1] / 100, a[2] / 100)) : hsl(p[k], a[0], a[1] / 100, a[2] / 100); else p[SL[id][0]] = a; }
+  return p; };
+const swatch = (s, o) => { const p = pal();
+  return s.id === 'dak' ? [...p.rOld, ...p.rMid, ...p.rNew] : s.id === 'gevel' ? p.wBrick : s.id === 'lucht' ? [p.zen, mix(p.zen, p.hor, 0.5), p.hor] : s.id === 'zon' ? [p.sunC] : null; };
+const sliders = id => { const t = SL[id];
+  if (t === 'hsl') { const a = ADJ[id] || [0, 100, 0]; return [['Tint', -40, 40, a[0], '°'], ['Verzadiging', 30, 180, a[1], '%'], ['Helderheid', -25, 25, a[2], '']].map(([n, lo, hi, v, u], i) => `<label class="sl">${n}<input type="range" min="${lo}" max="${hi}" value="${v}" data-a="${id}" data-j="${i}"><b>${v}${u}</b></label>`).join(''); }
+  const v = ADJ[id] ?? pal()[t[0]]; return `<label class="sl">Fijn<input type="range" min="${t[1]}" max="${t[2]}" step="0.05" value="${v}" data-a="${id}"><b>×${(+v).toFixed(2)}</b></label>`; };
 
 function drawUI() {
   $('secs').innerHTML = SECS.map(s => { const o = s.opts[pick[s.id]], sw = swatch(s, o);
     return `<div class="sec"><h2>${s.n}</h2><div class="row">${s.opts.map((x, i) => `<button data-s="${s.id}" data-i="${i}" class="${pick[s.id] === i ? 'on' : ''}"${x ? '' : ' disabled'} title="${x?.n || ''}">${i}</button>`).join('')}</div>
-      <div class="what"><b>${pick[s.id]} · ${o.n}</b><span>${o.d}</span>${sw ? `<div class="sw">${sw.map(c => `<i style="background:${c}"></i>`).join('')}</div>` : ''}</div></div>`; }).join('');
-  const ch = SECS.filter(s => pick[s.id]);
+      <div class="what"><b>${pick[s.id]} · ${o.n}</b><span>${o.d}</span>${sw ? `<div class="sw">${sw.map(c => `<i style="background:${c}"></i>`).join('')}</div>` : ''}</div>${sliders(s.id)}</div>`; }).join('');
+  const ch = SECS.filter(s => pick[s.id] || ADJ[s.id] != null);
   $('txt').textContent = ch.length ? 'Keuze: ' + ch.map(s => `${s.n} ${pick[s.id]} · ${s.opts[pick[s.id]].n}`).join(' | ') : 'Alles 0 · Huidig.';
 }
-$('secs').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; pick[b.dataset.s] = +b.dataset.i; drawUI(); apply(); });
+$('secs').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; pick[b.dataset.s] = +b.dataset.i; delete ADJ[b.dataset.s]; drawUI(); apply(); });
+$('secs').addEventListener('input', e => { const t = e.target, id = t.dataset.a; if (!id) return;
+  if (SL[id] === 'hsl') { const a = ADJ[id] = ADJ[id] || [0, 100, 0]; a[+t.dataset.j] = +t.value; t.nextElementSibling.textContent = t.value + ['°', '%', ''][+t.dataset.j]; }
+  else { ADJ[id] = +t.value; t.nextElementSibling.textContent = '×' + (+t.value).toFixed(2); }
+  apply(); const sec = t.closest('.sec'), s = SECS.find(x => x.id === id), sw = swatch(s); if (sw) sec.querySelector('.sw').innerHTML = sw.map(c => `<i style="background:${c}"></i>`).join(''); });
 
 // ---- 3D-straatje (iso, 2:1) ----
 const cv = $('c'), R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
@@ -155,7 +188,7 @@ const MATS = new Map(), matOf = c => { let m = MATS.get(c); if (!m) MATS.set(c, 
 function apply() {
   const p = pal();
   scene.traverse(o => { const u = o.userData; if (u.k === 'roof') o.material = matOf(p[u.a][u.i]); else if (u.k === 'wall') o.material = matOf(p.wBrick[u.i]); });
-  hemi.intensity = 0.62 * 2.6 * p.amb; // ambI 0,62 · zelfde verhouding als de app (benadering)
+  hemi.intensity = 0.62 * 2.6 * p.amb; sun.color.set(p.sunC); sun.intensity = 2.4 * p.sunI; // ambI 0,62 · zelfde verhouding als de app (benadering)
   cv.parentElement.style.background = `linear-gradient(${p.zen}, ${p.hor} 70%)`;
   const v = Math.min(1, 0.22 * 2 * p.vig); // iso/sky.js: rand × mix(1, (0.72,0.62,0.52), smoothstep(.25,.75,r)·uVig·2)
   $('vig').style.background = `radial-gradient(ellipse 100% 80% at center, #fff 25%, ${mix('#ffffff', '#b89e85', v)} 75%)`;
@@ -180,9 +213,9 @@ const hold = on => { if (showCur === on) return; showCur = on; apply(); };
 addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); hold(true); } });
 addEventListener('keyup', e => { if (e.code === 'Space') hold(false); });
 $('hold').addEventListener('pointerdown', () => hold(true)); addEventListener('pointerup', () => hold(false));
-$('reset').onclick = () => { for (const k in pick) pick[k] = 0; drawUI(); apply(); };
-$('copy').onclick = () => { const P = Object.assign({}, ...SECS.map(s => s.opts[pick[s.id]].v));
-  const t = `Kleuren (design/29): ${SECS.map(s => `${s.n} ${pick[s.id]} · ${s.opts[pick[s.id]].n}`).join(' | ')}\nPAL = ${JSON.stringify(P)};`;
+$('reset').onclick = () => { for (const k in pick) pick[k] = 0; for (const k in ADJ) delete ADJ[k]; drawUI(); apply(); };
+$('copy').onclick = () => { const F = pal(), P = {}; for (const k in F) if (JSON.stringify(F[k]) !== JSON.stringify(CUR[k])) P[k] = F[k];
+  const t = `Kleuren (design/29): ${SECS.map(s => `${s.n} ${pick[s.id]} · ${s.opts[pick[s.id]].n}${ADJ[s.id] != null ? ' (bijgesteld)' : ''}`).join(' | ')}\nPAL = ${JSON.stringify(P)};`;
   (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => { $('txt').textContent = 'Gekopieerd: plak het in de chat.'; }, () => prompt('Kopieer deze tekst:', t)); };
 drawUI(); apply();
 </script>
