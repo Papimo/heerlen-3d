@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const gemNames = () => (H3D.areaInfo?.parts || [{ name: 'Heerlen' }]).map(p => p.name); // gemeenten die aan staan (zoeken, teksten)
   const gemQ = () => gemNames().join(' OR ');
+  const noGem = s => gemNames().reduce((t, g) => t.replace(new RegExp(`, (\\d{4} ?[A-Z]{2} )?${g}$`), ''), s); // ', Heerlen' / ', 6411 AB Maastricht' achter adressen weg
   document.body.dataset.lm = H3D.lmStyle?.() || 'w3'; // stijl bekende gebouwen (app.js LM_STYLES, style.css)
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -112,7 +113,7 @@
   const colorOf = it => it.cat === 'mijn' ? it.color || CATS.mijn.color : CATS[it.cat].color;
   const isShut = it => state.openOnly && it.cat !== 'mijn' && it.cat !== 'lm' && openNow(it.hours) === false;
   let lms = null; // bekende gebouwen uit data/layers.js
-  const landmarks = () => lms ||= (H3D.layerData?.landmarks || []).map(([id, name, x, y, txt, wiki]) => ({ cat: 'lm', id, name, x, y, txt, wiki }));
+  const landmarks = () => lms ||= (H3D.layerData?.landmarks || []).map(([id, name, x, y, txt, wiki]) => ({ cat: 'lm', id, name, x, y, txt, wiki })).filter(l => H3D.hasVak(l.x, l.y)); // uitgezette gemeente: niet in zoeklijst/menu
   function allItems() {
     const mine = state.pins.map(p => ({ ...p, cat: 'mijn' }));
     return [...H3D.places, ...mine, ...landmarks()];
@@ -394,7 +395,7 @@
       return `<button class="res" data-key="${key(p)}"><span style="--c:${c.color}">${c.icon}</span><b>${esc(p.name)}</b>
         <small>${esc(p.cat === 'mijn' ? 'Mijn pin' : subLabel(p.sub))}${o === true ? ' · <i class="open">open</i>' : o === false ? ' · <i class="closed">dicht</i>' : ''}</small><em>${fmtD(distTo(p))}</em></button>`;
     }).join('');
-    const ad = addr.map((a, i) => `<button class="res" data-addr="${i}"><span style="--c:#777">⌖</span><b>${esc(a.name.replace(/, Heerlen$/, ''))}</b><small>${TYPE_NL[a.type] || a.type}</small><em>${fmtD(distTo(a))}</em></button>`).join('');
+    const ad = addr.map((a, i) => `<button class="res" data-addr="${i}"><span style="--c:#777">⌖</span><b>${esc(noGem(a.name))}</b><small>${TYPE_NL[a.type] || a.type}</small><em>${fmtD(distTo(a))}</em></button>`).join('');
     const adBlock = ad ? `<div class="sep">Adressen en straten</div>${ad}` : '';
     const body = !it && !ad ? `<div class="empty">Niets gevonden in ${gemNames().join(' of ')}</div>` : !head && !nameHit ? adBlock + (it ? `<div class="sep">Plekken</div>${it}` : '') : it + adBlock;
     res.innerHTML = (head || '') + (head ? '' : eraHead) + body;
@@ -450,7 +451,7 @@
   // ---------- Effecten: menu's Sfeer (licht + wolken, lucht, randen) en Stad (verkeer, meubilair, schaduw, diorama) ----------
   const FX = { // naam, icoon, kosten 1–3, uitleg
     wolken: ['Wolkschaduw', '☁', 2, '±1,3 ms per beeld'], lucht: ['Ballon en vogels', '🎈', 1, 'af en toe iets in de lucht'], randen: ['Zachte randen', '◎', 3, '±2,1 ms per beeld · toets T'],
-    weer: ['Echt weer', '🌦', 1, 'iso: natte straten en plassen na regen, grijzer bij bewolking (weer in Heerlen nu, Open-Meteo, elke 10 min)'],
+    weer: ['Echt weer', '🌦', 1, 'iso: natte straten en plassen na regen, grijzer bij bewolking (weer op de plek in beeld nu, Open-Meteo, elke 10 min)'],
     zuinig: ['Zuinig', '🍃', 0, 'animaties 10/s i.p.v. 20/s, water stil, geen contactschaduw, scherpte 1× — rustiger voor laptop/accu'],
     aquarel: ['Aquarel', '🎨', 1, 'iso: verzadigde, vlekkerige kleuren op papier met natte randen (één stijl tegelijk)'], kaart: ['Prentbriefkaart', '📮', 1, 'iso: ansichtkaart uit 1930: sepia met handkleuring, vignet en korrel (één stijl tegelijk)'],
     foto: ['Fotomodus', '📷', 0, 'iso: menu en knoppen weg, knop 📷 slaat het beeld op als PNG; ✕ of Esc = terug'], poster: ['A3-poster', '🖼', 0, 'iso: staand A3-kader; 📷 slaat een poster op (PNG 2480 × 3508) met titel, noordpijl en schaalbalk; ✕ of Esc = terug'],
@@ -472,7 +473,8 @@
   sfeer.innerHTML = `<h4>Licht</h4><div class="lseg">${Object.entries(LIGHTS).map(([k, l]) => `<button data-light="${k}">${l}</button>`).join('')}</div><div class="lseg"><button data-dag60 title="klok ×1440: licht volgt de zon, na 60 s terug naar nu">⏩ Dag in 60 s</button></div><h4>Seizoen</h4><div class="lseg">${Object.entries(SEASONS).map(([k, l]) => `<button data-season="${k}">${l}</button>`).join('')}</div><div class="sep2"></div><h4>Effecten</h4>${GRP.sfeer.map(fxRow).join('')}<p class="hint" id="weertxt"></p><div class="sep2"></div>${fxRow('zuinig')}`;
   stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}`; // foto/poster/miniatuur: cameraknop (blok "Camera")
   const gemVak = g => (H3D.areaInfo?.allParts || []).find(p => p.name === g)?.only?.length || 0;
-  const gemRow = g => `<label title="${g} laden (+${gemVak(g)} vakken); omzetten herlaadt de pagina"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= 3 ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
+  const gemCost = g => { const n = gemVak(g); return n < 45 ? 1 : n < 75 ? 2 : 3; }; // kosten naar aantal vakken (Voerendaal 38 · Valkenburg 59 · Maastricht 86)
+  const gemRow = g => `<label title="${g} laden (+${gemVak(g)} vakken); omzetten herlaadt de pagina"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= gemCost(g) ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
   stad.innerHTML = GRP.stad.map(fxRow).join('')
     + (H3D.gemParts?.().length ? '<div class="sep2"></div><h4>Gebied</h4>' + H3D.gemParts().map(gemRow).join('') + '<p class="hint">Omzetten herlaadt de kaart.</p>' : '');
   stad.addEventListener('change', e => { const g = e.target.dataset?.gem; if (g) H3D.setGem(g, e.target.checked); });
@@ -561,7 +563,7 @@
       const a = shownAddr[+b.dataset.addr];
       H3D.flyTo(a.x, a.y, { dist: a.type === 'adres' ? 220 : a.type === 'weg' ? 500 : 1200 });
       card(`<div class="kind" style="--c:#777">⌖ ${TYPE_NL[a.type] || a.type}</div><h2>${esc(a.name)}</h2>
-        <div class="acts"><button data-act="pin" data-x="${a.x}" data-y="${a.y}" data-name="${esc(a.name.replace(/, \d{4} ?[A-Z]{2} Heerlen$|, Heerlen$/, ''))}">📍 Pin hier</button></div>`);
+        <div class="acts"><button data-act="pin" data-x="${a.x}" data-y="${a.y}" data-name="${esc(noGem(a.name))}">📍 Pin hier</button></div>`);
     } else {
       const it = allItems().find(p => key(p) === b.dataset.key);
       if (it) openItem(it);

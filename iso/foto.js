@@ -50,6 +50,7 @@
     return { x: (W - w) / 2, y: (Hh - h) / 2, w, h };
   }
   const centerRD = () => { const t = H.controls.target, o = O(); return [o[0] + t.x, o[1] - t.z]; };
+  const gemTxt = () => { const [x, y] = centerRD(); return (H.gemAt?.(x, y) || 'Zuid-Limburg').toUpperCase(); }; // A5: titel = gemeente in beeld
   const wgsTxt = () => { const [x, y] = centerRD(), w = H.rd2wgs?.(x, y); if (!w) return ''; const la = w.lat ?? w[0], lo = w.lon ?? w.lng ?? w[1]; return la ? `${(+la).toFixed(3).replace('.', ',')}° N · ${(+lo).toFixed(3).replace('.', ',')}° O` : ''; };
   function apply() {
     const on = active(), k = on && poster();
@@ -57,7 +58,7 @@
     ov.style.display = k ? 'block' : 'none'; bar.style.display = on ? 'flex' : 'none';
     if (k) {
       const r = frameRect(); Object.assign(hole.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
-      hole.innerHTML = `<i>HEERLEN<small>Zuid-Limburg 3D · ${wgsTxt()}</small></i>`;
+      hole.innerHTML = `<i>${gemTxt()}<small>Zuid-Limburg 3D · ${wgsTxt()}</small></i>`;
     }
     const mi = iso() && H.fxOn('mini');
     if (mi && !miniPost) miniPost = H.addPost({ material: miniM, order: 24, still: true, enabled: true });
@@ -90,7 +91,7 @@
     x.fillStyle = '#f4efe6'; x.fillRect(0, 0, 2480, 3508);
     const PW = 2200, PH = 2620, used = cover(x, img, ...crop, 140, 140, PW, PH);
     x.strokeStyle = '#2b2620'; x.lineWidth = 3; x.strokeRect(140, 140, PW, PH);
-    x.fillStyle = '#2b2620'; x.textAlign = 'center'; x.font = '600 250px Georgia, serif'; x.letterSpacing = '60px'; x.fillText('HEERLEN', 1240 + 30, 3070); x.letterSpacing = '0px';
+    x.fillStyle = '#2b2620'; x.textAlign = 'center'; x.font = '600 250px Georgia, serif'; x.letterSpacing = '60px'; x.fillText(gemTxt(), 1240 + 30, 3070); x.letterSpacing = '0px';
     x.font = '42px system-ui, sans-serif'; x.fillStyle = '#6f665b'; x.fillText(`Zuid-Limburg 3D  ·  ${wgsTxt()}  ·  ${new Date().toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' })}`, 1240, 3170);
     x.font = '30px system-ui, sans-serif'; x.fillText('Gebouwen 3D BAG · hoogte AHN · kaartgegevens OpenStreetMap', 1240, 3250);
     const cmr = H.camera(), v = new THREE.Vector3(0, 0, -1).transformDirection(cmr.matrixWorldInverse), ang = Math.atan2(v.x, v.y);

@@ -50,14 +50,17 @@
   let RW = null, rwAt = 0, rwBusy = false;
   const WMO = c => c === 0 ? 'helder' : c <= 2 ? 'licht bewolkt' : c === 3 ? 'bewolkt' : c <= 48 ? 'mist' : c <= 57 ? 'motregen' : c <= 67 ? 'regen' : c <= 77 ? 'sneeuw' : c <= 82 ? 'buien' : c <= 86 ? 'sneeuwbuien' : 'onweer';
   async function realWeather() {
-    if (rwBusy || (RW && Date.now() - rwAt < 6e5)) return; rwBusy = true;
+    const t = H.controls?.target, o = H.areaInfo?.origin, x = t && o ? o[0] + t.x : 0, y = t && o ? o[1] - t.z : 0;
+    const gem = (x && H.gemAt?.(x, y)) || 'Heerlen'; // A5: weer van de gemeente in beeld (opnieuw ophalen als je naar een andere gaat)
+    if (rwBusy || (RW && RW.gem === gem && Date.now() - rwAt < 6e5)) return; rwBusy = true;
+    const w = x ? H.rd2wgs(x, y) : null, la = w ? (w.lat ?? w[0]) : 50.888, lo = w ? (w.lon ?? w.lng ?? w[1]) : 5.98;
     try {
-      const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=50.888&longitude=5.98&current=temperature_2m,precipitation,cloud_cover,weather_code&hourly=precipitation&past_hours=3&forecast_hours=1&timezone=Europe%2FAmsterdam');
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${(+la).toFixed(3)}&longitude=${(+lo).toFixed(3)}&current=temperature_2m,precipitation,cloud_cover,weather_code&hourly=precipitation&past_hours=3&forecast_hours=1&timezone=Europe%2FAmsterdam`);
       const j = await r.json(), c = j.current, code = c.weather_code, past = (j.hourly?.precipitation || []).reduce((a, b) => a + (b || 0), 0);
       const rainy = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
       RW = { wet: rainy || past > 0.2 ? Math.min(1, 0.5 + past / 3) : 0, grey: Math.min(1, Math.max(0, (c.cloud_cover - 40) / 60) * 0.8 + (rainy ? 0.2 : 0) + (code === 45 || code === 48 ? 0.3 : 0)),
-        txt: `Heerlen nu: ${Math.round(c.temperature_2m)} °C · ${WMO(code)} · ${c.cloud_cover}% bewolkt` };
-    } catch { RW = { wet: 0, grey: 0, txt: 'Echt weer: geen verbinding met Open-Meteo' }; }
+        gem, txt: `${gem} nu: ${Math.round(c.temperature_2m)} °C · ${WMO(code)} · ${c.cloud_cover}% bewolkt` };
+    } catch { RW = { gem, wet: 0, grey: 0, txt: 'Echt weer: geen verbinding met Open-Meteo' }; }
     rwAt = Date.now(); rwBusy = false; show(); apply();
   }
   const show = () => { const el = document.getElementById('weertxt'); if (el) el.textContent = H.fxOn('weer') ? RW?.txt || 'Echt weer ophalen…' : ''; };

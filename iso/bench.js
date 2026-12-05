@@ -94,7 +94,7 @@
     const f = v => isFinite(v) ? v.toFixed(1) : '–', disp = 1000 / hz;
     const line = (name, dt, gp, s) => { const drop = dt.filter(d => d > 1.5 * disp).length, tot = dt.reduce((a, b) => a + b, 0);
       return `${name}: mediaan ${f(med(dt))} ms · p95 ${f(med(dt, 0.95))} ms · ${f(dt.length / (tot / 1000))} fps · gemist ${drop}/${dt.length}` + (hasGpu ? ` · GPU mediaan ${f(med(gp))} ms p95 ${f(med(gp, 0.95))} ms` : ''); };
-    const all = [].concat(...segs.map(s => s.dt)), out = [`Heerlen 3D bench — v${H.VERSION}`, '', 'Resultaat (CPU-beeldinterval via rAF; gemist = interval > 1,5× schermbeeld)'];
+    const all = [].concat(...segs.map(s => s.dt)), out = [`Zuid-Limburg 3D bench — v${H.VERSION}`, '', 'Resultaat (CPU-beeldinterval via rAF; gemist = interval > 1,5× schermbeeld)'];
     for (const s of segs) out.push('  ' + line(s.name, s.dt, gpuT.slice(s.g0, s.g1)));
     out.push('  ' + line('TOTAAL', all, gpuT), hasGpu ? '' : '  GPU-tijd: n.v.t. (Safari / geen timer-query, of meter P stond aan)', '');
     if (load.length) out.push(...load, '');

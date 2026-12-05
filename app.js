@@ -159,7 +159,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
   H.redraw = redraw;
   let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-  H.VERSION = '0.13.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+  H.VERSION = '0.13.1'; // getoond onderaan (ui.js #attr); bij release ophogen
   // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
   H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -294,6 +294,11 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   if (QS.has('gem')) gemOn = QS.get('gem').split(',').filter(Boolean); // ?gem=Voerendaal,… = testschakelaar, niet bewaard
   H.gemParts = () => (H.areaInfo?.allParts || []).filter(p => p.opt).map(p => p.name);
   H.gemOn = name => gemOn.includes(name);
+  // gemeente op een RD-punt (alle delen, ook uitgezette; null = buiten de grenzen) en of er op dat punt een vak geladen mag worden (A5)
+  const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  H.gemAt = (x, y) => (H.areaInfo?.allParts || []).find(p => p.ring && inRing(p.ring, x, y))?.name || null;
+  let haveVak = null;
+  H.hasVak = (x, y) => { if (!area) return true; haveVak ||= new Set(area.chunks.map(([i, j]) => i + '_' + j)); return haveVak.has(Math.floor(x / area.km) + '_' + Math.floor(y / area.km)); };
   H.setGem = (name, on) => { gemOn = gemOn.filter(n => n !== name).concat(on ? [name] : []); try { localStorage.setItem('h3d.gemOn', JSON.stringify(gemOn)); } catch {} location.reload(); };
   H.area = a => {
     const parts = a.allParts = a.parts || [];
@@ -3299,7 +3304,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   H.places = [];
   H.pois = d => {
     H.places = d.rows.map((r, k) => { const o = { k }; d.fields.forEach((f, i) => { o[f] = r[i]; }); return o; });
-    if (area?.off) { const have = new Set(area.chunks.map(([i, j]) => i + '_' + j)); H.places = H.places.filter(p => have.has(Math.floor(p.x / area.km) + '_' + Math.floor(p.y / area.km))); } // uitgezette gemeente: geen plekken zonder terrein
+    if (area?.off) H.places = H.places.filter(p => H.hasVak(p.x, p.y)); // uitgezette gemeente: geen plekken zonder terrein
     emit('pois', H.places);
   };
 
