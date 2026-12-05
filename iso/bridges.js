@@ -201,7 +201,11 @@
   const show = () => { if (group) { group.visible = H.getMode?.() === 'iso'; H.shadowDirty?.(); H.redraw?.(); } };
 
   H.on('terrain', later);
-  H.on('loaded', later);
+  H.on('unchunk', c => { // B3: vak ontladen
+    if (!BR) return; const v = c.i + '_' + c.j, m = VAK.get(v);
+    if (m) { m.parent?.remove(m); m.geometry.dispose(); VAK.delete(v); }
+    for (const b of BR) if (b.v === v && b.done) { b.done = false; if (b.geo) { stat.bruggen--; stat.pijlers -= b.geo.pil; } b.geo = null; } // opnieuw bouwen bij herladen
+  });
   H.on('mode', show);
   H.bridges = { stat: () => ({ ...stat }), count: () => RAW.length, deckAt };
 })();

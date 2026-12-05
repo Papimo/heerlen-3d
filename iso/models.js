@@ -255,18 +255,33 @@
     return g;
   }
   let wheels = [], wAng = 0, last = 0, built = false;
-  function build() {
-    if (built || !H.findBuilding) return; built = true;
-    mats();
-    const fg = footprint(BAG.glas), fk = footprint(BAG.kerk), ft = footprint(BAG.therm); // eerst meten, dan pas verbergen (verbergen maakt de driehoeken plat)
-    if (fg) { const g = group(fg.cx, fg.cy, 0, fg.ground); g.add(glaspaleis(fg.hullRD.map(([x, y]) => [x - fg.cx, y - fg.cy]), fg.H)); root.add(g); H.hideBuilding(BAG.glas); }
-    if (fk) { let a = fk.ang; if (Math.cos(a) > 0) a += Math.PI; const g = group(fk.cx, fk.cy, a, fk.ground); g.add(kerk(fk.w, fk.l, fk.H)); root.add(g); H.hideBuilding(BAG.kerk); } // toren (+x) naar het westen
-    if (ft) { const g = group(ft.cx, ft.cy, ft.ang, ft.ground); g.add(...thermen(ft.w, ft.l)); root.add(g); H.hideBuilding(BAG.therm); }
+  // B2: elk model zodra zijn vak er is (was: pas na 'loaded' = alle vakken). Panden: bij 'chunk' (panden van dat vak gebouwd); schacht: bij 'terrain'.
+  const pad = id => String(id).padStart(16, '0'); // zoals app.js bagId (BAG-id zonder voorloopnul)
+  const PANDEN = {
+    [pad(BAG.glas)]: f => { const g = group(f.cx, f.cy, 0, f.ground); g.add(glaspaleis(f.hullRD.map(([x, y]) => [x - f.cx, y - f.cy]), f.H)); return g; },
+    [pad(BAG.kerk)]: f => { let a = f.ang; if (Math.cos(a) > 0) a += Math.PI; const g = group(f.cx, f.cy, a, f.ground); g.add(kerk(f.w, f.l, f.H)); return g; }, // toren (+x) naar het westen
+    [pad(BAG.therm)]: f => { const g = group(f.cx, f.cy, f.ang, f.ground); g.add(...thermen(f.w, f.l)); return g; },
+  };
+  const todo = new Set(Object.keys(PANDEN)), MOD = new Map(); // MOD: BAG-id → gebouwd model
+  let shaftDone = false;
+  function start() { if (!built) { built = true; mats(); H.scene.add(root); } }
+  function done() { H.shadowDirty?.(); H.rebake?.(); H.redraw?.(); }
+  function onChunk(c) {
+    if (!todo.size || !c.mesh || !H.findBuilding) return;
+    for (let b = 0; b < c.ids.length; b++) {
+      const id = pad(c.ids[b]); if (!todo.has(id)) continue;
+      todo.delete(id); start();
+      const f = footprint(id); if (!f) continue; // eerst meten, dan pas verbergen (verbergen maakt de driehoeken plat)
+      const g = PANDEN[id](f); MOD.set(id, g); root.add(g); H.hideBuilding(id); done();
+    }
+  }
+  function onTerrain() {
+    if (shaftDone || !H.areaInfo || !H.chunks.get(Math.floor(SPOT_S[0] / H.areaInfo.km) + '_' + Math.floor(SPOT_S[1] / H.areaInfo.km))?.dem) return;
+    shaftDone = true; start();
     const sb = schacht(), base = H.heightAt(...SPOT_S) - 0.2, g = group(SPOT_S[0], SPOT_S[1], SHAFT_ANG, base); g.add(sb.body); root.add(g);
     const gw = group(SPOT_S[0], SPOT_S[1], SHAFT_ANG, base); gw.add(...sb.wheels); wheels = sb.wheels;
-    H.scene.add(root);
     if (H.addDynamic) { H.addDynamic(gw); H.animate(tick, 'wielen'); } else g.add(...sb.wheels);
-    H.shadowDirty?.(); H.rebake?.(); H.redraw?.();
+    done();
   }
   const half = () => { const c = H.camera(); return c && c.isOrthographicCamera ? (c.top - c.bottom) / (2 * c.zoom) : H.driving?.() ? 50 : Infinity; }; // rijden: als dichtbij ingezoomd
   const FR = new THREE.Frustum(), FM = new THREE.Matrix4(), WS = new THREE.Sphere(), WP = new THREE.Vector3(); let wTk = 0;
@@ -283,5 +298,11 @@
     wheels.forEach((w, k) => { w.rotation.z = (k % 2 ? -1 : 1) * wAng; });
     return 'post';
   }
-  H.on('loaded', build);
+  H.on('chunk', onChunk); H.on('terrain', onTerrain);
+  H.on('unchunk', c => { // B3: vak ontladen (schachtbok blijft staan: klein, één keer gebouwd met eigen wielen-animatie)
+    let ch = false;
+    for (const id0 of c.ids || []) { const id = pad(id0), g = MOD.get(id); if (!g) continue; root.remove(g); MOD.delete(id); todo.add(id); ch = true; } // terug op de lijst: bij herladen opnieuw bouwen + pand verbergen
+    if (ch) done();
+  });
+  if (H.chunks) { for (const c of H.chunks.values()) onChunk(c); onTerrain(); } // module later geladen dan de eerste vakken
 })();

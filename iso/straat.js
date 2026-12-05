@@ -37,7 +37,8 @@
       bin: merge([part(Cy(0.03, 0.9, 0.45, 5), '#5a5e62'), part(Cy(0.21, 0.6, 0.62, 10), '#3d6b4a'), part(Cy(0.23, 0.05, 0.95, 10), '#2e5039')]),
       post: merge([part(B(0.45, 1.05, 0.34, 0, 0.53, 0), '#ec7a1e'), part(B(0.47, 0.06, 0.36, 0, 1.08, 0), '#d0661a'), part(B(0.26, 0.04, 0.02, 0, 0.82, 0.18), '#2a2a2a')]),
       rack: merge([part(B(0.05, 0.75, 0.05, -0.35, 0.38, 0), '#9aa0a6'), part(B(0.05, 0.75, 0.05, 0.35, 0.38, 0), '#9aa0a6'), part(B(0.75, 0.05, 0.05, 0, 0.75, 0), '#9aa0a6')]),
-      kerb: merge([part(B(1, 1, 1, 0, 0.5, 0), '#ffffff')]),
+      kerb: H.box8 ? (g => { const n = g.attributes.position.count; g.translate(0, 0.5, 0); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3)); g.setAttribute('aSG', new THREE.BufferAttribute(new Float32Array(n), 1)); return g; })(H.box8()) // 8 i.p.v. 36 hoekpunten (±83 000 stuks in beeld)
+        : merge([part(B(1, 1, 1, 0, 0.5, 0), '#ffffff')]),
     };
   }
 
@@ -109,18 +110,24 @@
     }
     const g = new THREE.Group(); g.name = 'straat ' + c.i + '_' + c.j;
     const col = new THREE.Color('#d6d1c7');
-    for (const k in L) { const im = new THREE.InstancedMesh(GEO[k], MAT, L[k].length); L[k].forEach((m, i) => { im.setMatrixAt(i, m); if (k === 'kerb') im.setColorAt(i, col); }); im.castShadow = k !== 'kerb'; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
+    for (const k in L) { const im = new THREE.InstancedMesh(GEO[k], MAT, L[k].length); im.name = 'straat-' + k; L[k].forEach((m, i) => { im.setMatrixAt(i, m); if (k === 'kerb') im.setColorAt(i, col); }); im.castShadow = k !== 'kerb'; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
     H.scene.add(H.freeze ? H.freeze(g) : g); done.set(c, g); vis(c);
   }
   const near = c => H.treeDist ? H.treeDist(H.chunkDist(c) * H.lens()) < NEAR : true;
   const vis = c => { const g = done.get(c); if (g) g.visible = H.getMode?.() === 'iso' && near(c); };
+  const gone = new WeakSet(); // B3: ontlade vakken
   let busy = false, gen = 0; // gen: verhoogd bij herstart (wegen), lopende bouw telt dan niet
   function pump() {
     if (busy) return; const i = queue.findIndex(near); if (i < 0) return;
     busy = true; const c = queue.splice(i, 1)[0], g0 = gen;
-    setTimeout(() => { try { if (g0 === gen && !done.has(c)) scan(c); else if (!done.has(c)) queue.push(c); } catch (e) { console.warn('straat', e); } busy = false; H.shadowDirty?.(); pump(); }, 30);
+    setTimeout(() => { try { if (gone.has(c)) { /* ontladen tijdens wachten */ } else if (g0 === gen && !done.has(c)) scan(c); else if (!done.has(c)) queue.push(c); } catch (e) { console.warn('straat', e); } busy = false; H.shadowDirty?.(); pump(); }, 30);
   }
   H.on('chunk', c => { if (!done.has(c) && !queue.includes(c)) queue.push(c); pump(); });
+  H.on('unchunk', c => { // B3: vak ontladen
+    gone.add(c); const qi = queue.indexOf(c); if (qi >= 0) queue.splice(qi, 1);
+    const g = done.get(c); done.delete(c); if (g) { g.parent?.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } // GEO/MAT gedeeld
+    H.shadowDirty?.();
+  });
   H.on('detail', () => { for (const c of done.keys()) vis(c); pump(); });
   for (const c of H.chunks?.values?.() || []) if (c.dem) queue.push(c);
   function reset() { for (const [c, g] of done) { if (g) { H.scene.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } queue.push(c); } done.clear(); gen++; H.shadowDirty?.(); pump(); }

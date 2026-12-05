@@ -107,6 +107,7 @@
       return ch;
     }
     const redo = bb => { let n = 0; for (const im of DRY) n += dry(im, bb); if (n) { H.shadowDirty?.(); H.redraw?.(); } };
+    H.treesUndry = im => { DRY.delete(im); }; // B3: vak ontladen → bomen niet meer bijhouden
     H.treesDry = im => { if (!im) return; DRY.add(im); if (dry(im)) H.redraw?.(); };
     H.waterAdd = o => { // {rings: [vlakke RD-ringen]} (even-odd: buiten + binnen = band) of {line: vlakke RD-lijn, half}
       if (!ready && !build()) { WAIT.push(o); return; }
@@ -287,7 +288,7 @@
     const ell = (px, py, rx, ry, rot) => { x.beginPath(); const c = Math.cos(rot), s = Math.sin(rot); for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283, u = Math.cos(a) * rx, v = Math.sin(a) * ry; x.lineTo(px + u * c - v * s - X0, py + u * s + v * c - Y0); } x.closePath(); x.fill(); };
     x.kind = 1;
     for (const rs of KHs) {
-      const r = rs[0]; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const r = rs[0]; bs = 11 + Math.abs(Math.round(r[0] * 7 + r[1] * 13)) % 2147483000; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let k = 0; k < r.length; k += 2) { x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]); }
       const n = (x1 - x0) * (y1 - y0) / 100;
       for (let i = 0; i < n; i++) {
@@ -715,7 +716,7 @@
   const BIKE1 = hex3(ST.road.bike), BIKE2 = hex3(ST.area.fietsvlak), BIKE3 = hex3(ST.road.bikeX);
   const W1 = hex3(ST.area.water), W2 = hex3(ST.area.zwembad), BASEV = hex3(ST.base);
   const SEAS = ['zomer', 'herfst', 'winter', 'lente'];
-  const GT = { uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (app.js SEASONS)
+  const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (app.js SEASONS)
   if (H) H.noMed = new URLSearchParams(location.search).has('nomed'); // ?nomed = gescheiden rijbanen niet dichtsmeren (zie medians)
   const GMS = new URLSearchParams(location.search).has('nogmsaa') ? 4 : 0; // ?nogmsaa = oud gedrag (rtG MSAA 4× bij PR<1,5); standaard uit (terrein leest rtG bilineair)
   const NOGD = new URLSearchParams(location.search).has('nogdiscard'); // ?nogdiscard = oud gedrag (discard); anders alfa 0 (materiaal blendt zonder diepte → zelfde beeld, geen TBDR-straf)
@@ -729,7 +730,7 @@
         vP = p; vD = aO; vU = aU / 100.0; vC = aC; vKind = aK.x; vFine = aK.y;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
       }`,
-    fragmentShader: `uniform float uTpm, uSeason, uCl; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
+    fragmentShader: `uniform float uTpm, uSeason, uCl; uniform vec4 uClip; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
       float h12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }
       float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
@@ -781,6 +782,7 @@
         return mix(gr, vec3(0.42, 0.55, 0.33), rowM(s, 1.6, 0.6, aa)); // kerstbomen
       }
       void main() {
+        if (vP.x < uClip.x || vP.y < uClip.y || vP.x >= uClip.z || vP.y >= uClip.w) { ${NOGD ? 'discard;' : 'gl_FragColor = vec4(0.0); return;'} } // B4: alleen binnen het eigen vak
         vec4 c = vC; float k = floor(vKind + 0.5), fk = smoothstep(0.8, 1.0, uTpm), aa = 0.5 / uTpm;
         if (vFine > 0.5) c.a *= fk;
         { vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
@@ -833,7 +835,7 @@
     }
   }
   function gPass(cam) {
-    if (!iso() || !G.mesh) { GU.uGrOn.value = 0; return; }
+    if (!iso() || !(G.mesh || GV.m.size)) { GU.uGrOn.value = 0; return; }
     GU.uGrNOn.value = 0; GU.uGrXOn.value = 0;
     if (!cam.isOrthographicCamera) { if (H.driving?.()) drivePass(cam); else GU.uGrOn.value = 0; return; }
     const r = H.renderer, gl = r.getContext(), W = gl.drawingBufferWidth, Hh = gl.drawingBufferHeight;
@@ -927,7 +929,7 @@
   H.addPreScene?.(gPass);
   H.on?.('season', () => { gDirty = true; });
   H.on?.('lookp', () => { gDirty = true; });
-  H.groundMB = () => G.mb || 0;
+  H.groundMB = () => G.mb || GV.mb || 0;
 
   // ---------- opbouw in stukjes (±12 ms per tik) ----------
   // eerst in een worker (zelfde tekencode via toString, three.js via importScripts); lukt dat niet (file://, fout, >90 s) → hoofddraad in stukjes
@@ -938,6 +940,132 @@
     if (GD.line) GD.line = GD.line.filter(r => inD(r[3]));
     if (GD.cross) GD.cross = GD.cross.filter(r => inD(r[2]));
   }
+  // ---------- B4: grond per vak ----------
+  // Elk vak krijgt een eigen mesh met alle items (na prep, in de globale schilder-volgorde) waarvan de bbox het vak (+ marge) raakt;
+  // GMAT knipt op de vakrand (uClip, per mesh in onBeforeRender) → volgorde tussen vakken maakt niet uit. Vak weg ('unchunk') = mesh weg. ?nogrvak = één mesh voor alles (oud).
+  function vakIndex(F, km) { // 'i_j' → { lijst: [itemnummers] } (oplopend = schilder-volgorde blijft)
+    const IX = new Map(), MG = 40, O = H.areaInfo.origin, q = GD.q;
+    const put = (L, n, b, e) => {
+      const i0 = Math.floor((b[0] - e) / km), i1 = Math.floor((b[2] + e) / km), j0 = Math.floor((b[1] - e) / km), j1 = Math.floor((b[3] + e) / km);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i + '_' + j; let o = IX.get(k); if (!o) IX.set(k, o = {}); (o[L] ||= []).push(n); }
+    };
+    const bbs = rs => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const a of rs) { const c = bbR(a); b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[2]); b[3] = Math.max(b[3], c[3]); } return b; };
+    for (const L of ['land', 'bgt', 'area', 'crop', 'pitch']) F[L].forEach((f, n) => put(L, n, bbs(f.rs), MG));
+    F.line.forEach((f, n) => put('line', n, bbR(f.a), MG + 40)); // + halve breedte snelweg met bermen
+    F.cross.forEach((f, n) => put('cross', n, bbR(f.a), MG));
+    F.jn.forEach((f, n) => put('jn', n, [f.x, f.y, f.x, f.y], MG + 80)); // afgeronde hoeken tot ±60 m
+    F.isl.forEach((f, n) => put('isl', n, f.bb, MG));
+    (F.med || []).forEach((f, n) => put('med', n, bbR(f.p), MG));
+    F.grave.forEach((g, n) => { const x = O[0] + g[0] * q, y = O[1] + g[1] * q, R = g[4], P = g[5] || [], sp = g[3] / 10; let r = 5;
+      for (let k = 0; k + 2 < R.length; k += 3) r = Math.max(r, Math.hypot(Math.abs(R[k] / 2) + R[k + 2] * sp, Math.abs(R[k + 1] / 2) + 3));
+      for (let k = 0; k + 2 < P.length; k += 3) r = Math.max(r, Math.hypot(Math.abs(P[k] * q), Math.max(Math.abs(P[k + 1]), Math.abs(P[k + 2])) * q) + 2);
+      put('grave', n, [x, y, x, y], MG + r); });
+    F.park.forEach((g, n) => { const x = O[0] + g[0] * q, y = O[1] + g[1] * q, R = g[3]; let r = 5;
+      for (let k = 0; k + 2 < R.length; k += 3) r = Math.max(r, Math.hypot(Math.abs(R[k] / 2) + Math.abs(R[k + 2]) * 2.5, Math.abs(R[k + 1] / 2) + 5));
+      put('park', n, [x, y, x, y], MG + r); });
+    return IX;
+  }
+  function vakF(F, ix) { const o = Object.assign({}, F); for (const L of ['land', 'bgt', 'area', 'crop', 'pitch', 'line', 'cross', 'jn', 'isl', 'med', 'park', 'grave']) o[L] = ((ix && ix[L]) || []).map(n => F[L][n]); return o; }
+  const VAK = !new URLSearchParams(location.search).has('nogrvak');
+  const GV = { m: new Map(), q: [], busy: null, w: null, F: null, IX: null, mb: 0, ms: 0, n: 0 }; // m: 'i_j' → mesh (null = leeg vak)
+  const clipOn = function () { GT.uClip.value.copy(this.userData.clip); GMAT.uniformsNeedUpdate = true; };
+  function vakStart(t0) {
+    G.gen = 'vak';
+    const ready = how => { G.ready = true; console.info(`heerlen-3d grond: per vak (${how}), voorbereiden ${Math.round(performance.now() - t0)} ms`); for (const c of H.chunks.values()) if (c.gOn) vakWant(c); };
+    vakWorker().then(w => {
+      GV.w = w;
+      GD.landKeep = GD.land.filter(l => l[0] === 'kerkhof' || l[0] === 'park' || l[0] === 'gras'); keepStreet();
+      GD.land = GD.bgt = GD.area = GD.pitch = GD.line = GD.cross = []; // ruwe data niet meer nodig (park/grave blijven voor iso/props.js)
+      ready('worker');
+    }).catch(e => {
+      console.info('heerlen-3d grond: worker lukt niet → hoofddraad', e?.message || e);
+      GV.F = prep(); GV.IX = vakIndex(GV.F, H.areaInfo.km); ready('hoofddraad');
+    });
+  }
+  function vakWorker() { // blijvende worker: eerst {gd} → prep + index, dan {key} → buffers van dat vak
+    return new Promise((ok, no) => {
+      if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://');
+      const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
+      const src = `importScripts(${JSON.stringify(new URL('vendor/three.js', document.baseURI).href)});
+        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
+        let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null, F = null, IX = null;
+        ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
+        ${[prep, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx, vakIndex, vakF].map(f => f.toString()).join('\n')}
+        onmessage = e => {
+          const d = e.data;
+          if (d.gd) {
+            GD = d.gd; H = { areaInfo: { origin: d.origin }, noMed: d.noMed }; X0 = d.origin[0]; Y0 = d.origin[1];
+            try { F = prep(); IX = vakIndex(F, d.km); postMessage({ ready: 1 }); } catch (err) { postMessage({ err: String(err && err.stack || err) }); }
+            return;
+          }
+          try { const B = Buf(), x = VCtx(B); for (const _ of paintAll(x, vakF(F, IX.get(d.key)))); const o = B.out(); o.key = d.key; postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }
+          catch (err) { postMessage({ key: d.key, err: String(err && err.stack || err) }); }
+        };`;
+      let w, url;
+      try { url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })); w = new Worker(url); } catch (e) { return no(e); }
+      let up = false;
+      const to = setTimeout(() => { if (!up) { w.terminate(); URL.revokeObjectURL(url); no('time-out'); } }, 90000);
+      w.onerror = e => { e.preventDefault?.(); if (!up) { clearTimeout(to); w.terminate(); URL.revokeObjectURL(url); no(e.message || 'worker-fout'); } else { console.error('heerlen-3d grond (worker):', e.message); vakDone(GV.busy?.key, null); } };
+      w.onmessage = e => {
+        const d = e.data;
+        if (!up) { clearTimeout(to); if (d.err) { w.terminate(); URL.revokeObjectURL(url); return no(d.err); } up = true; URL.revokeObjectURL(url); return ok(w); }
+        if (d.err) console.error('heerlen-3d grond, vak', d.key, d.err);
+        vakDone(d.key, d.err ? null : d);
+      };
+      const { q, land, bgt, area, pitch, line, cross, park, grave, crop } = GD;
+      w.postMessage({ noMed: !!H.noMed, origin: H.areaInfo.origin, km: H.areaInfo.km, gd: { q, land, bgt, area, pitch, line, cross, park, grave, crop } });
+    });
+  }
+  function vakWant(c) {
+    const key = c.i + '_' + c.j;
+    if (GV.m.has(key)) { setTimeout(() => { if (H.chunks.get(key) === c) H.emit?.('ground', c); }, 0); return; }
+    if (GV.busy?.key !== key && !GV.q.includes(key)) GV.q.push(key);
+    vakPump();
+  }
+  function vakPump() {
+    if (!G.ready || GV.busy) return;
+    let key; while ((key = GV.q.shift())) { const c = H.chunks.get(key); if (c?.gOn && !GV.m.has(key)) break; }
+    if (!key) return;
+    const tok = GV.busy = { key, t: performance.now() };
+    if (GV.w) { GV.w.postMessage({ key }); return; }
+    const B = Buf(), x = VCtx(B), gen = paintAll(x, vakF(GV.F, GV.IX.get(key)));
+    const tick = () => {
+      if (GV.busy !== tok) return; // vak intussen ontladen
+      const t = performance.now();
+      try { while (performance.now() - t < 12) if (gen.next().done) return vakDone(key, B.out()); }
+      catch (e) { console.error('heerlen-3d grond, vak', key, e); return vakDone(key, null); }
+      setTimeout(tick, 0);
+    };
+    tick();
+  }
+  function vakDone(key, o) {
+    const b = GV.busy; GV.busy = null;
+    const c = key && H.chunks.get(key);
+    if (c?.gOn && !GV.m.has(key)) {
+      let m = null;
+      if (o?.ni) {
+        const g = new THREE.BufferGeometry(), at = (a, k, nm) => new THREE.BufferAttribute(a, k, nm).onUpload(function () { this.array = null; });
+        g.setAttribute('position', at(o.P, 2)); g.setAttribute('aC', at(o.C, 4, true)); g.setAttribute('aK', at(o.K, 4, false));
+        g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1));
+        const km = H.areaInfo.km, x0 = c.i * km - X0, y0 = c.j * km - Y0;
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + km / 2, y0 + km / 2, 0), km * 0.75); // alles buiten het vak wordt geknipt
+        m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; // (x, y) → wereld (x, 0, −y)
+        m.userData.clip = new THREE.Vector4(x0, y0, x0 + km, y0 + km); m.userData.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength) / 1048576;
+        m.onBeforeRender = clipOn; gScene.add(m); GV.mb += m.userData.mb;
+      }
+      GV.m.set(key, m); GV.n++; if (b) GV.ms += performance.now() - b.t;
+      gDirty = true; H.emit?.('ground', c); H.redraw();
+    }
+    vakPump();
+  }
+  function vakDrop(c) {
+    const key = c.i + '_' + c.j, m = GV.m.get(key);
+    if (m) { gScene.remove(m); m.geometry.dispose(); GV.mb -= m.userData.mb; gDirty = true; }
+    GV.m.delete(key);
+    const k = GV.q.indexOf(key); if (k >= 0) GV.q.splice(k, 1);
+    if (!GV.w && GV.busy?.key === key) { GV.busy = null; vakPump(); } // hoofddraad: afbreken; worker: antwoord wordt genegeerd
+  }
+  H.groundVak = () => ({ vakken: GV.m.size, MB: +GV.mb.toFixed(1), gebouwd: GV.n, msPerVak: GV.n ? Math.round(GV.ms / GV.n) : 0, wacht: GV.q.length, worker: !!GV.w }); // meten
   function startBuild() {
     if (G.gen || G.ready) return;
     if (window.H3D_WAIT?.has('bgt')) { if (!G.wait) { G.wait = 1; window.addEventListener('h3d-bgt', startBuild, { once: true }); } return; } // index.html laadt data/bgt.js na het eerste beeld (?nodefer = meteen); grond wacht tot hij er is
@@ -945,6 +1073,7 @@
     const t0 = performance.now();
     X0 = H.areaInfo.origin[0]; Y0 = H.areaInfo.origin[1];
     if (H.areaInfo.off) clipGD(); // gemeente uitgezet: vlakken/lijnen buiten de geladen vakken niet tekenen (geheugen)
+    if (VAK) return vakStart(t0);
     G.gen = 'worker';
     buildInWorker().then(o => {
       GD.landKeep = GD.land.filter(l => l[0] === 'kerkhof' || l[0] === 'park' || l[0] === 'gras'); keepStreet();
@@ -1068,7 +1197,13 @@
   });
 
   const iso = () => H.getMode?.() === 'iso';
-  H.groundReady = c => !iso() || G.ready; // app.js loadTick: panden pas na de grond
-  H.on('terrain', c => { c.gOn = true; if (iso()) { startBuild(); if (G.ready) setTimeout(() => H.emit?.('ground', c), 0); } });
-  H.on('mode', () => { if (iso()) startBuild(); gDirty = true; H.redraw(); });
+  H.groundReady = c => !iso() || (VAK ? GV.m.has(c.i + '_' + c.j) : G.ready); // app.js loadTick: panden pas na de grond (B4: van dít vak)
+  H.on('unchunk', c => { c.gOn = false; if (VAK) vakDrop(c); }); // B3/B4: vak ontladen → grond-mesh van het vak weg
+  H.on('terrain', c => {
+    c.gOn = true; if (!iso()) return;
+    startBuild();
+    if (VAK) { if (G.ready) vakWant(c); return; } // vakStart pakt de al geladen vakken op zodra de index er is
+    if (G.ready) setTimeout(() => { if (H.chunks.get(c.i + '_' + c.j) === c) H.emit?.('ground', c); }, 0); // B3: niet voor een intussen ontladen vak
+  });
+  H.on('mode', () => { if (iso()) { startBuild(); if (VAK && G.ready) for (const c of H.chunks.values()) if (c.gOn) vakWant(c); } gDirty = true; H.redraw(); });
 })();

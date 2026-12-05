@@ -13,7 +13,7 @@
     unit: { color: '#ffffff', shadow: true, colors: true },
   };
   const L = {}; for (const k in KIND) L[k] = { m: [], c: [], mesh: null, cap: 0 };
-  const done = new Set(), queue = [];
+  const done = new Set(), queue = [], RNG = new Map();
   const V = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), QT = new THREE.Quaternion(), M = new THREE.Matrix4(), CO = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), AX = new THREE.Vector3(1, 0, 0);
   const on = () => (H.getMode ? H.getMode() === 'iso' : true) && H.U?.uAnime?.value > 0.5;
 
@@ -132,7 +132,7 @@
   }
   function flush() {
     for (const k in L) {
-      const l = L[k], cnt = l.m.length / 16; if (!cnt) continue;
+      const l = L[k], cnt = l.m.length / 16; if (!cnt) { if (l.mesh) l.mesh.count = 0; continue; }
       if (!l.mesh || cnt > l.cap) {
         if (l.mesh) { H.scene.remove(l.mesh); l.mesh.dispose(); }
         l.cap = Math.max(256, cnt * 1.5 | 0);
@@ -150,13 +150,24 @@
   let busy = false;
   function pump() {
     busy = false; const c = queue.shift(); if (!c) return;
+    const r = {}; for (const k in L) r[k] = [L[k].m.length, L[k].c.length]; // B3: bereik van dit vak in de gedeelde lijsten
     try { scan(c); } catch (e) { console.error('daken', c.i, c.j, e); }
+    for (const k in L) r[k].push(L[k].m.length, L[k].c.length); RNG.set(c.i + '_' + c.j, r);
     flush();
     if (queue.length) { busy = true; setTimeout(pump, 0); }
   }
   function add(c) { const k = c.i + '_' + c.j; if (done.has(k) || !c.mesh) return; done.add(k); queue.push(c); if (!busy) { busy = true; setTimeout(pump, 0); } }
   const vis = () => { for (const k in L) if (L[k].mesh) L[k].mesh.visible = on(); H.redraw?.(); };
   H.on('grown', add);
+  H.on('unchunk', c => { // B3: vak ontladen
+    const k0 = c.i + '_' + c.j, qi = queue.indexOf(c); if (qi >= 0) queue.splice(qi, 1);
+    done.delete(k0); const r = RNG.get(k0); if (!r) return; RNG.delete(k0);
+    for (const k in r) { // eigen instanties uit de gedeelde lijst halen, latere vakken schuiven op
+      const [m0, c0, m1, c1] = r[k]; if (m1 === m0) continue; L[k].m.splice(m0, m1 - m0); L[k].c.splice(c0, c1 - c0);
+      for (const o of RNG.values()) if (o[k][0] >= m1) { o[k][0] -= m1 - m0; o[k][2] -= m1 - m0; o[k][1] -= c1 - c0; o[k][3] -= c1 - c0; }
+    }
+    flush();
+  });
   H.on('mode', vis); H.on('fx', vis);
   if (H.chunks) for (const c of H.chunks.values()) if (c.mesh && !c.growing) add(c);
 })();

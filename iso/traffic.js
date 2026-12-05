@@ -25,14 +25,22 @@
       for (let s = 0; s < m; s++) { X.push(x0 + (x1 - x0) * s / m); Y.push(y0 + (y1 - y0) * s / m); B.push(br ? br[k + 1] : 0); } // segment k→k+1 hoort bij het wegstuk van punt k+1
     }
     X.push(xy[2 * n - 2]); Y.push(xy[2 * n - 1]); B.push(0);
-    const m = X.length, P = new Float32Array(m * 3);
+    const m = X.length, R = { P: new Float32Array(m * 3), n: m, len: (m - 1) * STEP, B, keys: new Set() };
+    for (let i = 0; i < m; i++) { R.P[i * 3] = X[i]; R.P[i * 3 + 2] = -Y[i]; R.keys.add(Math.floor((O[0] + X[i]) / km) + '_' + Math.floor((O[1] + Y[i]) / km)); }
+    heights(R); ALLR.push(R);
+    return R;
+  }
+  // B2: hoogtes opnieuw zodra er vakken langs de route bijkomen (was: één keer na 'loaded'); nog geen enkel vak → basishoogte
+  const ALLR = [];
+  function heights(R) {
+    const { P, B, n: m } = R;
     let last = null;
     for (let i = 0; i < m; i++) {
-      const h = B[i] ? null : hAt(O[0] + X[i], O[1] + Y[i]);
-      P[i * 3] = X[i]; P[i * 3 + 2] = -Y[i]; P[i * 3 + 1] = h == null ? NaN : h;
+      const h = B[i] ? null : hAt(O[0] + P[i * 3], O[1] - P[i * 3 + 2]);
+      P[i * 3 + 1] = h == null ? NaN : h;
       if (h != null) last = h;
     }
-    if (last == null) return null;
+    if (last == null) { P.forEach((v, k) => { if (k % 3 === 1) P[k] = H.baseH ?? 0; }); return; }
     // gaten (bruggen, niet-geladen vakken) lineair tussen bekende hoogtes
     for (let i = 0; i < m; i++) {
       if (!isNaN(P[i * 3 + 1])) continue;
@@ -42,7 +50,20 @@
       for (let j = i; j < b; j++) P[j * 3 + 1] = ha == null ? hb : hb == null ? ha : ha + (hb - ha) * (j - a) / (b - a);
       i = b - 1;
     }
-    return { P, n: m, len: (m - 1) * STEP };
+  }
+  let reT = 0; const reKeys = new Set();
+  function onTerrain(c) {
+    if (!built) { if (H.areaInfo) build(); return; }
+    reKeys.add(c.i + '_' + c.j); reT ||= setTimeout(reheight, 500); // bundelen
+  }
+  function reheight() {
+    reT = 0;
+    for (const R of ALLR) for (const k of reKeys) if (R.keys.has(k)) { heights(R); break; }
+    let st = false;
+    for (const g of groups) if (g.h == null) { g.h = hAt(O[0] + g.x, O[1] + g.y); if (g.h != null) st = true; }
+    reKeys.clear();
+    if (st && stopMesh) { const vis = stopMesh.visible; H.scene.remove(stopMesh); stopMesh.traverse(o => o.geometry?.dispose()); buildStops(stopMesh.userData.mat); stopMesh.visible = vis; }
+    H.redraw?.();
   }
   const _a = new THREE.Vector3(), _b = new THREE.Vector3();
   function at(R, s, out) { // punt op afstand s (m) langs de route
@@ -188,7 +209,7 @@
     poles.forEach(([x, y, gi], i) => { const g = groups[gi]; q.setFromAxisAngle(V.set(0, 1, 0), Math.atan2(x - g.x, -(y - g.y)) || 0); m.compose(V.set(x, hAt(O[0] + x, O[1] + y), -y), q, S1); pm.setMatrixAt(i, m); });
     st.forEach((g, i) => { m.compose(V.set(g.x, g.h, -g.y), q.identity(), S1); sm.setMatrixAt(i, m); });
     pm.count = poles.length; sm.count = st.length;
-    stopMesh = new THREE.Group(); stopMesh.add(pm, sm); stopMesh.visible = false; H.scene.add(stopMesh);
+    stopMesh = new THREE.Group(); stopMesh.userData.mat = mat; stopMesh.add(pm, sm); stopMesh.visible = false; H.scene.add(stopMesh);
   }
 
   function refreshActive(now) { // ritten die nu (vandaag of nog van gisteren, na middernacht) onderweg zijn
@@ -262,8 +283,8 @@
     return out.sort((a, b) => a.w - b.w).slice(0, n);
   }
 
-  H.on('loaded', build);
-  if (window.H3D_LOADED) build(); // module laadt na 'loaded' (index.html uitgesteld laden)
+  H.on('terrain', onTerrain); // B2: bouwen bij het eerste vak (was 'loaded' = alle vakken)
+  if (H.chunks.size && H.areaInfo) build(); // module laadt uitgesteld (index.html H3Dw): vakken kunnen er al zijn
   H.traffic = { buses: () => buses, trains: () => trains };
   H.transit = TR ? { departures, groups: () => groups, active: () => active.length, src: TR.src } : null;
 })();

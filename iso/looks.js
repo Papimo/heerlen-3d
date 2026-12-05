@@ -211,6 +211,12 @@
     for (const m of padMeshes.values()) m.visible = on && padOn();
     placeMijn(); H.shadowDirty?.(); H.redraw?.();
   }
+  H.on('unchunk', c => { // B3: vak ontladen
+    const k = chunkOf(c), m = padMeshes.get(k); // let op: H.addDynamic houdt het object zelf nog vast in zijn Set (geen verwijder-API)
+    if (m) { m.parent?.remove(m); m.geometry.dispose(); padMeshes.delete(k); } // padMat gedeeld
+    const L2 = abri.byChunk.get(k); if (L2 && abri.im) { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (const a of L2) abri.im.setMatrixAt(a.i, z); abri.im.instanceMatrix.needsUpdate = true; } // abri's weer verbergen
+    H.redraw?.();
+  });
   H.on('chunk', c => { if (!c.dem) return; abriChunk(c); minOf(c); padChunk(c); apply(); });
   if (H.chunks) for (const c of H.chunks.values()) if (c.dem) { abriChunk(c); minOf(c); padChunk(c); }
   H.on('layer', k => { if (k === 'paden' || k === 'mijn') apply(); }); H.on('mode', apply);

@@ -544,7 +544,7 @@
     document.body.appendChild(d); setTimeout(() => d.remove(), 20000);
   };
   H3D.on('slow', fps => askZuinig(`De kaart loopt wat stroef (±${fps} beelden/s).`));
-  H3D.on('loaded', () => navigator.getBattery?.().then(b => { if (!b.charging) askZuinig('Je laptop draait op de accu.'); }).catch(() => {}));
+  H3D.on('inview', () => navigator.getBattery?.().then(b => { if (!b.charging) askZuinig('Je laptop draait op de accu.'); }).catch(() => {}));
   H3D.on('fx', (k, on) => { const i = document.querySelector(`[data-fx="${k}"]`); if (i) i.checked = on; showDoel(); showCounts(); });
   showCounts();
   // één groep tegelijk open; klik ernaast sluit

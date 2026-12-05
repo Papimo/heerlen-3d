@@ -1,5 +1,5 @@
 // iso/diorama.js — stroom C (plan_iso.md): gemeente als uitgesneden plak, keuze design/4_diorama.html = optie 5 Schoolplaat · 250 m · schaduw in de lucht.
-// Alleen in iso. Haakt in via H3D: patchTerrain, U, on('chunk'|'loaded'|'layers'|'frame'), facesOf-gegevens per vak (c.bR/bW/nr/nw), heightAt, shadowDirty.
+// Alleen in iso. Haakt in via H3D: patchTerrain, U, on('chunk'|'terrain'|'layers'|'frame'), facesOf-gegevens per vak (c.bR/bW/nr/nw), heightAt, shadowDirty.
 (() => {
   const H = typeof H3D !== "undefined" ? H3D : null; if (!H || !window.THREE) return;
   const DEPTH = 250, U = H.U;
@@ -134,6 +134,28 @@
     for (const p of o) { const q = r.at(-1); if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= 15) r.push(p); }
     RING = r;
   }
+  // B2: wand bij het eerste vak; hoogtes bijwerken (refresh) als er vakken langs de grens bijkomen. Grens in een vak zonder terrein: wand plat (top = bodem).
+  const ringKey = (x, y) => Math.floor(x / area.km) + '_' + Math.floor(y / area.km);
+  let ringKeys = null, refT = 0;
+  function refresh() {
+    refT = 0; if (!wall) return;
+    minH = (H.baseH ?? 77) + 3;
+    const bot = minH - DEPTH, n = RING.length + 1, P = wall.geometry.attributes.position.array, T = wall.geometry.attributes.aTop.array;
+    for (let k = 0; k < n; k++) {
+      const [x, y] = RING[k % RING.length], top = H.chunks.get(ringKey(x, y))?.dem ? H.heightAt(x, y) + 0.2 : bot;
+      P[k * 6 + 1] = top; P[k * 6 + 4] = bot; T[k * 2] = T[k * 2 + 1] = top;
+    }
+    wall.geometry.attributes.position.needsUpdate = wall.geometry.attributes.aTop.needsUpdate = true;
+    wall.geometry.computeVertexNormals(); wall.geometry.computeBoundingSphere();
+    DIO.uBot.value = bot; lid.position.y = minH - 2; shadowPlane.position.y = bot - 0.15 * DEPTH;
+    H.shadowDirty(); H.redraw?.();
+  }
+  function onTerrain(c) {
+    if (!ensure()) return;
+    if (!wall) { build(); if (active) scan(); }
+    ringKeys ||= new Set(RING.map(([x, y]) => ringKey(x, y)));
+    if (ringKeys.has(c.i + '_' + c.j) || (H.baseH ?? 77) + 3 !== minH) refT ||= setTimeout(refresh, 300); // bundelen
+  }
   function build() {
     minH = (H.baseH ?? 77) + 3;
     const bot = minH - DEPTH, n = RING.length + 1, P = new Float32Array(n * 6), T = new Float32Array(n * 2), Uu = new Float32Array(n * 2), idx = [];
@@ -141,7 +163,7 @@
     for (let k = 0; k < n; k++) {
       const [x, y] = RING[k % RING.length];
       if (k) { const [px, py] = RING[k - 1]; u += Math.hypot(x - px, y - py); }
-      const top = H.heightAt(x, y) + 0.2;
+      const top = bot; // echte hoogte in refresh()
       P.set([x - O[0], top, -(y - O[1]), x - O[0], bot, -(y - O[1])], k * 6);
       T.set([top, top], k * 2); Uu.set([u, u], k * 2);
       if (k < n - 1) { const i = k * 2; idx.push(i, i + 1, i + 2, i + 2, i + 1, i + 3); }
@@ -234,8 +256,9 @@
   let ok = false;
   const ensure = () => ok || (ok = init());
   H.on('chunk', c => { if (ensure() && active) { cutChunk(c); if (performance.now() > nextScan) scan(); } });
-  H.on('loaded', () => { if (!ensure()) return; build(); if (active) scan(); H.shadowDirty(); });
+  H.on('terrain', onTerrain);
   H.on('layers', () => { if (active) scan(); });
+  H.on('layervak', () => { if (active) nextScan = 0; }); // B2: linten komen per vak → bij de volgende stilstand afknippen
   H.on('frame', () => {
     if (!ensure()) return;
     const want = U.uIso.value > 0.5 && H.fxOn('diorama');

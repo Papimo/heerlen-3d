@@ -4,7 +4,8 @@
 const H3D = (() => {
   const H = { chunks: new Map(), listeners: {} };
   const on = (ev, fn) => (H.listeners[ev] ||= []).push(fn);
-  const emit = (ev, ...a) => (H.listeners[ev] || []).forEach(fn => fn(...a));
+  const TL = {}; H.timeline = () => TL; // B0 (iso/bench.js): ms sinds paginastart van de 1e keer per gebeurtenis; 'inview' = alle vakken in het eerste beeld klaar
+  const emit = (ev, ...a) => { if (!(ev in TL)) TL[ev] = performance.now(); if (ev === 'progress' && a[1] && a[0] >= a[1] && !TL.inview) TL.inview = performance.now(); (H.listeners[ev] || []).forEach(fn => fn(...a)); };
   H.on = on; H.emit = emit; // iso/*.js: eigen gebeurtenissen (bv. 'ground' = grond van een vak geschilderd)
 
   // ---------- MRT (iso, stap 2): elk ingebouwd materiaal schrijft naast kleur ook normaal (view) + diepte naar uitvoer 1 ----------
@@ -90,7 +91,10 @@ vec3 nrmUnpack(float p) { float x = floor(p / 4096.0); vec2 e = vec2(x, p - x * 
   const PANDTEX = typeof WebGL2RenderingContext !== 'undefined' && !new URLSearchParams(location.search).has('nopandtex');
   const PW = 256, PAND = { tex: null, data: null, rows: 0, next: 1, fresh: false };
   H.pand = PAND; H.PANDTEX = PANDTEX;
+  const pandFree = []; // B3: [r0, n] van ontladen vakken, eerst daaruit (anders groeit de textuur bij elk rondkijken)
+  function pandFreeRows(r0, n) { if (n > 0) pandFree.push([r0, n]); }
   function pandAlloc(n) { // n pand-rijen reserveren → eerste pand-rij; te klein = grotere textuur (alles opnieuw naar de GPU, zeldzaam)
+    for (let k = 0; k < pandFree.length; k++) { const f = pandFree[k]; if (f[1] >= n) { const r = f[0]; f[0] += n; f[1] -= n; if (!f[1]) pandFree.splice(k, 1); return r; } }
     const r0 = PAND.next; PAND.next += n;
     if (PAND.next > PAND.rows) {
       const rows = PAND.next + 96, d = new Float32Array(PW * rows * 3 * 4);
@@ -149,11 +153,13 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   let dirty = true;
   const QS = new URLSearchParams(location.search); // testschakelaars: ?nopost ?noshadow
   let full = true; // perf-08: dirty zonder full = alleen de camera schoof (iso: scrollend tekenen, zie scrollDraw)
-  const redraw = () => { dirty = true; full = true; };
+  const WHY = QS.has('drawwhy') ? {} : null; H.drawWhy = () => WHY; // B1: ?drawwhy = tel wie hele beelden vraagt (redraw-aanroeper / animate-naam)
+  const why = k => { if (WHY) WHY[k] = (WHY[k] || 0) + 1; };
+  const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new Error().stack || '').split('\n')[2] || '?').trim().replace(/^at /, '').replace(/\(?file:.*\/(?=[^/]+:\d+:\d+\)?$)/, '').replace(/:\d+\)?$/, '')); };
   const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
   H.redraw = redraw;
   let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-  H.VERSION = '0.10.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+  H.VERSION = '0.12.1'; // getoond onderaan (ui.js #attr); bij release ophogen
   // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
   H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -192,6 +198,9 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     scene = H.scene = new THREE.Scene();
     // stilstaand spul: matrix één keer uitrekenen i.p.v. elk beeld (updateMatrixWorld kostte ±4 ms CPU/beeld). Later toegevoegde kinderen rekenen gewoon mee
     H.freeze = o => { o.traverse(x => { x.updateMatrix(); x.matrixAutoUpdate = false; }); return o; };
+    // B3: geometrie die buffers deelt met andere (bv. bomen own()) weggooien zonder de gedeelde buffers: die eerst loskoppelen
+    // (geometry.dispose() verwijdert anders ook gedeelde attribuut-/indexbuffers → andere vakken tekenen niet meer). aTA = eigen per mesh → wél weg.
+    H.disposeShared = (...gs) => { for (const g of gs) { if (!g) continue; g.index = null; for (const k of Object.keys(g.attributes)) if (k !== 'aTA') g.deleteAttribute(k); g.dispose(); } };
     scene.background = SKY;
     scene.fog = new THREE.Fog(SKY, 7000, 18000);
     camera = persp = new THREE.PerspectiveCamera(42, el.clientWidth / el.clientHeight, 2, 40000);
@@ -320,10 +329,11 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   // ---------- Laden (design/11_laden.html optie 3 · grond eerst, panden daarna) ----------
   // Alleen vakken in beeld + vooruit in de panrichting (±1,5 s), dichtbij eerst; per vak eerst het terrein (script + uitpakken), de panden
   // pas als alle zichtbare vakken terrein hebben (of uiterlijk na 0,4 s). Stil + alles in beeld klaar → de rest rustig op de achtergrond
-  // (LOAD.fill; nodig voor lagen/verkeer/modellen/zoeken die op 'loaded' wachten). Toestand per vak s: 0 wacht · 1 script · 2 terrein · 3 klaar.
-  const LOAD = { scripts: 2, ahead: 1.5, bGap: 120, bForce: 400, gWait: 4000, fill: true, fillIdle: 1200 };
+  // (LOAD.fill), B2: alleen binnen LOAD.fillR m van het midden van het beeld (?noload2 = heel het gebied). Niets wacht nog op 'loaded':
+  // grenslijn/lagen/bruggen/diorama/modellen/verkeer bouwen per vak. Toestand per vak s: 0 wacht · 1 script · 2 terrein · 3 klaar.
+  const LOAD = { scripts: 2, ahead: 1.5, bGap: 120, bForce: 400, gWait: 4000, fill: true, fillIdle: 1200, fillR: QS.has('noload2') ? Infinity : 3000, dropR: QS.has('nodrop') || QS.has('noload2') ? Infinity : 4500, dropGap: 700 };
   const LS = new Map(), lsFr = new THREE.Frustum(), lsM = new THREE.Matrix4(), lsVel = new THREE.Vector3(), lsPrev = new THREE.Vector3();
-  let lsBusy = 0, lsDone = 0, lsB = 0, lsTick = 0, lsStill = 0, lsFirst = true, lsProg = '', aheadO, aheadP;
+  let lsBusy = 0, lsDone = 0, lsB = 0, lsDrop = 0, lsTick = 0, lsStill = 0, lsFirst = true, lsProg = '', aheadO, aheadP;
   H.loadState = () => LS; // iso/laden.js: welke vakken er zijn (voortgangsraster)
   function lsRequest(e) {
     e.s = 1; lsBusy++;
@@ -348,6 +358,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   function lsBuild(e) { e.s = 3; lsDone++; lsB = performance.now(); try { e.c._bld(); } catch (err) { console.error('vak', e.i, e.j, err); } e.c._bld = null; if (lsDone === LS.size) allLoaded(); }
   function lsVisFn(cam) { cam.updateMatrixWorld(); lsM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); lsFr.setFromProjectionMatrix(lsM); const f = lsFr.clone(); return e => f.intersectsBox(e.box); }
   function loadTick(now) {
+    if (LS.size && LOAD.dropR < Infinity && now - lsDrop > LOAD.dropGap && !moveNow && !intro && !fly) dropFar(now);
     if (!LS.size || lsDone === LS.size) return;
     const dt = (now - (lsTick || now)) / 1000; lsTick = now;
     if (dt > 0) { const a = Math.min(1, dt * 3); lsVel.x += ((controls.target.x - lsPrev.x) / dt - lsVel.x) * a; lsVel.z += ((controls.target.z - lsPrev.z) / dt - lsVel.z) * a; }
@@ -371,37 +382,48 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     if (lsFirst) {
       const inNow = all.filter(e => inV(e)), n = inNow.filter(e => e.s === 3).length, k = n + '/' + inNow.length;
       if (k !== lsProg) { lsProg = k; emit('progress', n, inNow.length); }
-      if (n >= inNow.length && !intro) lsFirst = false;
+      if (n >= inNow.length && !intro) { lsFirst = false; emit('inview'); } // B2: bench=auto, accu-vraag, precompile
     }
     if (moveNow || intro) lsStill = now;
-    if (LOAD.fill && !vis.length && now - lsStill > LOAD.fillIdle) { // achtergrond: één ding tegelijk, dichtbij eerst
-      const e2 = near(all.filter(e => e.s === 2 && gOk(e)));
+    if (LOAD.fill && !vis.length && now - lsStill > LOAD.fillIdle && (!H.isAwake || H.isAwake() || QS.has('nostil'))) { // achtergrond: één ding tegelijk, dichtbij eerst
+      const tx = controls.target.x, tz = controls.target.z, R2 = LOAD.fillR ** 2, inR = e => (e.cx - tx) ** 2 + (e.cz - tz) ** 2 < R2;
+      const e2 = near(all.filter(e => e.s === 2 && gOk(e) && inR(e)));
       if (e2 && now - lsB > LOAD.bForce) lsBuild(e2);
-      else if (!lsBusy) { const e0 = near(all.filter(e => e.s === 0)); if (e0) lsRequest(e0); }
+      else if (!lsBusy) { const e0 = near(all.filter(e => e.s === 0 && inR(e))); if (e0) lsRequest(e0); }
     }
   }
-  function allLoaded() {
-    // gemeentegrens als lijntje over het terrein
-    // buitengrens gestreept; grens tussen de gemeenten (stukken van een gemeentering die niet op de buitengrens liggen) fijner
-    const P = r => r.map(([x, y]) => toWorld(x, y, heightAt(x, y) + 1.5));
-    outline = new THREE.Group();
-    const add = (pts, loop, mat) => { if (pts.length < 2) return; const l = new (loop ? THREE.LineLoop : THREE.Line)(new THREE.BufferGeometry().setFromPoints(pts), mat); l.computeLineDistances(); outline.add(l); };
-    const outMat = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 18, gapSize: 12, transparent: true, opacity: 0.8 });
-    for (const r of area.rings || [area.outline]) add(P(r), true, outMat); // los eiland = eigen buitengrens
-    if ((area.parts || []).length > 1) {
-      const onOut = new Set((area.rings || [area.outline]).flat().map(p => p[0] + ',' + p[1])), inner = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 8, gapSize: 10, transparent: true, opacity: 0.55 });
-      for (const p of area.parts.slice(1)) { // gedeelde grens één keer (van de 2e, 3e … gemeente)
-        const r = p.ring, n = r.length; let run = [];
-        for (let k = 0; k <= n; k++) {
-          const q = r[k % n], out = onOut.has(q[0] + ',' + q[1]);
-          if (!out) { if (!run.length && k) run.push(r[k - 1]); run.push(q); }
-          else if (run.length) { run.push(q); add(P(run), false, inner); run = []; }
-        }
-        if (run.length) add(P(run), false, inner);
-      }
-    }
-    scene.add(outline);
-    allIn = true; buildLayers();
+  // ---------- B3: vakken ontladen ----------
+  // Vak verder dan LOAD.dropR van het midden van het beeld en niet in beeld → 'unchunk' (iso/*.js ruimen hun spul per vak op), dan hier
+  // panden/terrein/bomen/lagen weg en terug naar 'wacht' (s 0). Terugkomen = script opnieuw (browsercache) en opnieuw opbouwen. ?nodrop = nooit.
+  let selC = null; H.dropped = 0;
+  function dropFar(now) {
+    lsDrop = now;
+    const tx = controls.target.x, tz = controls.target.z, R2 = LOAD.dropR ** 2;
+    const ac = camera === ortho ? (aheadO ||= ortho.clone()) : (aheadP ||= persp.clone()); ac.copy(camera); ac.updateProjectionMatrix();
+    const inV = lsVisFn(ac); let far = null, fd = R2;
+    for (const e of LS.values()) { if (e.s < 2 || !e.c || e.c === selC) continue; const d = (e.cx - tx) ** 2 + (e.cz - tz) ** 2; if (d > fd && !inV(e)) { fd = d; far = e; } }
+    if (far) dropChunk(far);
+  }
+  function dropChunk(e) {
+    const c = e.c, key = c.i + '_' + c.j;
+    try { emit('unchunk', c); } catch (err) { console.error('unchunk', key, err); }
+    const gone = o => { if (!o) return; o.parent?.remove(o); };
+    if (c.mesh) { gone(c.mesh); c.mesh.geometry.dispose(); }
+    if (c.lo) { gone(c.lo); c.lo.geometry.dispose(); }
+    if (c.terrain) { gone(c.terrain); const g = c.terrain.geometry; g.index = null; g.dispose(); c.terrain.material.map?.dispose(); c.terrain.material.dispose(); } // index = gedeelde terrIndex: niet mee weggooien
+    for (const im of c.trees || []) { gone(im); H.treesUndry?.(im); im.dispose(); H.disposeShared(im.geoHi, im.geoLo); const L = layerObjs.bomen, k = L ? L.indexOf(im) : -1; if (k >= 0) L.splice(k, 1); } // own(): gedeelde treeGeo-buffers blijven, eigen aTA + omhulsel weg
+    dropVakLayers(key);
+    if (c.pRows) pandFreeRows(c.pRow, c.pRows);
+    if (growing.delete(c)) {} if (c.growWait) { c.growWait = false; growWaitN--; }
+    c.texTok = (c.texTok || 0) + 1; for (let k = tileQ.length - 1; k >= 0; k--) if (tileQ[k].c === c) tileQ.splice(k, 1);
+    let mk = false; for (const m of marks.values()) if (m.best.c === c) { m.best = { d: Infinity }; mk = true; }
+    if (mk) rebuildHighlights();
+    H.chunks.delete(key); c._bld = null; c.mesh = c.lo = c.terrain = null; c.trees = null;
+    if (e.s === 3) lsDone--;
+    e.s = 0; e.c = null; H.dropped++;
+    shadowDirty = true; redraw();
+  }
+  function allLoaded() { // alle vakken binnen (alleen nog met ?noload2 of na rondkijken); niets hangt hier meer van af
     emit('loaded');
     redraw();
   }
@@ -535,7 +557,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
         // pand-textuur: aPand per hoekpunt (ver-weg-variant: overal texel 1,0); per pand ook c.pA/c.pH/c.pS (oppervlak, hoogte dm, seed) voor iso/daken.js
         const pand = TX ? new Uint16Array(nv * 2) : null, pRows = Math.ceil(c.bR.length / PW), pR0 = TX && perBuilding ? pandAlloc(pRows) : 0, PD = PAND.data;
         if (TX && !perBuilding) for (let v = 0; v < nv; v++) pand[v * 2] = 1;
-        if (perBuilding) { c.pA = new Uint16Array(c.bR.length); c.pH = new Uint16Array(c.bR.length); c.pS = new Float32Array(c.bR.length); c.pRow = pR0; }
+        if (perBuilding) { c.pA = new Uint16Array(c.bR.length); c.pH = new Uint16Array(c.bR.length); c.pS = new Float32Array(c.bR.length); c.pRow = pR0; c.pRows = TX ? pRows : 0; }
         if (perBuilding) for (let b = 0; b < c.bR.length; b++) {
           const r0 = c.bR[b] * 3, r1 = (b + 1 < c.bR.length ? c.bR[b + 1] : nr) * 3, w0 = (nr + c.bW[b]) * 3, w1 = (nr + (b + 1 < c.bW.length ? c.bW[b + 1] : nw)) * 3;
           let lo = Infinity;
@@ -897,6 +919,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   let pulseT0 = 0, selKey = null;
   function select(c, b, isPlace = false) { // isPlace: wit knipperen op de categoriekleur, anders rood
     if (selMesh) { scene.remove(selMesh); selMesh.geometry.dispose(); selMesh = null; }
+    selC = c || null; // B3: vak met de selectie niet ontladen (selMesh deelt zijn posities)
     if (c) {
       const sg = new THREE.BufferGeometry(); sg.setAttribute('position', c.mesh.geometry.attributes.position); sg.setIndex(facesOf(c, b, []));
       MAT.sel.color.set(isPlace ? '#ffffff' : '#ff3355');
@@ -1424,6 +1447,7 @@ vec3 gSat(vec3 c, float k) { return max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))),
             if (yr < 1960.0 && fract(vS * 6.1) > 0.4) { vec3 sc; ${pickV('sc', ['#4f7a5a', '#3f6487', '#8a4a3c'], 'fract(vS * 2.9)')}
               q = mix(q, sc * (0.9 + 0.1 * step(0.5, fract(f.y * 9.0))), (gBox(f, vec4(0.15, 0.27, 0.25, 0.81)) + gBox(f, vec4(0.73, 0.85, 0.25, 0.81))) * inW); }
             q *= 1.0 - 0.35 * step(ht, 0.4) * step(4.0, vHt); // dakgoot-schaduw
+            if (uWonA.y > 1.5 && vBz.y < 0.6) q = mix(q, yr < 1945.0 ? ${lin('#f1eee6')} : yr < 1980.0 ? ${lin('#e2ded4')} : ${lin('#4a4e53')}, step(ht, 0.14) * step(4.0, vHt)); // geschilderd boeiboord (ver weg; dichtbij ligt de 3D-goot eroverheen)
             p = mix(q, mix(p, ${lin('#7f9db5')}, 0.25 * inW), far);
             gWin = inner; gWinR = rnd; gGlass = inner * 0.5 * (1.0 - far); gGloss = 0.0;
           }
@@ -2576,7 +2600,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     pcHold.children = []; renderer.setRenderTarget(rt);
     Promise.all(jobs).catch(() => {}).then(() => { pcBusy = false; });
   }
-  on('still', () => setTimeout(precompile, 300)); on('loaded', () => setTimeout(precompile, 300)); on('grown', () => setTimeout(precompile, 300));
+  on('still', () => setTimeout(precompile, 300)); on('inview', () => setTimeout(precompile, 300)); on('grown', () => setTimeout(precompile, 300));
   // ---------- perf fase 2, 1b: schaduwkaart gespreid opbouwen (?noshspread = uit) ----------
   // Na stilstand tekende three alle werpers in het kader (tot ±16 km² panden + bomen) in één beeld, samen met de scène → de piek bij stoppen.
   // Nu: werpers in ≤ 8 groepen (±0,5 mln driehoeken), één groep per beeld in een tweede schaduw-object (three's eigen schaduwpass via een hulpscène
@@ -2630,15 +2654,20 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   // perf 95 (?noidle = uit): 10 s zonder invoer → tik 10/s; venster zonder focus/verborgen → tik gepauzeerd; op accu → automatisch Zuinig (autoZ, niet opgeslagen)
   const IDLE = !QS.has('noidle'); let autoZ = false, awake = true;
   const zuinigNow = () => !!fxOn.zuinig || autoZ;
-  const animMs = () => zuinigNow() || (IDLE && performance.now() - inputT > 10000) ? 100 : 50; H.animMs = animMs;
+  // B1 (?nostil = uit): sierbeweging (wolken/lucht, looks, verkeer, wielen) bevriest 3 s na de laatste invoer → stilstand = 0 beelden; zonder bewegen hooguit 10/s.
+  // Laden, groeien, schaduw infaden e.d. (functioneel) lopen door. Elke invoer (muis/toets/wiel/aanraken) wekt ze weer.
+  const STIL = !QS.has('nostil'), STIL_MS = 3000, AMBIENT = new Set(['lucht', 'looks', 'verkeer', 'wielen']);
+  const ambientOff = now => STIL && now - inputT > STIL_MS;
+  const animMs = () => zuinigNow() || (IDLE && performance.now() - inputT > 10000) || (STIL && !moveNow) ? 100 : 50; H.animMs = animMs;
   if (IDLE) {
     const inFrame = window !== window.top; // in een iframe (ontwerppagina's) heeft de app nooit focus → anders blijven wolken/onthullen stilstaan
     const wake = () => { const a = !document.hidden && (inFrame || document.hasFocus()); if (a && !awake) { animT = 0; redraw(); } awake = a; };
     addEventListener('blur', wake); addEventListener('focus', wake); document.addEventListener('visibilitychange', wake); wake();
+    H.isAwake = () => awake; // B1: achtergrond-laden (LOAD.fill) alleen met vensterfocus
   }
   H.shadowDirty = () => { shadowDirty = true; redraw(); };
   const IDLE_MS = 120000; let inputT = performance.now();
-  for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, () => { const was = performance.now() - inputT > IDLE_MS; inputT = performance.now(); if (was) redraw(); }, { passive: true });
+  for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, () => { const was = performance.now() - inputT > (STIL ? STIL_MS : IDLE_MS); inputT = performance.now(); if (was) redraw(); }, { passive: true });
   // iso: scrollen = één zoomstand verder (vloeiend, punt onder de muis blijft staan); trackpad: kleine stapjes optellen
   let wAcc = 0, wT = 0, wLock = 0;
   function isoWheel(e) {
@@ -2699,6 +2728,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   }
   // perf 85 (?nocap = uit): 120 Hz-scherm (gemeten uit rAF-afstand ≥ ±95 Hz) tijdens bewegen/groeien/intro max ±60 beelden/s; Retina iso PR 1,25 i.p.v. 1,5
   const CAP = !QS.has('nocap'); let rafDt = 16.7, rafLast = 0, capLast = 0;
+  const DRAWS = { full: 0, part: 0, post: 0 }; H.draws = () => DRAWS; // B0: tellers (scène-render heel/deel, alleen posts) → beelden/s bij stilstand
   function loop(now) {
     requestAnimationFrame(loop);
     if (CAP) {
@@ -2728,7 +2758,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
       dirty = true;
     }
     if (intro && area) { introStep(now); dirty = full = true; }
-    for (const f of frameFns) if (f(now, dt)) dirty = full = true; // iso/drive.js e.d.: elk scherm-beeld
+    for (const f of frameFns) if (f(now, dt)) { dirty = full = true; why('addFrame'); } // iso/drive.js e.d.: elk scherm-beeld
     keyPan(now); glideStep(now);
     const ctl = controls.update();
     // OrbitControls meldt bij ortho (iso) élke update als veranderd (zoomChanged) → zelf vergelijken, anders tekent iso eindeloos en is nooit 'stil'
@@ -2764,9 +2794,11 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     }
     if (anims.size && !document.hidden && awake && now - inputT < IDLE_MS && now - animT >= animMs() - 4) { // −4: rAF-jitter, anders valt 50 ms soms op 67 // na 2 min zonder invoer: wolken/ballon/verkeer pauzeren
       const adt = Math.min(200, now - (animT || now)); animT = now;
+      const amb = ambientOff(now);
       for (const f of anims) {
+        if (amb && AMBIENT.has(f.src)) continue;
         const r = f(now, adt);
-        if (r === false) anims.delete(f); else if (r === 'post') postDirty = true; else if (r !== 'none') { dirty = full = true; if (M.on) M.af[f.src || f.name || '?'] = (M.af[f.src || f.name || '?'] || 0) + 1; }
+        if (r === false) anims.delete(f); else if (r === 'post') postDirty = true; else if (r !== 'none') { dirty = full = true; why('anim ' + (f.src || f.name || '?')); if (M.on) M.af[f.src || f.name || '?'] = (M.af[f.src || f.name || '?'] || 0) + 1; }
       }
     }
     if (SP) { // 1b: schaduwkaart in delen; bewegen = afbreken (bij de volgende stilstand opnieuw)
@@ -2782,10 +2814,10 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
       }
     }
     if (!dirty) {
-      if (postDirty && isoCam() && rtC) { postDirty = false; mBegin(false); runPosts(); mEnd(false); } // ±1 schermvullende pass per stap i.p.v. 2 scène-renders
+      if (postDirty && isoCam() && rtC) { postDirty = false; DRAWS.post++; mBegin(false); runPosts(); mEnd(false); } // ±1 schermvullende pass per stap i.p.v. 2 scène-renders
       return;
     }
-    const fullDraw = full; dirty = false; postDirty = false; full = false;
+    const fullDraw = full; dirty = false; postDirty = false; full = false; DRAWS[fullDraw ? 'full' : 'part']++;
     const dist = camera.position.distanceTo(controls.target);
     if (camera === ortho) { // camera ver genoeg achter het doel dat de onderrand + panden binnen near vallen
       const h = isoHalf(), D = isoD(h);
@@ -2906,7 +2938,6 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   try { if (!localStorage.getItem('h3d.look6')) { localStorage.setItem('h3d.look6', '1'); for (const f of ['wolken', 'randen']) if (fxOn[f]) H.setFx(f, 0); } } catch {} // eenmalig: zware effecten uit (design/27 § 6 f); daarna eigen keuze
   try { if (!localStorage.getItem('h3d.look5')) { localStorage.setItem('h3d.look5', '1'); localStorage.setItem('h3d.look4', '1'); H.setLookP('lijn'); } } catch {} // eenmalig: iedereen naar de standaard Strakke lijn (design/26 c; look2–4 = oudere omzettingen); ná H.setFx
   const layerObjs = {}; // laag → [meshes]
-  let layersBuilt = false, allIn = false;
   H.layerOn = k => !!layerOn[k];
   H.setLayer = (k, on) => {
     layerOn[k] = on ? 1 : 0; try { localStorage.setItem('h3d.layers', JSON.stringify(layerOn)); } catch {}
@@ -2916,15 +2947,16 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   // linten (wegen/spoor/water als 3D-strook) niet in iso: daar schildert iso/ground.js ze in dezelfde stijl op de grond (±6,5 ms GPU)
   function layerVis(k, o) { return !!layerOn[k] && !(o.userData.ribbon && isoCam()); }
   function ribbonsForMode() { for (const k in layerObjs) for (const o of layerObjs[k]) if (o.userData.ribbon) o.visible = layerVis(k, o); }
-  H.layers = d => { H.layerData = d; emit('layers', d); for (const c of H.chunks.values()) treesFor(c); buildLayers(); };
+  H.layers = d => { H.layerData = d; emit('layers', d); for (const c of H.chunks.values()) { treesFor(c); vakQueue(c); } };
   // hoogte alleen waar een vak geladen is (anders null → lint daar onderbreken)
   const hAt = (x, y) => H.chunks.get(Math.floor(x / area.km) + '_' + Math.floor(y / area.km))?.dem ? heightAt(x, y) : null;
   // lijnen [{ xy, w, bridge }] → één geometrie. uv: u dwars (0..1), v langs in meters. Brug: hoogte lineair tussen de eindpunten.
   // skirt > 0: zijkanten tot `skirt` m onder het wegdek (verhoogde weg met rand; normaal naar buiten → schaduwkant)
   // → één geometrie per km-vak (stukken op het midden van elk segment ingedeeld), zodat frustum culling werkt; was één mesh voor heel Heerlen (±6 ms GPU in iso)
-  function ribbonGeo(lines, lift, skirt = 0) {
+  // B2: only = alleen stukken met het midden in dat vak ('i_j'); hf = hoogte (standaard hAt; per vak: buurvak nog niet geladen → rand van het eigen vak)
+  function ribbonGeo(lines, lift, skirt = 0, only = null, hf = hAt) {
     const per = skirt ? 4 : 2, B = new Map(), km = area.km;
-    const bucket = (x, y) => { const k = Math.floor(x / km) + '_' + Math.floor(y / km); let b = B.get(k); if (!b) B.set(k, b = { P: [], N: [], UV: [], I: [], q: -2, at: 0 }); return b; };
+    const bucket = (x, y) => { const k = Math.floor(x / km) + '_' + Math.floor(y / km); if (only && k !== only) return null; let b = B.get(k); if (!b) B.set(k, b = { P: [], N: [], UV: [], I: [], q: -2, at: 0 }); return b; };
     for (const { xy, w, bridge } of lines) {
       const pts = [];
       for (let k = 0; k + 3 < xy.length; k += 2) {
@@ -2935,12 +2967,12 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
       const m = pts.length / 2, cum = [0];
       for (let q = 1; q < m; q++) cum[q] = cum[q - 1] + Math.hypot(pts[2 * q] - pts[2 * q - 2], pts[2 * q + 1] - pts[2 * q - 1]);
       let hA = 0, hB = 0;
-      if (bridge) { hA = hAt(pts[0], pts[1]); hB = hAt(pts[2 * m - 2], pts[2 * m - 1]); if (hA == null || hB == null) continue; }
+      if (bridge) { hA = hf(pts[0], pts[1]); hB = hf(pts[2 * m - 2], pts[2 * m - 1]); if (hA == null || hB == null) continue; }
       let pv = null; // vorig punt: { q, v: [P, N, UV] }
       const put = (b, V, q) => { b.at = b.P.length / 3; b.P.push(...V[0]); b.N.push(...V[1]); b.UV.push(...V[2]); b.q = q; };
       for (let q = 0; q < m; q++) {
         const x = pts[2 * q], y = pts[2 * q + 1];
-        const h = bridge ? hA + (hB - hA) * cum[q] / (cum[m - 1] || 1) : hAt(x, y);
+        const h = bridge ? hA + (hB - hA) * cum[q] / (cum[m - 1] || 1) : hf(x, y);
         if (h == null) { pv = null; continue; }
         const a = Math.max(0, q - 1), b = Math.min(m - 1, q + 1);
         let dx = pts[2 * b] - pts[2 * a], dy = pts[2 * b + 1] - pts[2 * a + 1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
@@ -2950,6 +2982,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
           : [[x + nx - O[0], top, -(y + ny - O[1]), x - nx - O[0], top, -(y - ny - O[1])], [0, 1, 0, 0, 1, 0], [0, cum[q], 1, cum[q]]];
         if (pv) {
           const bk = bucket((x + pts[2 * pv.q]) / 2, (y + pts[2 * pv.q + 1]) / 2);
+          if (!bk) { pv = { q, v: V }; continue; }
           if (bk.q !== pv.q || bk.line !== xy) put(bk, pv.v, pv.q); // vorig punt staat nog niet in dit vak → kopiëren
           const prev = bk.at; put(bk, V, q); bk.line = xy; const base = bk.at;
           if (skirt) for (let e = 0; e < 3; e++) bk.I.push(prev + e, prev + e + 1, base + e, prev + e + 1, base + e + 1, base + e);
@@ -2994,60 +3027,143 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   });
   // gewone straten (OSM highway) → breedte in m; voetgangersgebied/woonerf lichter
   const STREET_W = { primary: 10, secondary: 8.5, tertiary: 7, unclassified: 5.5, residential: 5.5, living_street: 4.5, pedestrian: 4.5 };
-  function buildLayers() {
-    const d = H.layerData;
-    if (layersBuilt || !d || !allIn || !scene) return;
-    layersBuilt = true;
-    const add = (k, mesh, ribbon) => { mesh.receiveShadow = true; mesh.userData.ribbon = !!ribbon; mesh.visible = layerVis(k, mesh); scene.add(H.freeze(mesh)); (layerObjs[k] ||= []).push(mesh); };
-    const addR = (k, geos, mat) => { for (const g of geos) add(k, new THREE.Mesh(g, mat), true); };
-    // water: beken als lint (4–8 m), vijvers plat op de laagste oeverhoogte
-    const waterMat = ribbonMat({ color: '#7eaed3' }, -2);
-    addR('water', ribbonGeo(d.water.map(([, ww, xy]) => ({ xy, w: ww === 'river' ? 12 : ww === 'canal' ? 10 : 5 })), 0.4), waterMat);
+  // ---------- B2: grenslijn + lagen per vak (was: pas na 'loaded' = alle vakken) ----------
+  // Per vak K: stukken met het midden in K; hoogte buiten K (buurvak nog niet geladen) = rand van K. Bruggen (hoogte tussen de eindpunten)
+  // en vijvers (laagste oever) pas als alle benodigde vakken er zijn, dan in één keer. Rotondes bij het vak van hun middelpunt.
+  const vakDone = new Set(), vakQ = []; let vakT = 0, LI = null, LM = null, OL = null;
+  const vakKey = (x, y) => Math.floor(x / area.km) + '_' + Math.floor(y / area.km);
+  function vakQueue(c) { const k = c.i + '_' + c.j; if (!vakQ.includes(k)) vakQ.push(k); if (!vakT) vakT = setTimeout(vakRun, 40); }
+  function vakRun() { // één vak per 40 ms (geen piek als er veel tegelijk binnenkomen)
+    vakT = 0; const k = vakQ.shift(); if (!k || !scene) return;
+    try { buildVak(k); } catch (e) { console.warn('lagen vak', k, e); }
+    if (vakQ.length) vakT = setTimeout(vakRun, 40);
+  }
+  on('terrain', vakQueue);
+  function hInK(key) { // hoogte; buiten de geladen vakken: dichtstbijzijnde punt van vak key
+    const [i, j] = key.split('_').map(Number), x0 = i * area.km, y0 = j * area.km, x1 = x0 + area.km - 0.01, y1 = y0 + area.km - 0.01;
+    return (x, y) => hAt(x, y) ?? hAt(Math.min(x1, Math.max(x0, x)), Math.min(y1, Math.max(y0, y)));
+  }
+  function keysOf(xy) { // vakken waar een lijn doorheen gaat (stappen van 100 m, ook lange rechte stukken)
+    const ks = new Set();
+    for (let k = 0; k + 1 < xy.length; k += 2) {
+      ks.add(vakKey(xy[k], xy[k + 1])); if (k + 3 >= xy.length) break;
+      const dx = xy[k + 2] - xy[k], dy = xy[k + 3] - xy[k + 1], n = Math.floor(Math.hypot(dx, dy) / 100);
+      for (let s = 1; s <= n; s++) ks.add(vakKey(xy[k] + dx * s / (n + 1), xy[k + 1] + dy * s / (n + 1)));
+    }
+    return ks;
+  }
+  function layerIndex(d) { // vak → { water, rail, streets, lanes1, lanes2, rounds }; bruggen/vijvers apart (wachten op hun vakken)
+    const V = new Map(), put = (k, cat, it) => { let e = V.get(k); if (!e) V.set(k, e = {}); (e[cat] ||= []).push(it); };
+    const bridges = [], ponds = [];
+    const line = (cat, it, bridge) => { if (bridge) { const xy = it.xy; bridges.push({ cat, it, ks: [vakKey(xy[0], xy[1]), vakKey(xy.at(-2), xy.at(-1))] }); return; } for (const k of keysOf(it.xy)) put(k, cat, it); };
+    for (const [, ww, xy] of d.water) line('water', { xy, w: ww === 'river' ? 12 : ww === 'canal' ? 10 : 5 });
+    for (const [bridge, xy] of d.rail) line('rail', { xy, w: 6, bridge }, bridge);
+    for (const [, type, xy] of d.streets) { const w = STREET_W[type]; if (w) line('st' + w, { xy, w }); }
+    for (const [type, , bridge, xy] of d.roads) { const one = type.endsWith('+'); line(one ? 'lanes1' : 'lanes2', { xy, w: one ? 6 : 10.5, bridge }, bridge); }
+    for (const r of d.rounds || []) put(vakKey(r[1], r[2]), 'rounds', r);
+    for (const [, xy] of d.ponds) { const ks = new Set(); for (let k = 0; k + 1 < xy.length; k += 2) ks.add(vakKey(xy[k], xy[k + 1])); ponds.push({ xy, ks: [...ks] }); }
+    return { V, bridges, ponds };
+  }
+  function layerMats() {
+    return { water: ribbonMat({ color: '#7eaed3' }, -2), rail: ribbonMat({ map: railTex() }, -3),
+      st: ribbonMat({ map: streetTex('#8f9196', '#c4c1bb') }, -3), stSoft: ribbonMat({ map: streetTex('#b3aea6', '#d6d2ca') }, -3),
+      round: ribbonMat({ map: streetTex('#8a8c91', '#e2dfd8') }, -4), isle: new THREE.MeshLambertMaterial({ color: '#8cc46c' }),
+      lanes2: ribbonMat({ map: laneTex(2) }, -4), lanes1: ribbonMat({ map: laneTex(1) }, -4) };
+  }
+  // ribbon-instellingen per soort: [laag, lift, skirt, materiaal]
+  const LCAT = { water: ['water', 0.4, 0, 'water'], rail: ['spoor', 0.9, 0, 'rail'], lanes2: ['wegen', 1.4, 2, 'lanes2'], lanes1: ['wegen', 1.3, 2, 'lanes1'] };
+  const lcat = cat => LCAT[cat] || ['wegen', 0.7, 1.2, +cat.slice(2) < 5 ? 'stSoft' : 'st'];
+  function outlineLines() { // [{ r: [[x, y]…], loop, mat }]: buitengrens gestreept; grens tussen de gemeenten fijner (gedeelde grens één keer)
+    const outMat = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 18, gapSize: 12, transparent: true, opacity: 0.8 }), L = [];
+    for (const r of area.rings || [area.outline]) L.push({ r, loop: true, mat: outMat }); // los eiland = eigen buitengrens
+    if ((area.parts || []).length > 1) {
+      const onOut = new Set((area.rings || [area.outline]).flat().map(p => p[0] + ',' + p[1])), inner = new THREE.LineDashedMaterial({ color: '#7b3f8c', dashSize: 8, gapSize: 10, transparent: true, opacity: 0.55 });
+      for (const p of area.parts.slice(1)) {
+        const r = p.ring, n = r.length; let run = [];
+        for (let k = 0; k <= n; k++) {
+          const q = r[k % n], out = onOut.has(q[0] + ',' + q[1]);
+          if (!out) { if (!run.length && k) run.push(r[k - 1]); run.push(q); }
+          else if (run.length) { run.push(q); L.push({ r: run, loop: false, mat: inner }); run = []; }
+        }
+        if (run.length) L.push({ r: run, loop: false, mat: inner });
+      }
+    }
+    return L;
+  }
+  function dropVakLayers(key) { // B3: grenslijn + linten/rotondes van vak key weg (bruggen/vijvers over meerdere vakken blijven)
+    const kill = o => { o.parent?.remove(o); o.geometry?.dispose(); };
+    if (outline) for (const l of [...outline.children]) if (l.userData.vak === key) kill(l);
+    for (const k in layerObjs) { const L = layerObjs[k]; for (let n = L.length - 1; n >= 0; n--) if (L[n].userData.vak === key) { kill(L[n]); L.splice(n, 1); } }
+    vakDone.delete('o' + key); vakDone.delete('l' + key);
+    const q = vakQ.indexOf(key); if (q >= 0) vakQ.splice(q, 1);
+  }
+  function buildVak(key) {
+    const hf = hInK(key);
+    if (!outline) { outline = new THREE.Group(); scene.add(outline); OL = outlineLines(); }
+    if (!vakDone.has('o' + key)) { // grenslijn: stukken (opeenvolgende segmenten) met het midden in dit vak
+      vakDone.add('o' + key);
+      for (const { r, loop, mat } of OL) {
+        const n = r.length, segs = loop ? n : n - 1; let run = [];
+        const flush = () => { if (run.length >= 2) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(run.map(([x, y]) => toWorld(x, y, hf(x, y) + 1.5))), mat); l.computeLineDistances(); l.userData.vak = key; outline.add(l); } run = []; };
+        for (let k = 0; k < segs; k++) {
+          const p = r[k], q = r[(k + 1) % n];
+          if (vakKey((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) === key) { if (!run.length) run.push(p); run.push(q); } else flush();
+        }
+        flush();
+      }
+    }
+    const d = H.layerData; if (!d || vakDone.has('l' + key)) { redraw(); return; }
+    vakDone.add('l' + key);
+    LI ||= layerIndex(d); LM ||= layerMats();
+    const add = (k, mesh, ribbon, own = true) => { mesh.receiveShadow = true; mesh.userData.ribbon = !!ribbon; if (own) mesh.userData.vak = key; mesh.visible = layerVis(k, mesh); scene.add(H.freeze(mesh)); (layerObjs[k] ||= []).push(mesh); };
+    const addR = (k, geos, mat, own = true) => { for (const g of geos) add(k, new THREE.Mesh(g, mat), true, own); };
+    const V = LI.V.get(key) || {};
+    for (const cat in V) {
+      if (cat === 'rounds') continue;
+      const [k, lift, skirt, mat] = lcat(cat); addR(k, ribbonGeo(V[cat], lift, skirt, key, hf), LM[mat]);
+    }
+    // bruggen: hele lijn zodra beide eindvakken er zijn
+    LI.bridges = LI.bridges.filter(b => {
+      if (!b.ks.every(k => H.chunks.get(k)?.dem)) return true;
+      const [k, lift, skirt, mat] = lcat(b.cat); addR(k, ribbonGeo([b.it], lift, skirt), LM[mat], false); return false; // over meerdere vakken: blijft (B3)
+    });
+    // vijvers plat op de laagste oeverhoogte, als alle vakken van de oever er zijn
     const PP = [], PI = [];
-    for (const [, xy] of d.ponds) {
-      let lo = Infinity, ok = true; const ring = [];
-      for (let k = 0; k + 1 < xy.length; k += 2) { const h = hAt(xy[k], xy[k + 1]); if (h == null) { ok = false; break; } lo = Math.min(lo, h); ring.push(new THREE.Vector2(xy[k], xy[k + 1])); }
-      if (!ok || ring.length < 4) continue;
+    LI.ponds = LI.ponds.filter(({ xy, ks }) => {
+      if (!ks.every(k => H.chunks.get(k)?.dem)) return true;
+      let lo = Infinity; const ring = [];
+      for (let k = 0; k + 1 < xy.length; k += 2) { lo = Math.min(lo, hAt(xy[k], xy[k + 1])); ring.push(new THREE.Vector2(xy[k], xy[k + 1])); }
       ring.pop(); // laatste = eerste
+      if (ring.length < 3) return false;
       const base = PP.length / 3;
       for (const v of ring) PP.push(v.x - O[0], lo + 0.3, -(v.y - O[1]));
       for (const t of THREE.ShapeUtils.triangulateShape(ring, [])) PI.push(base + t[0], base + t[1], base + t[2]);
-    }
+      return false;
+    });
     if (PI.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(PP, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(PP.length).map((_, k) => k % 3 === 1 ? 1 : 0), 3));
       g.setIndex(PI); g.computeBoundingSphere();
-      add('water', new THREE.Mesh(g, waterMat), true);
+      add('water', new THREE.Mesh(g, LM.water), true, false); // vijvers: blijven (B3)
     }
-    // spoor: 6 m met dwarsliggers
-    addR('spoor', ribbonGeo(d.rail.map(([bridge, xy]) => ({ xy, w: 6, bridge })), 0.9), ribbonMat({ map: railTex() }, -3));
-    // gewone straten: grijs, iets verhoogd met rand; per breedte één mesh
-    const byW = new Map();
-    for (const [, type, xy] of d.streets) { const w = STREET_W[type]; if (w) (byW.get(w) || byW.set(w, []).get(w)).push({ xy, w }); }
-    const stMat = ribbonMat({ map: streetTex('#8f9196', '#c4c1bb') }, -3), stMatSoft = ribbonMat({ map: streetTex('#b3aea6', '#d6d2ca') }, -3);
-    for (const [w, lines] of byW) addR('wegen', ribbonGeo(lines, 0.7, 1.2), w < 5 ? stMatSoft : stMat);
     // rotondes: standaardvorm i.p.v. de OSM-lijn: ronde rijbaan (iets boven de straten, dekt de aansluitingen) + groen middeneiland
-    if (d.rounds?.length) {
+    if (V.rounds) {
       const ring = [], isle = [], RS = 40;
-      for (const [type, cx, cy, r0] of d.rounds) {
+      for (const [type, cx, cy, r0] of V.rounds) {
         const big = /^(motorway|trunk|primary|secondary)/.test(type), w = big ? 8 : 6.5, R = Math.min(34, Math.max(w / 2 + 6, Math.round(r0 / 2) * 2));
         const xy = [];
         for (let k = 0; k <= RS + 1; k++) { const a = k / RS * Math.PI * 2; xy.push(cx + Math.cos(a) * R, cy + Math.sin(a) * R); }
         ring.push({ xy, w });
-        const h = hAt(cx, cy); if (h != null) isle.push([cx, cy, R - w / 2 - 0.3, h]);
+        isle.push([cx, cy, R - w / 2 - 0.3, hf(cx, cy)]);
       }
-      addR('wegen', ribbonGeo(ring, 0.8, 1.3), ribbonMat({ map: streetTex('#8a8c91', '#e2dfd8') }, -4));
-      const ig = new THREE.CylinderGeometry(1, 1, 1, 32).translate(0, -0.5, 0), im = new THREE.InstancedMesh(ig, new THREE.MeshLambertMaterial({ color: '#8cc46c' }), isle.length);
+      addR('wegen', ribbonGeo(ring, 0.8, 1.3, null, hf), LM.round);
+      const ig = new THREE.CylinderGeometry(1, 1, 1, 32).translate(0, -0.5, 0), im = new THREE.InstancedMesh(ig, LM.isle, isle.length);
       const m4 = new THREE.Matrix4();
       isle.forEach(([x, y, r, h], i) => im.setMatrixAt(i, m4.makeScale(r, 3, r).setPosition(x - O[0], h + 1.1, -(y - O[1]))));
       im.computeBoundingSphere(); add('wegen', im, true); // als lint: niet in iso (daar schildert iso/ground.js de echte rotondevorm)
     }
-    // snelwegen: overal dezelfde breedte (OSM-rijstroken wisselen per stuk → rafelig): rijbaan 2 stroken, afrit 1; hoger dan straten
-    const lanes1 = [], lanes2 = [];
-    for (const [type, , bridge, xy] of d.roads) (type.endsWith('+') ? lanes1 : lanes2).push({ xy, w: type.endsWith('+') ? 6 : 10.5, bridge });
-    addR('wegen', ribbonGeo(lanes2, 1.4, 2), ribbonMat({ map: laneTex(2) }, -4));
-    addR('wegen', ribbonGeo(lanes1, 1.3, 2), ribbonMat({ map: laneTex(1) }, -4));
+    emit('layervak', key); // iso/diorama.js: nieuwe linten afknippen
     shadowDirty = true; redraw();
   }
 
@@ -3057,6 +3173,8 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   // lo = ver weg / klein in beeld (< TREE_LO_PPM px per m): alleen kroon, octaëder/5-kant (8 of 5 driehoeken i.p.v. 30/17). Onderkanten open (nooit zichtbaar).
   const TREE_LO_PPM = 1.5;
   H.treeLo = d => dbs.y / (2 * d * TAN21) < TREE_LO_PPM; // iso/props.js: zelfde grens voor straatbomen
+  H.ppm = d => dbs.y / (2 * d * TAN21); // px per m op gelijkwaardige afstand d (iso/woning.js, iso/dakdetail.js: details per grootte)
+  H.treePpm = d => dbs.y / (2 * d * TAN21); // px per m bij gelijkwaardige afstand d (iso/props.js: tussen-LoD)
   // bolle klont (design/15_anime.html bomen A): 4 bollen samengevoegd, voor een boom van 1 m hoog (kroon ±0,36–0,93 m, Ø ±0,85 m).
   // Vertexkleur = helderheid over de hoogte (donker koel onder → licht warm boven), × kleur per boom. detail 0 = 80 driehoeken, 1 = 320.
   function blobCrown(detail = 0, seed = 7) {
@@ -3076,6 +3194,18 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     return geo;
   }
   H.blobCrown = blobCrown; // iso/props.js: straatbomen dezelfde kroon
+  // Doos 1×1×1 (midden 0) met 8 gedeelde hoekpunten i.p.v. 24 (BoxGeometry) / 36 (toNonIndexed): voor flatShading-materialen hetzelfde beeld
+  // (normaal per pixel uit dFdx/dFdy), 3–4,5× minder hoekpunten. normal = hoekdiagonaal (alleen nog voor shadow.normalBias). ?nobox8 = BoxGeometry.
+  const BOX8 = !QS.has('nobox8');
+  H.box8 = () => {
+    if (!BOX8) return new THREE.BoxGeometry(1, 1, 1);
+    const P = [], N = [];
+    for (let i = 0; i < 8; i++) { const x = i & 1, y = i >> 1 & 1, z = i >> 2 & 1; P.push(x - 0.5, y - 0.5, z - 0.5); const l = Math.sqrt(3); N.push((2 * x - 1) / l, (2 * y - 1) / l, (2 * z - 1) / l); }
+    const g = new THREE.BufferGeometry(); // tegen de klok in van buiten: +x, −x, +y, −y, +z, −z
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+    g.setIndex([1, 3, 7, 1, 7, 5, 0, 6, 2, 0, 4, 6, 2, 6, 7, 2, 7, 3, 0, 1, 5, 0, 5, 4, 4, 5, 7, 4, 7, 6, 0, 2, 3, 0, 3, 1]);
+    g.computeBoundingSphere(); return g;
+  };
   function treeGeo(conifer, lo) { // boom van 1 m hoog: stam (donker) + kroon (wit, gekleurd per boom via instanceColor)
     const crown = conifer ? new THREE.ConeGeometry(0.22, 0.85, lo ? 5 : 7, 1, true).translate(0, 0.55, 0)
       : lo ? new THREE.OctahedronGeometry(1, 0).scale(0.4, 0.4, 0.4).translate(0, 0.62, 0) : blobCrown(0); // bos: grove bollen (±130k bomen)
@@ -3156,7 +3286,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
           const gHi = own(geo[kind]), gLo = own(geoLo[kind]);
           const im = new THREE.InstancedMesh(gHi, mat, sel.length);
           sel.forEach((i, n) => { im.setMatrixAt(n, ms[i]); im.setColorAt(n, cs[i]); });
-          im.computeBoundingSphere(); im.receiveShadow = true; im.full = sel.length; im.geoHi = gHi; im.geoLo = gLo; im.aTA = aTA; im.count = 0; // updateDetail zet de dichtheid (en laat ze groeien)
+          im.name = 'bos'; im.computeBoundingSphere(); im.receiveShadow = true; im.full = sel.length; im.geoHi = gHi; im.geoLo = gLo; im.aTA = aTA; im.count = 0; // updateDetail zet de dichtheid (en laat ze groeien)
           im.visible = !!layerOn.bomen; scene.add(H.freeze(im)); (layerObjs.bomen ||= []).push(im); c.trees.push(im);
           H.treesDry?.(im); // geen bomen in water (iso/ground.js watermasker)
         }

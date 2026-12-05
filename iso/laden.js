@@ -141,5 +141,8 @@
   });
   H.on('ground', c => { if (grid || init()) { const k = kOf(c); gOk.add(k); check(k); } });
   H.on('chunk', c => { if (grid || init()) { const k = kOf(c); keyOf.set(k, c.i + '_' + c.j); bOk.add(k); check(k); if (pend.has(k) || data[k * 4] > 0) H.startGrow?.(c); } }); // al onthuld (G_WAIT): meteen groeien
+  H.on('unchunk', c => { // B3: vak ontladen (onthuld-stand data[] blijft: herladen groeit meteen, geen wolkenreveal opnieuw)
+    if (!grid) return; const k = kOf(c); gOk.delete(k); bOk.delete(k); sOk.delete(k); terr.delete(k); // wachtvlaggen weg: bij herladen weer wachten op grond/panden/schaduw van het NIEUWE vak
+  });
   H.on('baked', c => { if (grid || init()) { const k = kOf(c); sOk.add(k); check(k); } });
 })();

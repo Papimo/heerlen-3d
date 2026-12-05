@@ -4,13 +4,14 @@
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on) return;
   const KIND = {
-    rand: { color: '#d9d6cf', shadow: false },
+    rand: { color: '#d9d6cf', shadow: false, ppm: 5 }, // ppm = vanaf zoveel px per m (kleiner = sub-pixel, wel GPU-werk); dakrand ver weg = gevelshader uDak
     schoorsteen: { color: '#ffffff', shadow: true, colors: true },
     kapel: { color: '#f2efe8', shadow: true, kapel: true },
   };
   const L = {}; for (const k in KIND) L[k] = { m: [], c: [] }; // verzamelt de instanties van het vak dat nu gescand wordt
   const done = new Set(), queue = [];
   const V = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), CO = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+  const TIER = !/[?&]nodetailtier\b/.test(location.search); // ?nodetailtier = oud (alles tot NEAR)
   const on = () => (H.getMode ? H.getMode() === 'iso' : true) && H.U?.uAnime?.value > 0.5 && H.U?.uDak?.value > 0.5;
   const rnd = (s, k) => { const x = Math.sin(s * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
 
@@ -87,7 +88,7 @@
     return m;
   }
   // per vak eigen meshes: alleen dichtbij zichtbaar (gelijkwaardige afstand < NEAR, zoals bomen/props; rijden: binnen de kijkafstand). Pas bouwen als een vak dichtbij komt.
-  const NEAR = 1500, VAK = new Map(), GEO = new THREE.BoxGeometry(1, 1, 1), MATS = {};
+  const NEAR = 1500, VAK = new Map(), GEO = H.box8 ? H.box8() : new THREE.BoxGeometry(1, 1, 1), MATS = {}; // box8: 8 i.p.v. 24 hoekpunten
   const near = c => { const drv = !!H.driving?.(); return drv ? H.chunkDist(c) < (H.DRV_FAR || 650) + 100 : H.treeDist(H.chunkDist(c) * H.lens()) < NEAR; };
   function flush(c) {
     const v = { c, m: {} };
@@ -101,7 +102,8 @@
     }
     VAK.set(c.i + '_' + c.j, v); show(v); H.shadowDirty?.(); H.redraw?.();
   }
-  const show = v => { const s = on() && near(v.c); let ch = false; for (const k in v.m) if (v.m[k].visible !== s) { v.m[k].visible = s; ch = true; } return ch; };
+  const ppmOf = c => H.driving?.() || !H.ppm ? 1e9 : H.ppm(H.treeDist(H.chunkDist(c) * H.lens()));
+  const show = v => { const s = on() && near(v.c), pm = s && TIER ? ppmOf(v.c) : 1e9; let ch = false; for (const k in v.m) { const sk = s && pm >= (KIND[k].ppm || 0); if (v.m[k].visible !== sk) { v.m[k].visible = sk; ch = true; } } return ch; };
   let busy = false;
   function pump() {
     busy = false; const c = queue.shift(); if (!c) return;
@@ -113,6 +115,12 @@
   const all = () => { if (H.chunks) for (const c of H.chunks.values()) add(c); };
   const vis = () => { let ch = false; for (const v of VAK.values()) ch = show(v) || ch; all(); if (ch) { H.shadowDirty?.(); H.redraw?.(); } };
   H.on('grown', add);
+  H.on('unchunk', c => { // B3: vak ontladen
+    const k = c.i + '_' + c.j, qi = queue.indexOf(c); if (qi >= 0) queue.splice(qi, 1);
+    done.delete(k); const v = VAK.get(k); if (!v) return; VAK.delete(k);
+    for (const m of Object.values(v.m)) { m.parent?.remove(m); m.dispose(); } // GEO + MATS gedeeld: niet vrijgeven
+    H.shadowDirty?.();
+  });
   H.on('detail', vis); H.on('mode', vis); H.on('fx', vis); H.on('gevstyle', vis);
   all();
 })();

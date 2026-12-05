@@ -104,7 +104,6 @@
     });
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(run, 0))); // eerste beeld eerst
   };
-  if (typeof H3D !== 'undefined') H3D.on('loaded', () => { window.H3D_LOADED = 1; }); // voor late modules (iso/traffic.js): 'loaded' komt maar één keer
 })();
 </script>
 <script src="data/ground.js" onerror="this.remove()"></script>

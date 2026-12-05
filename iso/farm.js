@@ -259,6 +259,11 @@
     H.shadowDirty();
   });
 
+  H.on('unchunk', c => { // B3: vak ontladen
+    const i = VAK.findIndex(v => v.c === c); if (i < 0) return; const v = VAK[i]; VAK.splice(i, 1); // zelfde array (H.farmVak)
+    for (const im of [...v.trees, ...v.small]) { H.treesUndry?.(im); im.dispose(); } // geometrieën (G) zijn gedeeld: niet vrijgeven
+    v.group.parent?.remove(v.group); v.trees.length = v.small.length = 0; H.shadowDirty?.();
+  });
   H.on('chunk', build);
   if (H.chunks) for (const c of H.chunks.values()) if (c.dem) build(c); // vakken die er al waren
 })();

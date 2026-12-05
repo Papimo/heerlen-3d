@@ -259,5 +259,14 @@
     }
     if (dirty) { H.shadowDirty?.(); H.redraw(); }
   }
+  H.on('unchunk', c => { // B3: vak ontladen
+    const key = c.i + '_' + c.j; let ch = false;
+    for (const k in CH) {
+      const e = CH[k].get(key); CH[k].delete(key); if (!e) continue; // null = niets te bouwen: alleen de sleutel weg → bij herladen opnieuw kijken
+      e.grp.traverse(o => { if (o.isInstancedMesh) { H.treesUndry?.(o); o.dispose(); } else if (o.isMesh) o.geometry.dispose(); }); // GEO.* gedeeld; Mesh = eigen triGeo
+      e.grp.parent?.remove(e.grp); e.seas = null; ch = true;
+    }
+    if (ch) { H.shadowDirty?.(); H.redraw?.(); }
+  });
   setInterval(scan, 700);
 })();

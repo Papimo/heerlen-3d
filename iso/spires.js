@@ -82,6 +82,11 @@
   }
   function onChunk(c) { if (!mesh) make(); scan(c); dirty = true; flush(); }
   H.on('chunk', onChunk);
+  H.on('unchunk', c => { // B3: vak ontladen
+    const O = H.areaInfo.origin, km = H.areaInfo.km; let n = 0;
+    for (const [k, t] of tips) { const rx = t[0] + O[0], ry = O[1] - t[2]; if (rx >= c.x0 && rx < c.x0 + km && ry >= c.y0 && ry < c.y0 + km) { tips.delete(k); n++; } } // tips op positie aan het vak toegewezen
+    if (n) { dirty = true; flush(); }
+  });
   H.on('mode', m => { if (mesh) { mesh.visible = m === 'iso'; H.redraw?.(); } });
   if (H.chunks) for (const c of H.chunks.values()) if (c.mesh) onChunk(c); // vakken die er al waren
 })();

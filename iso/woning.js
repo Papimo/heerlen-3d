@@ -6,7 +6,12 @@
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on || !H.won) return;
   const GROUPS = { goot: { b: 1 }, plat: { a: 1 } }; // opties mét 3D-stukjes
   const NEAR = { goot: 1500, plat: 1500 };
-  const KIND = { sh: { shadow: true }, ns: { shadow: false } };
+  // groepen per grootte in beeld (px per m, startzoom ±2): kleiner dan een pixel kost wel GPU-werk maar is niet te zien.
+  // midden 'gm' = goot + boeiboord als één blok (5–10 px/m), fijn 'f' = losse goot/boeiboord/regenpijp/koepel/ontluchting (≥ 10). Ver weg: geschilderd boeiboord (GEV_WALL).
+  // Alleen de oude set werpt schaduw (?nodetailtier = oud: alles tot NEAR, boeiboord met schaduw).
+  const TIER = !/[?&]nodetailtier\b/.test(location.search);
+  const KIND = TIER ? { gm: { shadow: false, ppm: 5, max: 10 }, f: { shadow: false, ppm: 10 } } : { sh: { shadow: true }, ns: { shadow: false } };
+  const SH = TIER ? 'f' : 'sh', NS = TIER ? 'f' : 'ns';
   const L = {}; for (const k in KIND) L[k] = { m: [], c: [] };
   const V = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), QT = new THREE.Quaternion(), M = new THREE.Matrix4(), CO = new THREE.Color();
   const UP = new THREE.Vector3(0, 1, 0), AX = new THREE.Vector3(1, 0, 0);
@@ -86,12 +91,13 @@
       const boei = B.yr < 1945 ? '#f1eee6' : B.yr < 1980 ? '#e2ded4' : '#4a4e53';
       for (const e of R.eaves) {
         if (e.y - base < 2) continue;
-        put('sh', e.mx + e.px * 0.21, e.y - 0.1, e.mz + e.pz * 0.21, e.th, e.len + 0.3, 0.2, 0.46, boei);
-        put('ns', e.mx + e.px * 0.5, e.y - 0.04, e.mz + e.pz * 0.5, e.th, e.len + 0.12, 0.13, 0.17, zc);
+        if (TIER) put('gm', e.mx + e.px * 0.28, e.y - 0.08, e.mz + e.pz * 0.28, e.th, e.len + 0.3, 0.24, 0.6, boei);
+        put(SH, e.mx + e.px * 0.21, e.y - 0.1, e.mz + e.pz * 0.21, e.th, e.len + 0.3, 0.2, 0.46, boei);
+        put(NS, e.mx + e.px * 0.5, e.y - 0.04, e.mz + e.pz * 0.5, e.th, e.len + 0.12, 0.13, 0.17, zc);
         if (e.len >= 2.5) { // regenpijp aan één eind (rijtje: elk huis één → ritme van pandgrenzen)
           const k = rnd(B.sd, 32) < 0.5 ? 0.22 : e.len - 0.22, x = e.ax + e.dx * k + e.px * 0.07, z = e.az + e.dz * k + e.pz * 0.07, h = e.y - base;
-          put('ns', x, base + h / 2, z, e.th, 0.09, h, 0.09, zc);
-          put('ns', e.ax + e.dx * k + e.px * 0.28, e.y - 0.16, e.az + e.dz * k + e.pz * 0.28, e.th, 0.09, 0.09, 0.5, zc); // bocht onder het overstek door
+          put(NS, x, base + h / 2, z, e.th, 0.09, h, 0.09, zc);
+          put(NS, e.ax + e.dx * k + e.px * 0.28, e.y - 0.16, e.az + e.dz * k + e.pz * 0.28, e.th, 0.09, 0.09, 0.5, zc); // bocht onder het overstek door
         }
       }
     },
@@ -99,9 +105,9 @@
       if (B.flat < 0.6 || B.ar > 400 || B.ht < 2.3) return;
       const F = roof(P, I, B.r0, B.r1).flats; if (!F.length || F[0].a < 4) return;
       const a = F[0], th = B.th;
-      if (rnd(B.sd, 51) < 0.6) { put('ns', a.x, a.y + 0.07, a.z, th, 1.1, 0.14, 1.1, '#8d9296'); put('ns', a.x, a.y + 0.24, a.z, th, 0.9, 0.24, 0.9, '#dfe9ee'); } // lichtkoepel op opstand
+      if (rnd(B.sd, 51) < 0.6) { put(NS, a.x, a.y + 0.07, a.z, th, 1.1, 0.14, 1.1, '#8d9296'); put(NS, a.x, a.y + 0.24, a.z, th, 0.9, 0.24, 0.9, '#dfe9ee'); } // lichtkoepel op opstand
       const s = F[1] && F[1].a >= 3 ? F[1] : null; if (!s) return;
-      if (rnd(B.sd, 52) < 0.55) { put('sh', s.x, s.y + 0.3, s.z, th, 0.12, 0.6, 0.12, '#8d9296'); put('ns', s.x, s.y + 0.62, s.z, th, 0.22, 0.05, 0.22, '#6d7276'); } // ontluchting met kapje
+      if (rnd(B.sd, 52) < 0.55) { put(SH, s.x, s.y + 0.3, s.z, th, 0.12, 0.6, 0.12, '#8d9296'); put(NS, s.x, s.y + 0.62, s.z, th, 0.22, 0.05, 0.22, '#6d7276'); } // ontluchting met kapje
     },
   };
 
@@ -122,7 +128,7 @@
   }
 
   // ---------- per vak en per (groep, optie) eigen meshes ----------
-  const VAK = new Map(), done = new Set(), queue = [], GEO = new THREE.BoxGeometry(1, 1, 1), MATS = {};
+  const VAK = new Map(), done = new Set(), queue = [], GEO = H.box8 ? H.box8() : new THREE.BoxGeometry(1, 1, 1), MATS = {}; // box8: 8 i.p.v. 24 hoekpunten
   const near = (c, R) => { const drv = !!H.driving?.(); return drv ? H.chunkDist(c) < (H.DRV_FAR || 650) + 100 : H.treeDist(H.chunkDist(c) * H.lens()) < R; };
   function flush(c, grp, opt) {
     const v = { c, grp, opt, m: {} };
@@ -135,9 +141,10 @@
     }
     VAK.set(c.i + '_' + c.j + '_' + grp + '_' + opt, v); show(v); H.shadowDirty?.(); H.redraw?.();
   }
+  const ppmOf = c => H.driving?.() || !H.ppm ? 1e9 : H.ppm(H.treeDist(H.chunkDist(c) * H.lens()));
   const show = v => {
-    const s = on() && H.won()[v.grp] === v.opt && near(v.c, NEAR[v.grp]); let ch = false;
-    for (const k in v.m) if (v.m[k].visible !== s) { v.m[k].visible = s; ch = true; }
+    const s = on() && H.won()[v.grp] === v.opt && near(v.c, NEAR[v.grp]), pm = s && TIER ? ppmOf(v.c) : 1e9; let ch = false;
+    for (const k in v.m) { const K = KIND[k], sk = s && pm >= (K.ppm || 0) && !(pm >= (K.max || Infinity)); if (v.m[k].visible !== sk) { v.m[k].visible = sk; ch = true; } }
     return ch;
   };
   let busy = false;
@@ -161,6 +168,12 @@
     let ch = false; for (const v of VAK.values()) ch = show(v) || ch; all(); if (ch) { H.shadowDirty?.(); H.redraw?.(); }
   };
   H.on('grown', add);
+  H.on('unchunk', c => { // B3: vak ontladen
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].c === c) queue.splice(i, 1);
+    const p = c.i + '_' + c.j + '_'; for (const k of [...done]) if (k.startsWith(p)) done.delete(k);
+    for (const [k, v] of [...VAK]) if (v.c === c || k.startsWith(p)) { VAK.delete(k); for (const m of Object.values(v.m)) { m.parent?.remove(m); m.dispose(); } } // GEO + MATS gedeeld
+    H.shadowDirty?.();
+  });
   for (const ev of ['detail', 'mode', 'fx', 'gevstyle', 'won']) H.on(ev, vis);
   vis();
 })();

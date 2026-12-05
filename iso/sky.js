@@ -126,7 +126,10 @@
       const key = Math.floor(v.x / 100) + ',' + Math.floor(v.z / 100), b = cell.get(key);
       if (!b || v.y > b.y) cell.set(key, v.clone());
     }
-    for (const p of cell.values()) { const g = hW(p.x, p.z); if (p.y - g > 15) TOPS.push(p); }
+    for (const p of cell.values()) { const g = hW(p.x, p.z); if (p.y - g > 15) { p.vak = c.i + '_' + c.j; TOPS.push(p); } }
+  });
+  H.on('unchunk', c => { // B3: vak ontladen
+    const k = c.i + '_' + c.j; for (let i = TOPS.length - 1; i >= 0; i--) if (TOPS[i].vak === k) TOPS.splice(i, 1); // duiventoppen van dit vak
   });
 
   // ---------- modellen ----------

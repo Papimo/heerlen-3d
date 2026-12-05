@@ -193,6 +193,12 @@
   H.on('chunk', c => { if (!H.bakeCan()) return; if (!queue.includes(c)) queue.push(c); schedule(); });
   // groeien begint (vak onthuld): schaduw komt in dezelfde tijd op
   H.on('growstart', c => { if (!ready || !baked.has(c)) return; const k = ((Math.round(c.y0 / 1000) - grid.j0) * grid.ni + Math.round(c.x0 / 1000) - grid.i0) * 4; fadeIn(k, H.GROW_S); });
+  H.on('unchunk', c => { // B3: vak ontladen
+    const qi = queue.indexOf(c); if (qi >= 0) queue.splice(qi, 1);
+    if (!baked.delete(c) || !idxData) return;
+    const k = ((Math.round(c.y0 / 1000) - grid.j0) * grid.ni + Math.round(c.x0 / 1000) - grid.i0) * 4;
+    fading.delete(k); idxData[k + 2] = 0; idxData[k + 3] = 0; idx.needsUpdate = true; // plek in de atlas blijft; bij herladen weer vers (fresh → 'baked')
+  });
   H.on('layer', () => { if (ready) H.rebake(); });
   H.on('frame', () => { if (ready) schedule(); });
 })();
