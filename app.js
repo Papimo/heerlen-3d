@@ -159,7 +159,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
   H.redraw = redraw;
   let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-  H.VERSION = '0.13.2'; // getoond onderaan (ui.js #attr); bij release ophogen
+  H.VERSION = '0.14.0'; // getoond onderaan (ui.js #attr); bij release ophogen
   // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
   H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -341,7 +341,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   let lsBusy = 0, lsDone = 0, lsB = 0, lsDrop = 0, lsTick = 0, lsStill = 0, lsFirst = true, lsProg = '', aheadO, aheadP;
   H.loadState = () => LS; // iso/laden.js: welke vakken er zijn (voortgangsraster)
   function lsRequest(e) {
-    e.s = 1; lsBusy++;
+    e.s = 1; lsBusy++; vakLoad(e);
     if (TILEBIN) { // online: ruwe binary (tools/pack-site.cjs) i.p.v. base64-script; bij elke fout val terug op het script
       fetch(`data/tiles/c_${e.i}_${e.j}.bin`).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(ab => {
         const n = new DataView(ab).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 4, n)));
@@ -359,6 +359,32 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     s.onload = () => s.remove();
     document.head.appendChild(s);
   }
+  // ---------- Fase 2 · B1: per-vak lagen (data/v/v_<i>_<j>.js = H3D.vak(i, j, {ground, bgt, layers, props, street, paden}), notes/streamen.md § B5) ----------
+  // Script gaat samen met het tile-script de wachtrij in; H.chunk wacht erop vóór 'terrain' → c.vak = secties van dit vak (of null = globale data).
+  // Eerste vak-script dat ontbreekt (A heeft nog niet gebouwd) of ?novak → H.VAK = false en alles leest de globale bestanden zoals voorheen.
+  // Dubbelen (vlak/lijn in meer vakken): <sectie>N-lijsten = globale volgnummers; H.vakRef telt per volgnummer in hoeveel geladen vakken het zit.
+  H.VAK = !QS.has('novak'); H.vakData = new Map();
+  const vakW = new Map(), vakRefs = new Map(); // key → {p, res} · 'sec.veld' → Map(N → aantal vakken)
+  const vakSlot = key => { let w = vakW.get(key); if (!w) { w = {}; w.p = new Promise(r => w.res = r); vakW.set(key, w); } return w; };
+  const vakCount = (d, k) => { for (const sec in d) { const o = d[sec]; if (!o || typeof o !== 'object' || Array.isArray(o)) continue; for (const f in o) if (f.endsWith('N') && Array.isArray(o[f])) { const id = sec + '.' + f.slice(0, -1); let m = vakRefs.get(id); if (!m) vakRefs.set(id, m = new Map()); for (const n of o[f]) { const v = (m.get(n) || 0) + k; v > 0 ? m.set(n, v) : m.delete(n); } } } };
+  H.vak = (i, j, d) => { const key = i + '_' + j; if (!H.VAK || !LS.has(key) || H.vakData.has(key)) return; d ||= {}; H.vakData.set(key, d); vakCount(d, 1); vakSlot(key).res(d); emit('vak', i, j, d); };
+  H.vakRef = (sec, field, n) => vakRefs.get(sec + '.' + field)?.get(n) || 0; // B3/B4: brug/vijver/label maar één keer (bv. alleen als dit het eerste vak is)
+  H.vakOf = (i, j) => H.vakData.get(i + '_' + j) || null;
+  function vakOff() { if (!H.VAK) return; H.VAK = false; console.info('per-vak data ontbreekt (data/v/) → globale data'); for (const w of vakW.values()) w.res(null);
+    // B5: index.html laadt de oude globale bestanden alleen als data/layers-g.js ontbreekt (window.H3D_OLD); mist later één vak-script → opnieuw met ?novak (dan wél de oude bestanden)
+    if (!window.H3D_OLD && document.readyState !== 'loading') { const u = new URL(location.href); u.searchParams.set('novak', ''); location.replace(u); } }
+  H.vakOff = vakOff;
+  function vakLoad(e) {
+    const key = e.i + '_' + e.j; if (!H.VAK || H.vakData.has(key)) return;
+    const w = vakSlot(key); if (w.s) return; w.s = 1;
+    const s = document.createElement('script');
+    s.src = `data/v/v_${e.i}_${e.j}.js`;
+    s.onload = () => { s.remove(); w.s = 0; if (!H.vakData.has(key)) w.res(null); }; // script zonder H3D.vak-aanroep: lege
+    s.onerror = () => { s.remove(); w.s = 0; vakOff(); w.res(null); };
+    document.head.appendChild(s);
+  }
+  const vakWait = (i, j) => H.VAK ? vakSlot(i + '_' + j).p : null;
+  function vakDrop(key) { const d = H.vakData.get(key); if (d) { vakCount(d, -1); H.vakData.delete(key); } vakW.delete(key); }
   function lsTerrain(i, j, c) { const e = LS.get(i + '_' + j); if (!e) return; lsBusy--; if (c) { e.s = 2; e.c = c; e.t2 = performance.now(); } else { e.s = 3; if (++lsDone === LS.size) allLoaded(); } }
   function lsBuild(e) { e.s = 3; lsDone++; lsB = performance.now(); try { e.c._bld(); } catch (err) { console.error('vak', e.i, e.j, err); } e.c._bld = null; if (lsDone === LS.size) allLoaded(); }
   function lsVisFn(cam) { cam.updateMatrixWorld(); lsM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); lsFr.setFromProjectionMatrix(lsM); const f = lsFr.clone(); return e => f.intersectsBox(e.box); }
@@ -423,6 +449,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     c.texTok = (c.texTok || 0) + 1; for (let k = tileQ.length - 1; k >= 0; k--) if (tileQ[k].c === c) tileQ.splice(k, 1);
     let mk = false; for (const m of marks.values()) if (m.best.c === c) { m.best = { d: Infinity }; mk = true; }
     if (mk) rebuildHighlights();
+    vakDrop(key); c.vak = null;
     H.chunks.delete(key); c._bld = null; c.mesh = c.lo = c.terrain = null; c.trees = null;
     if (e.s === 3) lsDone--;
     e.s = 0; e.c = null; H.dropped++;
@@ -630,6 +657,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
       c.terrain = new THREE.Mesh(tg, terrMat(new THREE.MeshLambertMaterial({ color: STYLES[style].bg })));
       c.terrain.receiveShadow = true; c.terrain.renderOrder = 1; // terrein als laatste (dure shader): wat panden/linten/bomen bedekken valt weg in de dieptetest
       c.terrain.userData.chunk = c;
+      c.vak = H.VAK ? await vakWait(h.i, h.j) : null; // B1 (fase 2): lagen van dit vak (null = globale data)
       scene.add(H.freeze(c.terrain));
       if (H.baseH === undefined || minH - 3 < H.baseH) { H.baseH = minH - 3; if (ground) ground.position.y = H.baseH; }
       H.chunks.set(h.i + '_' + h.j, c); // vanaf hier telt het vak mee (hoogte, grond); c.mesh komt pas in stap 2 → overal `if (c.mesh)`
@@ -828,21 +856,23 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   const LAND_C = { akker: ['#efe0a4', '#e6e7a8', '#f1d59e', '#dfe9a6'], erf: ['#ead9bf'], weide: ['#c9e4a4'], gras: ['#c4e2a0'], park: ['#b3d996'], boomgaard: ['#c2dc98'],
     tuin: ['#d3e6ae'], sport: ['#b9df9c'], kerkhof: ['#bcd3a6'], wonen: ['#f1e2cf'], werk: ['#e9dcef'], winkel: ['#f5d8d0'], industrie: ['#ddd6e8'], bouw: ['#e8dcc0'],
     heide: ['#dcc6dc'], struik: ['#c6dca4'], bos: ['#a3cc88'] };
-  let landPolys = null;
+  let landPolys = null; const landPer = new WeakMap(); // fase 2: per c.vak (land/woods die het vak raken; kleur via globaal volgnummer landN)
+  function landList(land, woods, N) {
+    return [...(land || []).map(([k, a], q) => [k, a, N ? N[q] : q]), ...(woods || []).map(([, a]) => ['bos', a, 0])].map(([k, a, n]) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, A = 0;
+      for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); const j = (i + 2) % a.length; A += a[i] * a[j + 1] - a[j] * a[i + 1]; }
+      const pal = LAND_C[k] || LAND_C.gras;
+      return { a, x0, y0, x1, y1, A: Math.abs(A), col: pal[(n * 7919) % pal.length] };
+    }).sort((p, q) => q.A - p.A);
+  }
   function landCanvas(c, z, tx0, ty0, W, Hh) {
     const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
     const x = cv.getContext('2d'); x.fillStyle = STYLES.kaart.bg; x.fillRect(0, 0, W, Hh);
-    const d = H.layerData; if (!d) return cv;
-    if (!landPolys) {
-      landPolys = [...(d.land || []).map(([k, a]) => [k, a]), ...(d.woods || []).map(([, a]) => ['bos', a])].map(([k, a], n) => {
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, A = 0;
-        for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); const j = (i + 2) % a.length; A += a[i] * a[j + 1] - a[j] * a[i + 1]; }
-        const pal = LAND_C[k] || LAND_C.gras;
-        return { a, x0, y0, x1, y1, A: Math.abs(A), col: pal[(n * 7919) % pal.length] };
-      }).sort((p, q) => q.A - p.A);
-    }
+    let polys;
+    if (H.VAK) { const L = c.vak?.layers; if (!L) return cv; polys = landPer.get(L); if (!polys) landPer.set(L, polys = landList(L.land, L.woods, L.landN)); }
+    else { const d = H.layerData; if (!d) return cv; polys = landPolys ||= landList(d.land, d.woods); }
     const ox = tx0 * TS, oy = ty0 * TS, X0 = c.x0 - 50, Y0 = c.y0 - 50, X1 = c.x0 + area.km + 50, Y1 = c.y0 + area.km + 50;
-    for (const p of landPolys) {
+    for (const p of polys) {
       if (p.x1 < X0 || p.x0 > X1 || p.y1 < Y0 || p.y0 > Y1) continue;
       x.beginPath();
       for (let i = 0; i < p.a.length; i += 2) { const [la, lo] = rd2wgs(p.a[i], p.a[i + 1]); const px = lon2px(lo, z) - ox, py = lat2py(la, z) - oy; i ? x.lineTo(px, py) : x.moveTo(px, py); }
@@ -3057,17 +3087,24 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     }
     return ks;
   }
-  function layerIndex(d) { // vak → { water, rail, streets, lanes1, lanes2, rounds }; bruggen/vijvers apart (wachten op hun vakken)
+  function layerIndex(d, seen) { // vak → { water, rail, streets, lanes1, lanes2, rounds }; bruggen/vijvers apart (wachten op hun vakken)
+    // fase 2: ook voor één vak (d = c.vak.layers); seen = globale volgnummers (railN/pondsN) van bruggen/vijvers die al in LI zitten
     const V = new Map(), put = (k, cat, it) => { let e = V.get(k); if (!e) V.set(k, e = {}); (e[cat] ||= []).push(it); };
-    const bridges = [], ponds = [];
+    const bridges = [], ponds = [], nw = (id, N, n) => { if (!seen || !N) return true; const k = id + N[n]; if (seen.has(k)) return false; seen.add(k); return true; };
     const line = (cat, it, bridge) => { if (bridge) { const xy = it.xy; bridges.push({ cat, it, ks: [vakKey(xy[0], xy[1]), vakKey(xy.at(-2), xy.at(-1))] }); return; } for (const k of keysOf(it.xy)) put(k, cat, it); };
-    for (const [, ww, xy] of d.water) line('water', { xy, w: ww === 'river' ? 12 : ww === 'canal' ? 10 : 5 });
-    for (const [bridge, xy] of d.rail) line('rail', { xy, w: 6, bridge }, bridge);
-    for (const [, type, xy] of d.streets) { const w = STREET_W[type]; if (w) line('st' + w, { xy, w }); }
-    for (const [type, , bridge, xy] of d.roads) { const one = type.endsWith('+'); line(one ? 'lanes1' : 'lanes2', { xy, w: one ? 6 : 10.5, bridge }, bridge); }
+    for (const [, ww, xy] of d.water || []) line('water', { xy, w: ww === 'river' ? 12 : ww === 'canal' ? 10 : 5 });
+    (d.rail || []).forEach(([bridge, xy], n) => { if (!bridge || nw('r', d.railN, n)) line('rail', { xy, w: 6, bridge }, bridge); });
+    for (const [, type, xy] of d.streets || []) { const w = STREET_W[type]; if (w) line('st' + w, { xy, w }); }
+    for (const [type, , bridge, xy] of d.roads || []) { const one = type.endsWith('+'); line(one ? 'lanes1' : 'lanes2', { xy, w: one ? 6 : 10.5, bridge }, bridge); }
     for (const r of d.rounds || []) put(vakKey(r[1], r[2]), 'rounds', r);
-    for (const [, xy] of d.ponds) { const ks = new Set(); for (let k = 0; k + 1 < xy.length; k += 2) ks.add(vakKey(xy[k], xy[k + 1])); ponds.push({ xy, ks: [...ks] }); }
+    (d.ponds || []).forEach(([, xy], n) => { if (!nw('p', d.pondsN, n)) return; const ks = new Set(); for (let k = 0; k + 1 < xy.length; k += 2) ks.add(vakKey(xy[k], xy[k + 1])); ponds.push({ xy, ks: [...ks] }); });
     return { V, bridges, ponds };
+  }
+  const LSEEN = new Set(); // fase 2: bruggen/vijvers uit vak-data die al in LI staan
+  function vakV(key) { // linten van vak key: globaal deel (layers-g: roads/rounds) + c.vak.layers (water/rail/streets) van dit vak
+    const g = LI.V.get(key) || {}, L = H.VAK && H.chunks.get(key)?.vak?.layers; if (!L) return g;
+    const X = layerIndex(L, LSEEN); LI.bridges.push(...X.bridges); LI.ponds.push(...X.ponds);
+    const v = X.V.get(key) || {}, o = { ...g }; for (const k in v) o[k] = (o[k] || []).concat(v[k]); return o;
   }
   function layerMats() {
     return { water: ribbonMat({ color: '#7eaed3' }, -2), rail: ribbonMat({ map: railTex() }, -3),
@@ -3119,10 +3156,10 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     }
     const d = H.layerData; if (!d || vakDone.has('l' + key)) { redraw(); return; }
     vakDone.add('l' + key);
-    LI ||= layerIndex(d); LM ||= layerMats();
+    LI ||= layerIndex(H.VAK ? { roads: d.roads, rounds: d.rounds } : d); // fase 2: globaal alleen layers-g (roads/rounds), de rest per vak (vakV) LM ||= layerMats();
     const add = (k, mesh, ribbon, own = true) => { mesh.receiveShadow = true; mesh.userData.ribbon = !!ribbon; if (own) mesh.userData.vak = key; mesh.visible = layerVis(k, mesh); scene.add(H.freeze(mesh)); (layerObjs[k] ||= []).push(mesh); };
     const addR = (k, geos, mat, own = true) => { for (const g of geos) add(k, new THREE.Mesh(g, mat), true, own); };
-    const V = LI.V.get(key) || {};
+    const V = vakV(key);
     for (const cat in V) {
       if (cat === 'rounds') continue;
       const [k, lift, skirt, mat] = lcat(cat); addR(k, ribbonGeo(V[cat], lift, skirt, key, hf), LM[mat]);
@@ -3249,9 +3286,9 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     return per;
   }
   function treesFor(c) {
-    const woods = H.layerData?.woods; if (!woods || c.trees || !scene) return;
-    treePts ||= treePoints(woods);
-    const P = treePts.get(c.i + '_' + c.j); c.trees = []; if (!P) return;
+    const vw = H.VAK && c.vak ? c.vak.layers?.woods || [] : null; // fase 2: bossen van dit vak (hele vlakken die het vak raken)
+    const woods = vw || H.layerData?.woods; if (!woods || c.trees || !scene) return;
+    const P = vw ? treePoints(vw).get(c.i + '_' + c.j) : (treePts ||= treePoints(woods)).get(c.i + '_' + c.j); c.trees = []; if (!P) return;
     let seed = 7654321 + c.i * 1013 + c.j * 7919;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
     const L = []; for (let k = 0; k < P.length; k += 3) L.push(P[k], P[k + 1], heightAt(P[k], P[k + 1]), P[k + 2]);

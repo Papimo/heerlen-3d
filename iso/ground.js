@@ -5,16 +5,25 @@
 // op wereldpositie (uGrVP). Altijd scherp, geheugen vast. Patronen (gras, maaistrepen, bloemetjes, streepjeslijnen) rekent de shader uit.
 // Water: kleur-sleutel in het doel + schuimrand uit buur-monsters (grWat), geen masker per vak meer.
 (() => {
-  const H = typeof H3D !== 'undefined' ? H3D : null, GD = window.H3D_DATA?.ground; // H3D = top-level const in app.js (niet op window)
+  const H = typeof H3D !== 'undefined' ? H3D : null; // H3D = top-level const in app.js (niet op window)
+  const GD0 = () => ({ q: 0.5, land: [], bgt: [], area: [], pitch: [], line: [], cross: [], crop: [], park: [], grave: [] });
+  const GD = window.H3D_DATA?.ground || (H?.VAK && ((window.H3D_DATA ||= {}).ground = GD0())); // fase 2: zonder data/ground.js (alleen per vak) een lege
+  // fase 2 (B2): grond van één vak uit c.vak (ground-secties + bgt-vlakken, globale volgnummers in landN); null = geen vak-data → globale GD
+  const vakGD = c => { if (!H.VAK || !c?.vak) return null; const v = c.vak, g = Object.assign(GD0(), v.ground || {}); g.bgt = v.bgt?.land || []; return g; };
   if (!H || !GD) return;
   // Wegen-index (bomen niet op wegen): H.roadNear(x, y, marge) = ligt RD-punt binnen halve breedte + marge (+ berm/extra per soort) van een weg/pad/spoor?
   // Lui gebouwd uit de ruwe lijnen (GD.line wordt na het bouwen van de grond leeggemaakt → referentie RAW vasthouden tot de index er is).
   {
     let RAW = GD.line, IDX = null; const CELL = 40;
     const EXTRA = { snelweg: 6, autoweg: 4, hoofd: 3, weg: 2.5, straat: 2, erfweg: 1.5, dienst: 1.5, spoor: 2.5, tram: 1.5, fiets: 1, zand: 1, pad: 0.5, voet: 0.5, stoep: 0 };
-    const build = () => {
-      IDX = new Map(); const q = GD.q, O = H.areaInfo?.origin; if (!O || !RAW) return;
-      for (const [c, w, br, d] of RAW) {
+    const SEEN = new Set(); // fase 2: lijnnummers (ground.lineN) die al in de index zitten
+    const build = () => { IDX ||= new Map(); if (RAW && !H.VAK) add(RAW); RAW = null; };
+    H.on('vak', (i, j, v) => { const g = v.ground; if (!g?.line) return; IDX ||= new Map(); add(g.line, g.lineN, g.q); }); // fase 2: wegen per vak erbij (blijven: klein)
+    const add = (list, N, q = GD.q || 0.5) => {
+      const O = H.areaInfo?.origin; if (!O) return;
+      for (let n = 0; n < list.length; n++) {
+        if (N) { if (SEEN.has(N[n])) continue; SEEN.add(N[n]); }
+        const [c, w, br, d] = list[n];
         if (c === 'beek' || br) continue; // beek = water; brug = ligt erboven
         const hw = (ST.hw[c]?.berm || 0) + (EXTRA[c] ?? 1), half = w / 20 + hw;
         let x = 0, y = 0, px = 0, py = 0;
@@ -28,7 +37,6 @@
           px = ax; py = ay;
         }
       }
-      RAW = null;
     };
     H.roadNear = (x, y, m = 0, bare = false) => { // m ≤ 3; bare = alleen de weg zelf (zonder berm/extra), voor houtwallen langs de weg
       if (!IDX) build();
@@ -74,6 +82,7 @@
     function more() { // later binnenkomende bronnen; true = er kwam water bij
       const O = H.areaInfo.origin; let ch = false;
       const B = window.H3D_DATA.bgt?.land;
+      if (H.VAK) return WAIT.length ? (WAIT.splice(0).forEach(add), true) : false; // fase 2: water komt per vak (H.on('vak') hieronder)
       if (!bgtDone && B) { bgtDone = true; for (const [c, rs] of B) if (c === 'water') { fill(rs.map(d => dec(d, O))); ch = true; } }
       const L = H.layerData;
       if (!layDone && L) { layDone = true; ch = true; for (const [, r] of L.ponds || []) fill([r]); for (const [nm, cls, r] of L.water || []) line(r, /^Geleenbeek$/.test(nm) ? 2.6 : (WW[cls] || 2.5) / 2); }
@@ -82,6 +91,7 @@
     }
     function build() {
       const O = H.areaInfo?.origin; if (!O) return false;
+      if (H.VAK) SRC = { area: [], crop: [], line: [] };
       for (const [, rs] of SRC.area) fill(rs.map(d => dec(d, O)));
       for (const [, rs] of SRC.crop) fill(rs.map(d => dec(d, O)));
       for (const [, w, , d] of SRC.line) line(dec(d, O), w / 20); // w in dm
@@ -116,6 +126,23 @@
       const e = o.half || 0; redo([bb[0] - e, bb[1] - e, bb[2] + e, bb[3] + e]);
     };
     window.addEventListener('h3d-bgt', () => { if (ready && more()) redo(); });
+    const WSEEN = new Set(); // fase 2: water per vak ('sectie.veld#N' al toegevoegd)
+    H.on('vak', (i, j, v) => {
+      const O = H.areaInfo.origin, nw = (id, N, n) => { if (!N) return true; const k = id + N[n]; if (WSEEN.has(k)) return false; WSEEN.add(k); return true; };
+      const os = [], g = v.ground || {}, gq = g.q || 0.5, dq = (d, q) => { const a = new Float64Array(d.length); let x = 0, y = 0; for (let k = 0; k < d.length; k += 2) { x += d[k]; y += d[k + 1]; a[k] = O[0] + x * q; a[k + 1] = O[1] + y * q; } return a; };
+      (g.area || []).forEach((a, n) => { if (a[0] === 'water' && nw('a', g.areaN, n)) os.push({ rings: a[1].map(d => dq(d, gq)) }); });
+      (g.crop || []).forEach((a, n) => { if (a[0] === 13 && nw('c', g.cropN, n)) os.push({ rings: a[1].map(d => dq(d, gq)) }); });
+      (g.line || []).forEach((l, n) => { if (l[0] === 'beek' && nw('l', g.lineN, n)) os.push({ line: dq(l[3], gq), half: l[1] / 20 }); });
+      const b = v.bgt; (b?.land || []).forEach((a, n) => { if (a[0] === 'water' && nw('b', b.landN, n)) os.push({ rings: a[1].map(d => dq(d, b.q || 0.5)) }); });
+      const L = v.layers || {};
+      (L.ponds || []).forEach((p, n) => { if (nw('p', L.pondsN, n)) os.push({ rings: [p[1]] }); });
+      (L.water || []).forEach((w, n) => { if (nw('w', L.waterN, n)) os.push({ line: w[2], half: /^Geleenbeek$/.test(w[0]) ? 2.6 : (WW[w[1]] || 2.5) / 2 }); });
+      if (!os.length) return;
+      if (!ready && !build()) { WAIT.push(...os); return; }
+      let bb = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const o of os) { add(o); const e = o.half || 0; for (const r of o.rings || [o.line]) for (let k = 0; k < r.length; k += 2) bb = [Math.min(bb[0], r[k] - e), Math.min(bb[1], r[k + 1] - e), Math.max(bb[2], r[k] + e), Math.max(bb[3], r[k + 1] + e)]; }
+      redo(bb); // één keer per vak
+    });
     H.on('layers', () => { if (ready && more()) redo(); });
   }
   if (window.H3D_DATA.bgt) GD.bgt = window.H3D_DATA.bgt.land; // BGT-vlakken (tools/build-bgt.cjs): wat de grond echt is; OSM-land blijft eronder (wonen/werk onder erf en panden)
@@ -187,17 +214,25 @@
   const M = 40; // marge rond het vak (lijnen/randen die erin steken)
 
   // iso/straat.js (design/21 § 3): rijbanen (stoepranden) + oversteken (zebraborden) bewaren vóór GD.line/cross geleegd worden
-  const KEEP_RD = { hoofd: 1, weg: 1, straat: 1, erfweg: 1, dienst: 1 };
+  const KEEP_RD = { hoofd: 1, weg: 1, straat: 1, erfweg: 1, dienst: 1 }; H.KEEP_RD = KEEP_RD; // iso/straat.js (fase 2: stoepranden per vak)
   function keepStreet() { if (GD.lineKeep) return; GD.lineKeep = GD.line.filter(l => KEEP_RD[l[0]] && !l[2]); GD.crossKeep = GD.cross || []; }
   // ---------- data → één lijst voor heel het gebied (absolute RD) ----------
   let ALL = null;
   function prep() {
     if (ALL) return ALL;
-    const A = H.areaInfo, O = A.origin, q = GD.q;
-    ALL = { land: [], bgt: [], area: [], pitch: [], line: [], cross: [], jn: [], isl: [], crop: [] };
+    ALL = prepGD(GD);
+    GD.landKeep = GD.land.filter(l => l[0] === 'kerkhof' || l[0] === 'park' || l[0] === 'gras'); // iso/props.js (laadt na het eerste beeld, 96) leest deze nog
+    keepStreet();
+    GD.land = GD.bgt = GD.area = GD.pitch = GD.line = GD.cross = []; // ruwe data niet meer nodig
+    return ALL;
+  }
+  // gd → lijsten in absolute RD (zonder bij-effecten; fase 2: ook per vak, gd = c.vak.ground + bgt-vlakken, n = globaal volgnummer via landN)
+  function prepGD(GD) {
+    const A = H.areaInfo, O = A.origin, q = GD.q || 0.5;
+    const ALL = { land: [], bgt: [], area: [], pitch: [], line: [], cross: [], jn: [], isl: [], crop: [] };
     ALL.park = GD.park || []; ALL.grave = GD.grave || []; // vakindeling/begraafplaats-rijen: blijven in GD staan (iso/props.js zet er auto's/stenen op)
     const dec = d => { const a = new Float64Array(d.length); let x = 0, y = 0; for (let k = 0; k < d.length; k += 2) { x += d[k]; y += d[k + 1]; a[k] = O[0] + x * q; a[k + 1] = O[1] + y * q; } return a; };
-    GD.land.forEach(([c, rs], n) => ALL.land.push({ c, rs: rs.map(dec), n }));
+    GD.land.forEach(([c, rs], n) => ALL.land.push({ c, rs: rs.map(dec), n: GD.landN ? GD.landN[n] : n }));
     (GD.bgt || []).forEach(([c, rs]) => ALL.bgt.push({ c, rs: rs.map(dec) }));
     GD.area.forEach(([c, rs]) => ALL.area.push({ c, rs: rs.map(dec) }));
     (GD.crop || []).forEach(([c, rs, a]) => ALL.crop.push({ c, rs: rs.map(dec), a: a / 1000 })); // GD.crop blijft (iso/farm.js)
@@ -207,9 +242,6 @@
     (GD.cross || []).forEach(([k, bike, d]) => ALL.cross.push({ k, bike, a: dec(d) }));
     const BRK = new Set(); for (const f of ALL.line) if (f.br && RANK[f.c] != null) for (const e of [0, f.a.length - 2]) BRK.add(Math.round(f.a[e] * 2) + ',' + Math.round(f.a[e + 1] * 2));
     ALL.jn = junctions(S, BRK); ALL.isl = islands(S); ALL.med = H.noMed ? [] : medians(S);
-    GD.landKeep = GD.land.filter(l => l[0] === 'kerkhof' || l[0] === 'park' || l[0] === 'gras'); // iso/props.js (laadt na het eerste beeld, 96) leest deze nog
-    keepStreet();
-    GD.land = GD.bgt = GD.area = GD.pitch = GD.line = GD.cross = []; // ruwe data niet meer nodig
     return ALL;
   }
   // kruisingen: knooppunten met ≥ 3 armen (gedeelde punten + eindpunt midden op een ander lijnstuk). Per knoop: hoogste rang/breedte, rotonde?
@@ -999,12 +1031,12 @@
     return IX;
   }
   function vakF(F, ix) { const o = Object.assign({}, F); for (const L of ['land', 'bgt', 'area', 'crop', 'pitch', 'line', 'cross', 'jn', 'isl', 'med', 'park', 'grave']) o[L] = ((ix && ix[L]) || []).map(n => F[L][n]); return o; }
-  const VAK = !new URLSearchParams(location.search).has('nogrvak');
+  const VAK = H.VAK || !new URLSearchParams(location.search).has('nogrvak'); // fase 2: met per-vak data altijd per vak
   const GV = { m: new Map(), q: [], busy: null, w: null, F: null, IX: null, mb: 0, ms: 0, n: 0 }; // m: 'i_j' → mesh (null = leeg vak)
   const clipOn = function () { GT.uClip.value.copy(this.userData.clip); GMAT.uniformsNeedUpdate = true; };
   function vakStart(t0) {
     G.gen = 'vak';
-    const ready = how => { G.ready = true; console.info(`heerlen-3d grond: per vak (${how}), voorbereiden ${Math.round(performance.now() - t0)} ms`); for (const c of H.chunks.values()) if (c.gOn) vakWant(c); };
+    const ready = how => { G.ready = true; console.info(`heerlen-3d grond: per vak${H.VAK ? ' uit data/v' : ''} (${how}), voorbereiden ${Math.round(performance.now() - t0)} ms`); for (const c of H.chunks.values()) if (c.gOn) vakWant(c); };
     vakWorker().then(w => {
       GV.w = w;
       GD.landKeep = GD.land.filter(l => l[0] === 'kerkhof' || l[0] === 'park' || l[0] === 'gras'); keepStreet();
@@ -1012,7 +1044,7 @@
       ready('worker');
     }).catch(e => {
       console.info('heerlen-3d grond: worker lukt niet → hoofddraad', e?.message || e);
-      GV.F = prep(); GV.IX = vakIndex(GV.F, H.areaInfo.km); ready('hoofddraad');
+      if (!H.VAK) { GV.F = prep(); GV.IX = vakIndex(GV.F, H.areaInfo.km); } ready('hoofddraad');
     });
   }
   function vakWorker() { // blijvende worker: eerst {gd} → prep + index, dan {key} → buffers van dat vak
@@ -1023,7 +1055,7 @@
         const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null, F = null, IX = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
-        ${[prep, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx, vakIndex, vakF].map(f => f.toString()).join('\n')}
+        ${[prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx, vakIndex, vakF].map(f => f.toString()).join('\n')}
         onmessage = e => {
           const d = e.data;
           if (d.gd) {
@@ -1031,7 +1063,7 @@
             try { F = prep(); IX = vakIndex(F, d.km); postMessage({ ready: 1 }); } catch (err) { postMessage({ err: String(err && err.stack || err) }); }
             return;
           }
-          try { const B = Buf(), x = VCtx(B); for (const _ of paintAll(x, vakF(F, IX.get(d.key)))); const o = B.out(); o.key = d.key; postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }
+          try { const B = Buf(), x = VCtx(B); for (const _ of paintAll(x, d.vgd ? prepGD(d.vgd) : vakF(F, IX.get(d.key)))); const o = B.out(); o.key = d.key; postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }
           catch (err) { postMessage({ key: d.key, err: String(err && err.stack || err) }); }
         };`;
       let w, url;
@@ -1045,7 +1077,7 @@
         if (d.err) console.error('heerlen-3d grond, vak', d.key, d.err);
         vakDone(d.key, d.err ? null : d);
       };
-      const { q, land, bgt, area, pitch, line, cross, park, grave, crop } = GD;
+      const { q, land, bgt, area, pitch, line, cross, park, grave, crop } = H.VAK ? GD0() : GD; // fase 2: geen globale voorbereiding (elk vak brengt eigen data)
       w.postMessage({ noMed: !!H.noMed, brPaint: !!H.brPaint, origin: H.areaInfo.origin, km: H.areaInfo.km, gd: { q, land, bgt, area, pitch, line, cross, park, grave, crop } });
     });
   }
@@ -1060,8 +1092,9 @@
     let key; while ((key = GV.q.shift())) { const c = H.chunks.get(key); if (c?.gOn && !GV.m.has(key)) break; }
     if (!key) return;
     const tok = GV.busy = { key, t: performance.now() };
-    if (GV.w) { GV.w.postMessage({ key }); return; }
-    const B = Buf(), x = VCtx(B), gen = paintAll(x, vakF(GV.F, GV.IX.get(key)));
+    const vgd = vakGD(H.chunks.get(key)); // fase 2: grond uit de vak-data
+    if (GV.w) { GV.w.postMessage({ key, vgd }); return; }
+    const B = Buf(), x = VCtx(B), gen = paintAll(x, vgd ? prepGD(vgd) : vakF(GV.F, GV.IX.get(key)));
     const tick = () => {
       if (GV.busy !== tok) return; // vak intussen ontladen
       const t = performance.now();
@@ -1101,7 +1134,7 @@
   H.groundVak = () => ({ vakken: GV.m.size, MB: +GV.mb.toFixed(1), gebouwd: GV.n, msPerVak: GV.n ? Math.round(GV.ms / GV.n) : 0, wacht: GV.q.length, worker: !!GV.w }); // meten
   function startBuild() {
     if (G.gen || G.ready) return;
-    if (window.H3D_WAIT?.has('bgt')) { if (!G.wait) { G.wait = 1; window.addEventListener('h3d-bgt', startBuild, { once: true }); } return; } // index.html laadt data/bgt.js na het eerste beeld (?nodefer = meteen); grond wacht tot hij er is
+    if (window.H3D_WAIT?.has('bgt') && !H.VAK) { if (!G.wait) { G.wait = 1; window.addEventListener('h3d-bgt', startBuild, { once: true }); } return; } // index.html laadt data/bgt.js na het eerste beeld (?nodefer = meteen); grond wacht tot hij er is
     if (window.H3D_DATA.bgt && !GD.bgt?.length) GD.bgt = window.H3D_DATA.bgt.land;
     const t0 = performance.now();
     X0 = H.areaInfo.origin[0]; Y0 = H.areaInfo.origin[1];
@@ -1122,7 +1155,7 @@
         const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
-        ${[prep, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx].map(f => f.toString()).join('\n')}
+        ${[prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx].map(f => f.toString()).join('\n')}
         onmessage = e => {
           GD = e.data.gd; H = { areaInfo: { origin: e.data.origin }, noMed: e.data.noMed, brPaint: e.data.brPaint }; X0 = e.data.origin[0]; Y0 = e.data.origin[1];
           try { const B = Buf(), x = VCtx(B), F = prep(); for (const _ of paintAll(x, F)); const o = B.out(); postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }

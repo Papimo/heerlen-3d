@@ -178,7 +178,7 @@
         #include <colorspace_fragment>
       }` });
   function padChunk(c) {
-    const k = chunkOf(c), L2 = PD?.[k]; if (!L2 || padMeshes.has(k)) return;
+    const k = chunkOf(c), L2 = H.VAK && c.vak !== undefined ? c.vak?.paden : (PD || window.H3D_DATA?.paden?.byChunk)?.[k]; if (!L2 || padMeshes.has(k)) return; // fase 2: paden van dit vak (c.vak.paden)
     const P = [], N = [], S = [], I = [];
     for (const ln of L2) {
       const kind = ln[0], pts = [];

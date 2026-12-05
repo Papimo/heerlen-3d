@@ -4,7 +4,7 @@
 // seizoen via H3D.on('season')). Ontbreekt G.crop (oude ground.js) → doet niets.
 (() => {
   const GD = window.H3D_DATA?.ground;
-  if (!GD?.crop || typeof H3D === 'undefined' || !H3D.on) return; // H3D = const in app.js (geen window-eigenschap)
+  if (typeof H3D === 'undefined' || !H3D.on || (!GD?.crop && !H3D.VAK)) return; // H3D = const in app.js (geen window-eigenschap)
   const H = H3D;
   const CROPS = ['grasland', 'graan', 'mais', 'bieten', 'aardappel', 'akker', 'fruit', 'wijn', 'kerst', 'natuur', 'heg', 'houtwal', 'graft', 'water'];
   const CI = Object.fromEntries(CROPS.map((n, i) => [n, i]));
@@ -91,10 +91,11 @@
 
   // ---------- percelen: eenmalig uit G.crop decoderen ----------
   let PERC = null;
-  function percelen() {
-    if (PERC) return PERC;
-    const O = H.areaInfo.origin, q = GD.q || 0.5; PERC = [];
-    GD.crop.forEach((e, idx) => {
+  function percelen() { if (!PERC) PERC = decode(GD?.crop || [], null, GD?.q || 0.5); return PERC; }
+  function decode(list, N, q) { // fase 2: ook per vak (c.vak.ground.crop + cropN = globale nummers → zelfde idx/zaad als globaal)
+    const O = H.areaInfo.origin, PERC = [];
+    list.forEach((e, nr) => {
+      const idx = N ? N[nr] : nr;
       const [cls, rings, ang] = e; if (!rings?.length) return;
       const R = rings.map(a => { const r = new Float64Array(a.length); let x = 0, y = 0; for (let k = 0; k + 1 < a.length; k += 2) { x += a[k]; y += a[k + 1]; r[k] = O[0] + x * q; r[k + 1] = O[1] + y * q; } return r; });
       const o = R[0]; let x0 = 1e12, y0 = 1e12, x1 = -1e12, y1 = -1e12, A = 0, n = o.length / 2;
@@ -103,6 +104,7 @@
     });
     return PERC;
   }
+  const percOf = c => { if (!H.VAK || !c.vak) return percelen(); const g = c.vak.ground || {}; return decode(g.crop || [], g.cropN, g.q || 0.5); };
   function inside(p, x, y) { // even-odd over alle ringen
     let c = false;
     for (const r of p.R) for (let a = 0, b = r.length / 2 - 1, n = r.length / 2; a < n; b = a++) {
@@ -124,7 +126,7 @@
   function build(c) {
     if (c.farm) return; c.farm = true;
     const km = H.areaInfo.km, O = H.areaInfo.origin;
-    const mine = percelen().filter(p => p.cx >= c.x0 && p.cx < c.x0 + km && p.cy >= c.y0 && p.cy < c.y0 + km);
+    const mine = percOf(c).filter(p => p.cx >= c.x0 && p.cx < c.x0 + km && p.cy >= c.y0 && p.cy < c.y0 + km);
     if (!mine.length) return;
     mats(); const G = geos(), season = H.getSeason?.() || 'zomer';
     const hAt = (x, y) => H.heightAt(Math.min(c.x0 + km - 0.01, Math.max(c.x0, x)), Math.min(c.y0 + km - 0.01, Math.max(c.y0, y)));

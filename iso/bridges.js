@@ -3,14 +3,14 @@
 // Dekhoogte lineair (naar booglengte) tussen terreinhoogte aan de eindpunten (H.heightAt, zoals ribbonGeo in app.js). Bouwt pas als alle vakken van de brug terrein hebben.
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null, GD = window.H3D_DATA?.ground;
-  if (!H || !H.on || !GD?.line) return;
-  // ground.js prep() leegt GD.line → nu al kopiëren (alleen de ruwe records; decoderen pas bij bouwen)
-  const RAW = GD.line.filter(l => l[2] === 1 && l[0] !== 'beek' && l[0] !== 'zand').map(l => ({ c: l[0], w: l[1] / 10, d: l[3] }));
-  if (!RAW.length) return;
+  if (!H || !H.on || (!GD?.line && !H.VAK)) return;
+  // ground.js prep() leegt GD.line → nu al kopiëren (alleen de ruwe records; decoderen pas bij bouwen). Fase 2: per vak erbij (H.on('vak') onderaan)
+  const RAW = (GD?.line || []).filter(l => l[2] === 1 && l[0] !== 'beek' && l[0] !== 'zand').map(l => ({ c: l[0], w: l[1] / 10, d: l[3] }));
+  if (!RAW.length && !H.VAK) return;
   // wat er ónder de bruggen ligt (weg, spoor, pad, beek): stukken in een raster van 50 m, alleen rond de bruggen → pijlers niet op de weg (?pilold = oud)
   const UC = 50, UNDER = new Map(), PILOLD = new URLSearchParams(location.search).has('pilold');
   if (!PILOLD) {
-    const near = new Set(), qq = GD.q, cell = v => Math.floor(v / UC);
+    const near = new Set(), qq = GD?.q || 0.5, cell = v => Math.floor(v / UC);
     for (const r of RAW) { // vakjes langs elke brug (+1 rondom)
       let x = 0, y = 0, px = 0, py = 0;
       for (let k = 0; k < r.d.length; k += 2) {
@@ -20,7 +20,7 @@
         px = x; py = y;
       }
     }
-    for (const l of GD.line) {
+    for (const l of GD?.line || []) {
       if (l[2] || l[0] === 'zand') continue;
       const d = l[3], hw = Math.max(l[1] / 20, /spoor|tram/.test(l[0]) ? 2 : 1); let x = 0, y = 0, px = 0, py = 0;
       for (let k = 0; k < d.length; k += 2) {
@@ -44,7 +44,7 @@
     }
     return false;
   }
-  const q = GD.q, DECK = 0.8, RAIL = 0.9, STEP = 20, MINGAP = 2.5, TOP = 0.08, RAMP = 8; // TOP: dek ligt iets boven het terrein aan de uiteinden; RAMP: borstwering/dekdikte lopen over zoveel m af
+  const q = GD?.q || 0.5, DECK = 0.8, RAIL = 0.9, STEP = 20, MINGAP = 2.5, TOP = 0.08, RAMP = 8; // TOP: dek ligt iets boven het terrein aan de uiteinden; RAMP: borstwering/dekdikte lopen over zoveel m af
   const COL = { beton: new THREE.Color('#8d8a84'), top: new THREE.Color('#4a4b50'), rail: new THREE.Color('#a9a59d'), spoor: new THREE.Color('#5a5650') };
   // dektop in de asfaltkleur van de weg (= iso/ground.js ST.hw / ST.road.asp), zodat weg en brug in elkaar overlopen
   const TOPC = { snelweg: new THREE.Color('#35383d'), autoweg: new THREE.Color('#45484d') }, STREET = new THREE.Color('#56595f');
@@ -77,6 +77,8 @@
     }
     return out;
   }
+  let OLD = null; const STALE = new Set(); // fase 2: BR opnieuw na nieuwe brugstukken; klare bruggen (zelfde soort + eindpunten) houden hun geo
+  const sig = b => b.c + ':' + b.a[0].map(Math.round) + ':' + b.a[b.a.length - 1].map(Math.round);
   function prep() { // decoderen naar absolute RD + vaksleutels
     O = H.areaInfo.origin; km = H.areaInfo.km || 1000;
     BR = chain(RAW.map(r => {
@@ -87,6 +89,11 @@
       const ks = new Set(b.a.map(p => key(p[0], p[1]))); // alle vakken die de brug raakt (ook tussenpunten)
       return { ...b, ks: [...ks], v: key(b.a[0][0], b.a[0][1]), done: false };
     });
+    if (OLD) {
+      const M = new Map(BR.map(b => [sig(b), b]));
+      for (const o of OLD) { if (!o.done) continue; const b = M.get(sig(o)); if (b && b.v === o.v) { b.done = true; b.geo = o.geo; } else { STALE.add(o.v); if (o.geo) { stat.bruggen--; stat.pijlers -= o.geo.pil; } } }
+      OLD = null;
+    }
   }
   // dekhoogte op een punt (RD) voor iso/drive.js: raster 25 m met de stukken van gebouwde bruggen
   const DG = new Map(), DC = 25;
@@ -190,7 +197,7 @@
       if (!new URLSearchParams(location.search).has('brugacne')) mat.shadowSide = THREE.FrontSide;
       group = new THREE.Group(); group.name = 'bruggen'; group.visible = H.getMode?.() === 'iso'; H.scene.add(group);
     }
-    const touched = new Set();
+    const touched = new Set(STALE); STALE.clear();
     for (const b of BR) {
       if (b.done || !b.ks.every(k => H.chunks.get(k)?.dem)) continue;
       b.done = true; b.geo = sweep(b); touched.add(b.v);
@@ -209,5 +216,30 @@
     for (const b of BR) if (b.v === v && b.done) { b.done = false; if (b.geo) { stat.bruggen--; stat.pijlers -= b.geo.pil; } b.geo = null; } // opnieuw bouwen bij herladen
   });
   H.on('mode', show);
+  // fase 2: brugstukken + wat eronder ligt per vak (c.vak.ground.line, ground.lineN = globale nummers → geen dubbelen); blijven (klein)
+  const SEENB = new Set(), SEENU = new Set(); let vakMode = false;
+  H.on('vak', (i, j, v) => {
+    if (!vakMode) { vakMode = true; RAW.length = 0; UNDER.clear(); BR = null; } // globale lijnen (terugval) niet mengen met vak-data
+    const g = v.ground, L = g?.line; if (!L) return;
+    const N = g.lineN || [], qq = g.q || 0.5, cell = x => Math.floor(x / UC), isBr = l => l[2] === 1 && l[0] !== 'beek' && l[0] !== 'zand';
+    let add = false;
+    L.forEach((l, n) => { if (isBr(l) && !SEENB.has(N[n])) { SEENB.add(N[n]); RAW.push({ c: l[0], w: l[1] / 10, d: l[3] }); add = true; } });
+    if (add && BR) { OLD = BR; BR = null; later(); }
+    if (PILOLD) return;
+    const near = new Set(), walk = (d, f) => { let x = 0, y = 0, px = 0, py = 0; for (let k = 0; k < d.length; k += 2) { x += d[k] * qq; y += d[k + 1] * qq; f(k, x, y, px, py); px = x; py = y; } };
+    for (const l of L) if (isBr(l)) walk(l[3], (k, x, y, px, py) => { const m = k ? Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / 25)) : 1; for (let s = 1; s <= m; s++) { const gx = cell(px + (x - px) * s / m), gy = cell(py + (y - py) * s / m); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) near.add((gx + a) + ',' + (gy + b)); } });
+    if (!near.size) return;
+    L.forEach((l, n) => {
+      if (l[2] || l[0] === 'zand') return;
+      const hw = Math.max(l[1] / 20, /spoor|tram/.test(l[0]) ? 2 : 1);
+      walk(l[3], (k, x, y, px, py) => {
+        if (!k) return; let sg = null;
+        for (let gx = cell(Math.min(x, px)); gx <= cell(Math.max(x, px)); gx++) for (let gy = cell(Math.min(y, py)); gy <= cell(Math.max(y, py)); gy++) {
+          const kk = gx + ',' + gy, u = N[n] + '|' + k + '|' + kk; if (!near.has(kk) || SEENU.has(u)) continue; SEENU.add(u);
+          sg ||= [px, py, x, y, hw]; (UNDER.get(kk) || UNDER.set(kk, []).get(kk)).push(sg);
+        }
+      });
+    });
+  });
   H.bridges = { stat: () => ({ ...stat }), count: () => RAW.length, deckAt };
 })();

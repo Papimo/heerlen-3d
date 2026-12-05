@@ -1,5 +1,5 @@
 // Heerlen 3D — namen op de kaart (DOM, zoals de pins): wijken/buurten ver weg, straatnamen dichtbij gedraaid langs de straat, stations.
-// Data uit data/layers.js (H3D.layerData). Overlappende labels weglaten; dezelfde straatnaam hooguit één keer in beeld.
+// Data uit data/layers.js (H3D.layerData); fase 2: wijken/stations uit data/layers-g.js, straten per vak (H3D.on('vak')). Overlappende labels weglaten; dezelfde straatnaam hooguit één keer in beeld.
 (() => {
   const POOL = 70, CELL = 250, FLOAT = 40, PF = 20, TILT = 0.45; // wijknamen liggen plat ±40 m boven de grond; PF = basis-lettergrootte (px) waarop de matrix schaalt
   let streets = null, places = [], stations = [];
@@ -7,13 +7,15 @@
   const MAJOR = new Set(['primary', 'secondary', 'tertiary']);
   const PLACE = { suburb: [17, 30000], town: [17, 30000], village: [16, 30000], quarter: [15, 9000], neighbourhood: [13, 4200], hamlet: [13, 4200] }; // [lettergrootte, max afstand]
 
-  function prepare(d) {
-    streets = [];
-    for (const [name, hw, xy] of d.streets) {
+  const SEEN = new Set(); // fase 2: straten per vak (layers.streets + streetsN); ankers blijven staan (klein), dubbelen via het globale volgnummer
+  function addStreets(list, N) {
+    streets ||= [];
+    list.forEach(([name, hw, xy], q) => {
+      if (N) { if (SEEN.has(N[q])) return; SEEN.add(N[q]); }
       const cum = [0];
       for (let k = 2; k < xy.length; k += 2) cum.push(cum[cum.length - 1] + Math.hypot(xy[k] - xy[k - 2], xy[k + 1] - xy[k - 1]));
       const L = cum[cum.length - 1];
-      if (L < 50) continue;
+      if (L < 50) return;
       const n = Math.max(1, Math.round(L / 300)); // om de ±300 m een anker
       for (let a = 0; a < n; a++) {
         const at = L * (a + 0.5) / n;
@@ -26,7 +28,11 @@
         const ck = Math.floor(x / CELL) + '_' + Math.floor(y / CELL);
         (grid.get(ck) || grid.set(ck, []).get(ck)).push(it);
       }
-    }
+    });
+  }
+  function prepare(d) {
+    if (d.streets && !H3D.VAK) { streets = []; grid.clear(); SEEN.clear(); addStreets(d.streets); } // zonder data/v: alle straten uit layers.js
+    streets ||= [];
     places = d.places.filter(p => PLACE[p[1]]).map(([name, kind, x, y]) => ({ name, kind, x, y, size: PLACE[kind][0], max: PLACE[kind][1], w: 12 + name.length * PLACE[kind][0] * 0.8, h: null }));
     H3D.wijkPlaces = places;
     stations = d.stations.map(([name, x, y]) => ({ name: 'Station ' + name, x, y, w: 30 + name.length * 7, h: null }));
@@ -146,4 +152,6 @@
     if (H3D.layerData) prepare(H3D.layerData);
   });
   H3D.on('layers', prepare);
+  H3D.on('vak', (i, j, v) => { const L = v?.layers; if (H3D.VAK && L?.streets) { addStreets(L.streets, L.streetsN); need = true; } });
+  for (const v of H3D.vakData?.values() || []) if (H3D.VAK && v?.layers?.streets) addStreets(v.layers.streets, v.layers.streetsN); // vakken die al binnen waren
 })();

@@ -75,24 +75,38 @@
   const areaOf = r => { let s = 0; for (let k = 0; k < r.length - 2; k += 2) s += r[k] * r[k + 3] - r[k + 2] * r[k + 1]; return Math.abs(s / 2); };
 
   // ---------- data ----------
-  let LN = null, PONDS = null, ORCH = null, BUILTUP = null, TREES = null;
-  function prep() {
-    if (LN) return true;
-    const L = H.layerData; if (!L?.water) return false;
-    LN = [];
-    for (const [name, , r] of L.water) { // alleen de Geleenbeek, 4 m herbemonsterd
+  // fase 2: per vak uit c.vak.layers (water/ponds/land: hele lijnen/vlakken die het vak raken) + c.vak.props.trees (punten van het vak) → zelfde lijsten, per vak
+  let LN = null, PONDS = null, ORCH = null, BUILTUP = null, TREES = null, G0 = null;
+  const PER = new WeakMap(); // c.vak → lijsten (weg met het vak)
+  function prepFrom(L, T) {
+    const ln = [];
+    for (const [name, , r] of L.water || []) { // alleen de Geleenbeek, 4 m herbemonsterd
       if (!/^Geleenbeek$/.test(name)) continue;
       const p = [], cum = []; let s = 0;
       for (let k = 0; k + 3 < r.length; k += 2) { const ax = r[k], ay = r[k + 1], bx = r[k + 2], by = r[k + 3], d = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(d / 4));
         for (let t = 0; t < n; t++) { p.push(ax + (bx - ax) * t / n, ay + (by - ay) * t / n); cum.push(s + d * t / n); } s += d; }
       p.push(r[r.length - 2], r[r.length - 1]); cum.push(s);
-      LN.push({ p, cum, bb: bboxOf(p) });
+      ln.push({ p, cum, bb: bboxOf(p) });
     }
-    PONDS = (L.ponds || []).map(([, r]) => ({ r, a: areaOf(r), bb: bboxOf(r) })).filter(p => p.a > 120 && p.a < 60000);
-    ORCH = (L.land || []).filter(l => l[0] === 'boomgaard').map(l => ({ r: l[1], bb: bboxOf(l[1]) }));
-    BUILTUP = (L.land || []).filter(l => /^(wonen|industrie|werk|winkel|bouw|erf)$/.test(l[0])).map(l => ({ r: l[1], bb: bboxOf(l[1]) }));
-    const T = window.H3D_DATA?.props?.trees || []; TREES = []; for (let k = 0; k < T.length; k += 4) if (!T[k + 2]) TREES.push([T[k], T[k + 1], T[k + 3] || 9]);
+    const tr = []; T ||= []; for (let k = 0; k < T.length; k += 4) if (!T[k + 2]) tr.push([T[k], T[k + 1], T[k + 3] || 9]);
+    return { LN: ln,
+      PONDS: (L.ponds || []).map(([, r]) => ({ r, a: areaOf(r), bb: bboxOf(r) })).filter(p => p.a > 120 && p.a < 60000),
+      ORCH: (L.land || []).filter(l => l[0] === 'boomgaard').map(l => ({ r: l[1], bb: bboxOf(l[1]) })),
+      BUILTUP: (L.land || []).filter(l => /^(wonen|industrie|werk|winkel|bouw|erf)$/.test(l[0])).map(l => ({ r: l[1], bb: bboxOf(l[1]) })),
+      TREES: tr };
+  }
+  function prep() {
+    if (H.VAK) return true;
+    if (G0) return true;
+    const L = H.layerData; if (!L?.water) return false;
+    G0 = prepFrom(L, window.H3D_DATA?.props?.trees);
     return true;
+  }
+  function use(key) { // lijsten van dit vak (fase 2) of de globale
+    let D = G0;
+    if (H.VAK) { const v = H.chunks.get(key)?.vak; D = v ? PER.get(v) : null; if (v && !D) PER.set(v, D = prepFrom(v.layers || {}, v.props?.trees)); }
+    D ||= { LN: [], PONDS: [], ORCH: [], BUILTUP: [], TREES: [] };
+    ({ LN, PONDS, ORCH, BUILTUP, TREES } = D);
   }
   const inBuilt = (x, y) => BUILTUP.some(b => x >= b.bb[0] && x <= b.bb[2] && y >= b.bb[1] && y <= b.bb[3] && pip(x, y, b.r));
   const chunkBox = key => { const [i, j] = key.split('_').map(Number); return [i * KM, j * KM, (i + 1) * KM, (j + 1) * KM]; };
@@ -252,7 +266,7 @@
       const todo = [...H.chunks].filter(([key, c]) => c.dem && !CH.blad.has(key)).map(([key]) => { const B = chunkBox(key); return [key, B, Math.hypot((B[0] + B[2]) / 2 - tx, (B[1] + B[3]) / 2 - ty)]; }).sort((a, b) => a[2] - b[2]);
       for (const [key, B] of todo) {
         if (built >= 8) break;
-        for (const k in CH) { if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { ROOT.add(e.grp); seasonApply(e); dirty = true; } }
+        use(key); for (const k in CH) { if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { ROOT.add(e.grp); seasonApply(e); dirty = true; } }
         built++;
       }
       const sz = season(); if (sz !== seasonK) { seasonK = sz; for (const k in CH) for (const e of CH[k].values()) if (e) seasonApply(e); dirty = true; }

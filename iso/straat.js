@@ -44,8 +44,13 @@
 
   // ---------- data per vak ----------
   let BY = null;
-  function bucket() {
-    BY = new Map(); BY.noRd = !window.H3D_DATA?.ground?.lineKeep; const km = H.areaInfo.km || 1000, O = H.areaInfo.origin, GD = window.H3D_DATA?.ground, q = GD?.q || 0.5, D = window.H3D_DATA?.street || {};
+  // fase 2 (B4): met data/v per vak uit c.vak.street + c.vak.ground (line/cross, zelfde filter als iso/ground.js keepStreet); weg met het vak
+  function bucketV(c) {
+    const v = c.vak || {}, g = v.ground || {}, K = H.KEEP_RD || { hoofd: 1, weg: 1, straat: 1, erfweg: 1, dienst: 1 };
+    return bucket(v.street || {}, { q: g.q, lineKeep: (g.line || []).filter(l => K[l[0]] && !l[2]), crossKeep: g.cross || [] }).get(c.i + '_' + c.j);
+  }
+  function bucket(D = window.H3D_DATA?.street || {}, GD = window.H3D_DATA?.ground) {
+    const BY = new Map(); BY.noRd = !GD?.lineKeep; const km = H.areaInfo.km || 1000, O = H.areaInfo.origin, q = GD?.q || 0.5;
     const get = (x, y) => { const id = Math.floor(x / km) + '_' + Math.floor(y / km); return BY.get(id) || BY.set(id, { sig: [], sign: [], bol: [], bin: [], post: [], bike: [], zeb: [], rd: [] }).get(id); };
     for (let k = 0; k + 2 < (D.sig || []).length; k += 3) get(D.sig[k], D.sig[k + 1]).sig.push([D.sig[k], D.sig[k + 1], D.sig[k + 2]]);
     for (let k = 0; k + 3 < (D.sign || []).length; k += 4) get(D.sign[k], D.sign[k + 1]).sign.push(D.sign.slice(k, k + 4));
@@ -65,8 +70,8 @@
   // ---------- één vak ----------
   const done = new Map(), queue = [];
   function scan(c) {
-    BY ||= bucket(); mats();
-    const b = BY.get(c.i + '_' + c.j); if (!b) { done.set(c, null); return; }
+    mats();
+    const b = H.VAK && c.vak !== undefined ? bucketV(c) : (BY ||= bucket()).get(c.i + '_' + c.j); if (!b) { done.set(c, null); return; }
     const O = H.areaInfo.origin, km = H.areaInfo.km || 1000, L = {};
     const hAt = (x, y) => H.heightAt(Math.min(c.x0 + km - 0.01, Math.max(c.x0, x)), Math.min(c.y0 + km - 0.01, Math.max(c.y0, y)));
     // th = richting (rad, RD) waar de voorkant (+z) naar kijkt

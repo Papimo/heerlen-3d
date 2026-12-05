@@ -167,9 +167,18 @@
     }
     return { grp, ids: list.map(o => o.id), hull: hl, cx, cy };
   }
+  // fase 2: vijvers/straten uit de geladen vakken rond het kasteel (3×3), dubbelen via pondsN/streetsN
+  function nearLayers(x, y) {
+    const out = { ponds: [], streets: [] }, seen = new Set(), i0 = Math.floor(x / KM), j0 = Math.floor(y / KM);
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
+      const L = H.vakData?.get(i + '_' + j)?.layers; if (!L) continue;
+      for (const f of ['ponds', 'streets']) (L[f] || []).forEach((it, n) => { const k = f + (L[f + 'N'] ? L[f + 'N'][n] : i + '_' + j + ':' + n); if (!seen.has(k)) { seen.add(k); out[f].push(it); } });
+    }
+    return out;
+  }
   // gracht: kademuurtjes langs bestaande vijvers (≤ 95 m) of een ring om de omtrek (geen water in de kaartdata) + brug naar de dichtste straat
   function moat(cs) {
-    const grp = new THREE.Group(), lay = H.layerData, P = [], C = [], WP = [], WC = [];
+    const grp = new THREE.Group(), lay = H.VAK ? nearLayers(cs.cx, cs.cy) : H.layerData, P = [], C = [], WP = [], WC = [];
     const stone = col3('#b7aa90'), wat = col3('#4e88ad');
     const wall = (a, b, y0, y1, c) => { P.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y0, a[1], b[0], y1, b[1], a[0], y1, a[1]); for (let k = 0; k < 6; k++) C.push(...c); };
     const W = ([x, y]) => [x - O[0], -(y - O[1])];

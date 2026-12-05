@@ -3,9 +3,11 @@
 // Per km-vak: InstancedMesh per soort (bomen loof/naald, lantaarn woonstraat/hoofdweg, bank/picknicktafel, 7 speeltoestellen)
 // + één lichtpoel-mesh (schijven die het terrein volgen, additief, alleen 's avonds). Haakt in via H3D.on('chunk'|'detail'|'light'|'frame').
 (() => {
-  const P = window.H3D_DATA?.props;
-  if (!P || typeof H3D === 'undefined' || !H3D.on) return; // H3D = const in app.js (geen window-eigenschap)
+  if (typeof H3D === 'undefined' || !H3D.on) return; // H3D = const in app.js (geen window-eigenschap)
   const H = H3D;
+  // fase 2 (B4): met data/v komt alles per vak (c.vak.props + c.vak.ground park/grave/land) → bucket() per vak; zonder: globale data/props.js
+  let P = window.H3D_DATA?.props;
+  if (!P && !H.VAK) return;
 
   // ---------- bouwstenen: samengevoegde geometrie met vertex-kleur, aTint (1 = kleur per exemplaar) en aGlow ('s avonds gloeien) ----------
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z), UP = V3(0, 1, 0);
@@ -155,7 +157,7 @@
   const CARC = ['#e8e6e1', '#2e3036', '#8d9299', '#b8bcc2', '#a53a2e', '#2f4f78', '#55606b', '#d8cfb8', '#6b4a3a', '#c9a23a']; // geen groen: seizoen-shader zou dat als blad verkleuren
   // ---------- begraafplaats: kerkhof 2 Verwilderd · mist A Vlakke sluier (design/12_begraafplaats.html) ----------
   // kerkhofringen nu al vastpakken: iso/ground.js prep() leegt GD.land later
-  const KHRAW = (window.H3D_DATA?.ground?.landKeep || window.H3D_DATA?.ground?.land || []).filter(l => l[0] === 'kerkhof').map(l => l[1]);
+  const KHRAW = (window.H3D_DATA?.ground?.landKeep || window.H3D_DATA?.ground?.land || []).filter(l => l[0] === 'kerkhof').map(l => l[1]); // fase 2: leeg (geen data/ground.js), zie srcOf
   // verzonnen randbomen (Bekkerveld e.d., keuze b): grote gras-/parkvlakken krijgen een bomenrij langs de rand
   const EDGERAW = (window.H3D_DATA?.ground?.landKeep || window.H3D_DATA?.ground?.land || []).filter(l => l[0] === 'park' || l[0] === 'gras');
   const EDGE = { park: [5000, Infinity], gras: [15000, 150000], step: 16, inset: 2.5, gap: 0.35 }; // m²: kleine bermen en grote weilanden niet (±13k bomen)
@@ -166,11 +168,11 @@
     mist: { h: 0.6, a: 0.62, cell: 3 },
   };
   let KH = null; // [{ o: [x, y, …] buitenring, h: [ring…], bb: [x0, y0, x1, y1] }] absolute RD
-  function khPrep() {
+  function khPrep(raw = KHRAW, q = window.H3D_DATA?.ground?.q || 0.5) {
     if (KH) return KH;
-    const O = H.areaInfo.origin, q = window.H3D_DATA?.ground?.q || 0.5; KH = [];
+    const O = H.areaInfo.origin; KH = [];
     const dec = d => { const a = []; let x = 0, y = 0; for (let k = 0; k < d.length; k += 2) { x += d[k]; y += d[k + 1]; a.push(O[0] + x * q, O[1] + y * q); } return a; };
-    for (const rs of KHRAW) {
+    for (const rs of raw) {
       const R = rs.map(dec), o = R[0]; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let k = 0; k < o.length; k += 2) { x0 = Math.min(x0, o[k]); x1 = Math.max(x1, o[k]); y0 = Math.min(y0, o[k + 1]); y1 = Math.max(y1, o[k + 1]); }
       if (KH.some(K => Math.abs(K.bb[0] - x0) < 1 && Math.abs(K.bb[1] - y0) < 1 && Math.abs(K.bb[2] - x1) < 1 && Math.abs(K.bb[3] - y1) < 1)) continue; // dubbel in de data
@@ -245,18 +247,31 @@
 
   // ---------- data per vak indelen (één keer) ----------
   let BY = null;
-  function bucket() {
+  // S = bron: globaal (data/props.js + data/ground.js) of één vak (srcOf); N = globale volgnummers → toeval per vlak gezaaid (zelfde uitkomst in elk vak)
+  const G = () => { // globaal; zonder data/v laadt index.html de oude bestanden pas later (B5) → hier pas lezen
+    const D = window.H3D_DATA || {}, L = D.ground?.landKeep || D.ground?.land || [];
+    P ||= D.props || { trees: [], lamps: [], benches: [], gear: [] };
+    return { P, edge: EDGERAW.length ? EDGERAW : L.filter(l => l[0] === 'park' || l[0] === 'gras'), kh: KHRAW.length ? KHRAW : L.filter(l => l[0] === 'kerkhof').map(l => l[1]), GD: D.ground };
+  };
+  function srcOf(v) {
+    const g = v?.ground || {}, land = (g.land || []).map((l, n) => [l[0], l[1], g.landN ? g.landN[n] : n]);
+    return { P: Object.assign({ trees: [], lamps: [], benches: [], gear: [] }, v?.props), edge: land.filter(l => l[0] === 'park' || l[0] === 'gras'),
+      kh: land.filter(l => l[0] === 'kerkhof').map(l => l[1]), khN: land.filter(l => l[0] === 'kerkhof').map(l => l[2]), GD: g };
+  }
+  function bucket(S = G()) {
+    const P = S.P, EDGERAW = S.edge;
     const km = H.areaInfo.km, out = new Map();
     const add = (key, arr, k, n) => { const i = Math.floor(arr[k] / km), j = Math.floor(arr[k + 1] / km), id = i + '_' + j; let b = out.get(id); if (!b) out.set(id, b = { trees: [], lamps: [], benches: [], gear: [] }); b[key].push(arr.slice(k, k + n)); };
     for (let k = 0; k < P.trees.length; k += 4) add('trees', P.trees, k, 4);
     // randbomen: om de ±16 m, 2,5 m binnen de buitenrand, 35 % gaten, niet vlak bij een echte (OSM-)boom
     {
-      const O = H.areaInfo.origin, q = window.H3D_DATA?.ground?.q || 0.5, cellOf = (x, y) => Math.floor(x / 10) + ',' + Math.floor(y / 10), OSMG = new Set();
+      const O = H.areaInfo.origin, q = S.GD?.q || 0.5, cellOf = (x, y) => Math.floor(x / 10) + ',' + Math.floor(y / 10), OSMG = new Set();
       for (let k = 0; k < P.trees.length; k += 4) OSMG.add(cellOf(P.trees[k], P.trees[k + 1]));
       const nearOsm = (x, y) => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (OSMG.has((Math.floor(x / 10) + dx) + ',' + (Math.floor(y / 10) + dy))) return true; return false; };
       let es = 31; const er = () => ((es = (es * 16807) % 2147483647) / 2147483647);
       const E = [];
-      for (const [cls, rs] of EDGERAW) {
+      for (const [cls, rs, eN] of EDGERAW) {
+        if (eN != null) es = 31 + (eN * 7919) % 2147483000; // per vak: per vlak zaaien
         const d = rs[0], r = []; let x = 0, y = 0; for (let k = 0; k < d.length; k += 2) { x += d[k]; y += d[k + 1]; r.push(O[0] + x * q, O[1] + y * q); }
         let ar = 0; for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) ar += (r[b] + r[a]) * (r[b + 1] - r[a + 1]);
         const A2 = Math.abs(ar / 2); if (A2 < EDGE[cls][0] || A2 > EDGE[cls][1]) continue;
@@ -284,11 +299,11 @@
     for (let k = 0; k < P.benches.length; k += 4) add('benches', P.benches, k, 4);
     for (let k = 0; k < P.gear.length; k += 4) add('gear', P.gear, k, 4);
     // parkeerterreinen / begraafplaatsen (uit data/ground.js, hulpcoördinaten in halve m t.o.v. origin) + hagen + doelen
-    const O = H.areaInfo.origin, GD = window.H3D_DATA?.ground, q = GD?.q || 0.5;
+    const O = H.areaInfo.origin, GD = S.GD, q = GD?.q || 0.5;
     const put = (key, x, y, it) => { const i = Math.floor(x / km), j = Math.floor(y / km), id = i + '_' + j; let b = out.get(id); if (!b) out.set(id, b = { trees: [], lamps: [], benches: [], gear: [] }); (b[key] ||= []).push(it); };
     for (const g of GD?.park || []) put('park', O[0] + g[0] * q, O[1] + g[1] * q, g);
     // begraafplaatsen: stenen per record (dubbele records weg), hek langs de buitenrand, bomen langs de grindpaden, mist per vak waar het kerkhof ligt
-    khPrep();
+    KH = null; khPrep(S.kh, q);
     let ks = 21; const kr = () => ((ks = (ks * 16807) % 2147483647) / 2147483647);
     const graves = [];
     for (const g of GD?.grave || []) {
@@ -297,6 +312,7 @@
       graves.push({ x, y, g }); put('grave', x, y, g);
     }
     KH.forEach((K, n) => {
+      if (S.khN) ks = 21 + (S.khN[n] * 7919) % 2147483000; // per vak: per kerkhof zaaien (khPrep laat dubbelen weg → index kan verschuiven; alleen bij dubbele data)
       const r = K.o;
       for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) {
         const ax = r[b], ay = r[b + 1], L = Math.hypot(r[a] - ax, r[a + 1] - ay); if (L < 0.5) continue;
@@ -331,6 +347,7 @@
       if (xy.length >= 4) put('hedge', xy[0], xy[1], [h[0] / 10, xy]);
     }
     const Gl = P.goals || []; for (let k = 0; k + 5 < Gl.length; k += 6) put('goal', Gl[k + 1], Gl[k + 2], Gl.slice(k, k + 6));
+    out.KH = KH;
     return out;
   }
 
@@ -367,8 +384,10 @@
 
   function build(c) {
     if (c.props) return;
-    BY ||= bucket();
-    const b = BY.get(c.i + '_' + c.j); c.props = true;
+    let b;
+    if (H.VAK && c.vak !== undefined) { const o = bucket(srcOf(c.vak)); b = o.get(c.i + '_' + c.j); KH = o.KH; } // fase 2: alleen dit vak (bij 'unchunk' weg met c)
+    else { BY ||= bucket(); b = BY.get(c.i + '_' + c.j); KH = BY.KH; }
+    c.props = true;
     if (!b) return;
     mats(); const st = style(), O = H.areaInfo.origin, km = H.areaInfo.km;
     let seed = (c.i * 73856093 ^ c.j * 19349663) & 0x7fffffff || 1;

@@ -38,13 +38,15 @@
   let LAMPS = null;
   function lamps() {
     if (LAMPS) return LAMPS; LAMPS = [];
-    const L = P?.lamps || [];
-    for (let k = 0; k < L.length; k += 5) {
+    const put = L => { for (let k = 0; k < L.length; k += 5) {
       const big = L[k + 2] ? 1 : 0, th = L[k + 4] * Math.PI / 180, arm = big ? 1.5 : 0.6;
       LAMPS.push({ x: L[k] + Math.cos(th) * arm, y: L[k + 1] + Math.sin(th) * arm, big, h: big ? 8 : 4.8 });
-    }
+    } };
+    if (H.VAK) for (const v of H.vakData.values()) put(v?.props?.lamps || []); // fase 2: lampen van de geladen vakken (punten: geen dubbelen)
+    else put((P || window.H3D_DATA?.props)?.lamps || []);
     return LAMPS;
   }
+  H.on('vak', () => { if (H.VAK) LAMPS = null; }); H.on('unchunk', () => { if (H.VAK) LAMPS = null; });
   // aangelichte gebouwen: kerken (iso/spires.js: omtrek of toppunt) + bekende gebouwen (data/layers.js)
   function floods() {
     const out = [], O = H.areaInfo.origin, sp = H.spires;

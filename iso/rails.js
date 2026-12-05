@@ -4,22 +4,27 @@
 // Ver weg (zoals straatmeubilair, iso/props.js detail) en buiten de rijafstand verborgen.
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null, GD = window.H3D_DATA?.ground;
-  if (!H || !H.on || !GD?.line) return;
-  const q = GD.q, MAIN = [], LINKS = [];
-  for (const [c, w, br, d, fl = 0] of GD.line) {
-    if (c !== 'snelweg' && c !== 'autoweg') continue;
-    const rec = { c, w: w / 10, br, d, link: !!(fl & 8) };
-    if (c === 'snelweg' && !br && !rec.link) MAIN.push(rec); else LINKS.push(rec); // autoweg/afritten/bruggen = alleen om gaten te maken
-  }
-  if (!MAIN.length) return;
+  if (!H || !H.on || (!GD?.line && !H.VAK)) return;
+  const split = (lines, q) => { // fase 2: ook per vak (c.vak.ground.line: alle lijnen die het vak raken → genoeg voor paaltjes ín het vak)
+    const S = { q, MAIN: [], LINKS: [], segs: null };
+    for (const [c, w, br, d, fl = 0] of lines) {
+      if (c !== 'snelweg' && c !== 'autoweg') continue;
+      const rec = { c, w: w / 10, br, d, link: !!(fl & 8) };
+      if (c === 'snelweg' && !br && !rec.link) S.MAIN.push(rec); else S.LINKS.push(rec); // autoweg/afritten/bruggen = alleen om gaten te maken
+    }
+    return S;
+  };
+  const S0 = split(GD?.line || [], GD?.q || 0.5);
+  if (!S0.MAIN.length && !H.VAK) return;
   const STEP = 4, OFF = 0.9, POST = [0.07, 0.8], BEAM = [0.45, 0.78];
   const C = { steel: new THREE.Color('#b9bec4'), dark: new THREE.Color('#7d838a'), post: new THREE.Color('#8e949b') };
-  let O = null, km = 1000, mat = null, group = null, segs = null;
+  let O = null, km = 1000, mat = null, group = null;
   const VAK = new Map(); // vaksleutel → { c, mesh }
   const key = (x, y) => Math.floor(x / km) + '_' + Math.floor(y / km);
 
-  function prep() {
+  function prep(S) {
     O = H.areaInfo.origin; km = H.areaInfo.km || 1000;
+    const { q, MAIN, LINKS } = S; let segs;
     const dec = r => { const a = []; let x = 0, y = 0; for (let k = 0; k < r.d.length; k += 2) { x += r.d[k]; y += r.d[k + 1]; a.push([O[0] + x * q, O[1] + y * q]); } return a; };
     for (const r of MAIN) r.a = dec(r);
     // obstakels voor gaten: afritten/autoweg/bruggen + de andere rijbanen niet (middenberm mag een rail hebben)
@@ -32,9 +37,9 @@
           for (let gy = Math.floor(Math.min(s[1], s[3]) / G) - 1; gy <= Math.floor(Math.max(s[1], s[3]) / G) + 1; gy++) { const k = gx + ',' + gy; (segs.get(k) || segs.set(k, []).get(k)).push(s); }
       }
     }
-    segs.G = G;
+    segs.G = G; S.segs = segs;
   }
-  const blocked = (x, y) => {
+  const blocked = (segs, x, y) => {
     for (const s of segs.get(Math.floor(x / segs.G) + ',' + Math.floor(y / segs.G)) || []) {
       const dx = s[2] - s[0], dy = s[3] - s[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / l2));
       if (Math.hypot(s[0] + dx * t - x, s[1] + dy * t - y) < s[4]) return true;
@@ -43,7 +48,10 @@
   };
 
   function build(c) {
-    if (!O) prep();
+    let S = S0;
+    if (H.VAK && c.vak) { const g = c.vak.ground || {}; S = split(g.line || [], g.q || 0.5); prep(S); if (!S.MAIN.length) return; }
+    else if (!S0.segs) prep(S0);
+    const MAIN = S.MAIN;
     const pos = [], col = [];
     const tri = (A, B, D, cc) => { pos.push(...A, ...B, ...D); for (let i = 0; i < 3; i++) col.push(cc.r, cc.g, cc.b); };
     const quad = (A, B, D, E, cc) => { tri(A, B, D, cc); tri(A, D, E, cc); };
@@ -57,7 +65,7 @@
           const ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy * side, ny = ux * side;
           for (let s = carry; s <= L; s += STEP) {
             const px = x0 + ux * s + nx * hw, py = y0 + uy * s + ny * hw;
-            const ok = H.chunks.get(key(px, py)) === c && !blocked(px, py);
+            const ok = H.chunks.get(key(px, py)) === c && !blocked(S.segs, px, py);
             const cur = ok ? { x: px - O[0], z: -(py - O[1]), y: H.heightAt(px, py), nx, nz: -ny } : null;
             if (cur) { // paaltje: smal kruis (2 vlakken), van onder de grond tot net onder de bovenkant
               const p = POST[0];

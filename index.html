@@ -68,7 +68,12 @@
 <script src="app.js"></script>
 <script src="data/area.js"></script>
 <script src="data/pois.js"></script>
-<script src="data/layers.js"></script>
+<script src="data/layers-g.js" onerror="this.remove()"></script>
+<script>
+// fase 2 (B5): met per-vak data (data/v, herkend aan data/layers-g.js) alleen het globale deel laden; ?novak of geen layers-g = oude globale bestanden
+window.H3D_OLD = /[?&]novak\b/.test(location.search) || !H3D.layerData;
+if (window.H3D_OLD) { H3D.vakOff(); document.write('<script src="data/layers.js"><\/script>'); }
+</script>
 <script src="ui.js"></script>
 <script src="labels.js"></script>
 <!-- iso-uitbreidingen (plan_iso.md): elk bestand haakt in via H3D.on / patchTerrain / addPost / animate; data eerst, dan code -->
@@ -106,15 +111,13 @@
   };
 })();
 </script>
-<script src="data/ground.js" onerror="this.remove()"></script>
-<script>H3Dw("data/bgt.js", "bgt")</script>
-<script>H3Dw("data/props.js")</script>
+<script>if (window.H3D_OLD) { document.write('<script src="data/ground.js" onerror="this.remove()"><\/script>'); H3Dw("data/bgt.js", "bgt"); H3Dw("data/props.js"); }</script>
 <script>H3Dw("data/traffic.js")</script>
 <script>H3Dw("data/transit.js")</script>
 <script>H3Dw("data/spires.js")</script>
-<script>H3Dw("data/street.js")</script>
+<script>if (window.H3D_OLD) H3Dw("data/street.js")</script>
 <script>H3Dw("data/mijn.js")</script>
-<script>H3Dw("data/paden.js")</script>
+<script>if (window.H3D_OLD) H3Dw("data/paden.js")</script>
 <script src="iso/bridges.js"></script>
 <script src="iso/rails.js"></script>
 <script src="iso/ground.js"></script>

@@ -16,24 +16,31 @@
   const S = { x: 0, z: 0, y: 0, yaw: 0, v: 0, steer: 0, pitch: 0, roll: 0, lookY: 0, lookP: 0, street: '', off: false };
   const keys = new Set();
 
-  // ---------- wegen: wegstukken in een raster (eenmalig uit H.layerData) ----------
+  // ---------- wegen: wegstukken in een raster (eenmalig uit H.layerData; fase 2: straten per vak erbij via H.on('vak'), blijven staan) ----------
   let segs = null, grid = null;
+  const SEEN = new Set(); // globale volgnummers (layers.streetsN) van straten die al in het raster zitten
+  const add = (xy, w, name) => {
+    const O = H.areaInfo.origin;
+    for (let k = 0; k + 3 < xy.length; k += 2) {
+      const s = { ax: xy[k] - O[0], az: -(xy[k + 1] - O[1]), bx: xy[k + 2] - O[0], bz: -(xy[k + 3] - O[1]), w, name };
+      const i = segs.push(s) - 1;
+      const x0 = Math.floor(Math.min(s.ax, s.bx) / CELL), x1 = Math.floor(Math.max(s.ax, s.bx) / CELL);
+      const z0 = Math.floor(Math.min(s.az, s.bz) / CELL), z1 = Math.floor(Math.max(s.az, s.bz) / CELL);
+      for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) { const key = gx + ',' + gz; (grid.get(key) || grid.set(key, []).get(key)).push(i); }
+    }
+  };
+  const addStreets = (list, N) => (list || []).forEach(([name, type, xy], n) => {
+    if (!SW[type]) return; if (N) { if (SEEN.has(N[n])) return; SEEN.add(N[n]); } add(xy, SW[type], name);
+  });
   function buildRoads() {
     const d = H.layerData, A = H.areaInfo; if (!d || !A) return false;
-    const O = A.origin; segs = []; grid = new Map();
-    const add = (xy, w, name) => {
-      for (let k = 0; k + 3 < xy.length; k += 2) {
-        const s = { ax: xy[k] - O[0], az: -(xy[k + 1] - O[1]), bx: xy[k + 2] - O[0], bz: -(xy[k + 3] - O[1]), w, name };
-        const i = segs.push(s) - 1;
-        const x0 = Math.floor(Math.min(s.ax, s.bx) / CELL), x1 = Math.floor(Math.max(s.ax, s.bx) / CELL);
-        const z0 = Math.floor(Math.min(s.az, s.bz) / CELL), z1 = Math.floor(Math.max(s.az, s.bz) / CELL);
-        for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) { const key = gx + ',' + gz; (grid.get(key) || grid.set(key, []).get(key)).push(i); }
-      }
-    };
-    for (const [name, type, xy] of d.streets || []) if (SW[type]) add(xy, SW[type], name);
+    segs = []; grid = new Map();
+    if (H.VAK) { for (const v of H.vakData.values()) addStreets(v?.layers?.streets, v?.layers?.streetsN); }
+    else addStreets(d.streets);
     for (const [type, , , xy] of d.roads || []) add(xy, type.endsWith('+') ? 6 : 10.5, type.startsWith('motorway') ? 'snelweg' : '');
     return true;
   }
+  H.on('vak', (i, j, v) => { if (segs && H.VAK && v?.layers?.streets) addStreets(v.layers.streets, v.layers.streetsN); });
   function nearest(x, z, r) { // dichtstbijzijnde wegstuk binnen r m → { s, d, px, pz, t }
     if (!segs && !buildRoads()) return null;
     let best = null;
