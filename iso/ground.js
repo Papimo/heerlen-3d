@@ -154,6 +154,32 @@
     // snelweg (A76/A79) en autoweg (N-weg, OSM trunk): donker ZOAB met korrel, grasberm, eigen markering (kantstreep, stroken 3/9, blokmarkering bij invoegen)
     hw: { snelweg: { asp: '#35383d', berm: 3.5, R: 14 }, autoweg: { asp: '#45484d', berm: 1.6, R: 9 } },
   };
+  // verharde berm/verkeerseiland/transitie (tools/build-bgt.cjs bermOf) = zelfde kleur als het wegdek ernaast (0.13.2: was P.weg = lichtgrijze vlekken)
+  Object.assign(ST.bgt, { wegberm: ST.road.asp, wegberm_a: ST.hw.autoweg.asp, wegberm_s: ST.hw.snelweg.asp });
+
+  // ---------- grondkleuren live (0.14, design/28_grondkleuren.html): elke ST-kleur krijgt een paletplek ('#rrggbb~n'; parseInt in mixH/shade/hex3 stopt bij '~').
+  // Mesh bewaart n (aC.x, vlag 2 in aK.y), GMAT leest de kleur uit uPal → kleur wijzigen = direct zichtbaar. ?grondoud = oud (kleur ingebakken).
+  // GRONDPALET = standaard-afwijkingen (plak hier de tekst van 'Kopieer' uit het menu of de ontwerppagina).
+  const GRONDPALET = {};
+  const PALQ = !new URLSearchParams(location.search).has('grondoud');
+  const GK = { keys: [], orig: [], def: [], cur: [], slot: new Map(), tex: null };
+  const GK_LINK = { 'bgt.water': 'area.water', 'crop.13.0': 'area.water', 'line.beek': 'area.water' }; // water = één kleur (grWat herkent water aan uGrW1/uGrW2)
+  const HEX6 = /^#[0-9a-f]{6}$/i;
+  if (PALQ) {
+    ST.road.bike = ST.area.fietsvlak = '#b54538'; ST.road.bikeX = '#9e332b'; // fietsrood: was een vaste vervanging in GMAT (BIKE1–3), nu gewoon de paletkleur
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem('h3d.grond') || '{}') || {}; } catch (e) { /* leeg */ }
+    const leaves = [], walk = (o, p) => { for (const k of Object.keys(o)) { const v = o[k], key = p ? p + '.' + k : k; if (typeof v === 'string' && HEX6.test(v)) leaves.push([o, k, key, v.toLowerCase()]); else if (v && typeof v === 'object') walk(v, key); } };
+    walk(ST, '');
+    for (const [o, k, key, v] of leaves) {
+      if (GK_LINK[key] || GK.keys.length >= 256) continue;
+      const i = GK.keys.length, d = HEX6.test(GRONDPALET[key] || '') ? GRONDPALET[key].toLowerCase() : v, c = HEX6.test(saved[key] || '') ? saved[key].toLowerCase() : d;
+      GK.keys.push(key); GK.orig.push(v); GK.def.push(d); GK.cur.push(c); GK.slot.set(key, i); o[k] = c + '~' + i;
+    }
+    for (const [o, k, key] of leaves) { const i = GK.slot.get(GK_LINK[key]); if (i != null) { GK.slot.set(key, i); o[k] = GK.cur[i] + '~' + i; } }
+    const a = new Uint8Array(256 * 4);
+    GK.cur.forEach((c, i) => { const n = parseInt(c.slice(1), 16); a.set([n >> 16, n >> 8 & 255, n & 255, 255], 4 * i); });
+    GK.tex = new THREE.DataTexture(a, 256, 1); GK.tex.needsUpdate = true; // RGBA u8, Nearest (standaard), sRGB-waarden ongewijzigd (zoals aC)
+  }
   const RANK = { snelweg: 6, autoweg: 5, hoofd: 4, weg: 3, straat: 2, erfweg: 1, voet: 0 }; // rijbanen (rest = paden/spoor); op-/afrit telt als 3 (rk)
 
   // ---------- data → features per vak (absolute RD) ----------
@@ -520,7 +546,7 @@
       }
     };
     for (const br of [0, 1]) {
-      const L = F.line.filter(f => f.br === br), J = br ? [] : F.jn;
+      const L = F.line.filter(f => f.br === br && (!br || H.brPaint || f.c === 'beek' || f.c === 'zand')), J = br ? [] : F.jn; // bruggen = 3D (iso/bridges.js; niet beek/zand)
       if (br) for (const f of L) if (f.c !== 'beek') stroke(f, (isRd(f) ? wOf(f) : f.w) + 2.2, ST.bridge);
       for (const f of L) if (f.c === 'beek') stroke(f, f.w, ST.line.beek, 1.6);
       // grasberm langs snelweg/autoweg (vóór paden en stoepen, die liggen er dan bovenop)
@@ -602,11 +628,13 @@
   function rgba(s, ga) {
     let c = COL.get(s);
     if (!c) {
-      if (s[0] === '#') { const n = parseInt(s.slice(1), 16); c = [n >> 16, n >> 8 & 255, n & 255, 1]; }
+      const t = s.indexOf('~');
+      if (t > 0) { const n = +s.slice(t + 1); c = [n & 255, n >> 8, 0, 1]; c.p = 2; } // paletplek (grondkleuren live)
+      else if (s[0] === '#') { const n = parseInt(s.slice(1), 16); c = [n >> 16, n >> 8 & 255, n & 255, 1]; }
       else { const m = s.match(/[\d.]+/g).map(Number); c = [m[0], m[1], m[2], m[3] ?? 1]; }
       COL.set(s, c);
     }
-    return [c[0], c[1], c[2], Math.round(255 * c[3] * ga)];
+    const r = [c[0], c[1], c[2], Math.round(255 * c[3] * ga)]; if (c.p) r.p = c.p; return r;
   }
   // hoekpunt: xy (f32, m t.o.v. origin) · aC kleur sRGB + alfa · aK [soort, fijn, halve breedte dm, minPx·20] · aO richting (i8) · aU afstand langs de lijn (cm)
   function Buf() {
@@ -645,7 +673,7 @@
     const sc = () => Math.sqrt(Math.abs(T[0] * T[3] - T[1] * T[2]));
     function fillRings(R) {
       if (!R.length) return;
-      const s = { c: rgba(x.fillStyle, x.globalAlpha), k: x.kind, f: x.fine ? 1 : 0, hw: 0, mp: 0 }, [dx, dy] = x.kind === 3 || x.kind >= 8 ? x.dir : [0, 0];
+      const cc = rgba(x.fillStyle, x.globalAlpha), s = { c: cc, k: x.kind, f: (x.fine ? 1 : 0) | (cc.p || 0), hw: 0, mp: 0 }, [dx, dy] = x.kind === 3 || x.kind >= 8 ? x.dir : [0, 0];
       for (const [outer, holes] of evenOdd(R)) {
         const cont = V2(outer), hv = holes.map(V2);
         let tri; try { tri = THREE.ShapeUtils.triangulateShape(cont, hv); } catch (e) { continue; } // haalt dubbele eindpunten weg (in place)
@@ -659,7 +687,7 @@
       let n = a.length / 2;
       if (n > 2 && Math.abs(a[0] - a[2 * n - 2]) < 1e-4 && Math.abs(a[1] - a[2 * n - 1]) < 1e-4) { n--; closed = true; }
       if (n < 2) return;
-      const s = { c: rgba(x.strokeStyle, x.globalAlpha), k: x.dash ? x.dash[0] : x.skind || 0, f: x.fine ? 1 : 0, hw: Math.min(255, Math.round(hw * 10)), mp: Math.min(255, Math.round(mp * 20)) };
+      const cc = rgba(x.strokeStyle, x.globalAlpha), s = { c: cc, k: x.dash ? x.dash[0] : x.skind || 0, f: (x.fine ? 1 : 0) | (cc.p || 0), hw: Math.min(255, Math.round(hw * 10)), mp: Math.min(255, Math.round(mp * 20)) };
       const per = x.dash ? x.dash[1] : 0, round = x.lineCap === 'round', m = closed ? n : n - 1;
       const ucm = (v, b) => Math.min(65535, Math.round((v - b) * 100));
       const fan = (cx, cy, a0, da, uu) => {
@@ -717,17 +745,21 @@
   const W1 = hex3(ST.area.water), W2 = hex3(ST.area.zwembad), BASEV = hex3(ST.base);
   const SEAS = ['zomer', 'herfst', 'winter', 'lente'];
   const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (app.js SEASONS)
+  if (PALQ) GT.uPal = { value: GK.tex }; // grondkleuren live
+  if (H) H.brPaint = new URLSearchParams(location.search).has('brugverf'); // ?brugverf = oud: bruggen ook op de grond schilderen (lag in iso verschoven naast het 3D-dek, over de weg eronder)
   if (H) H.noMed = new URLSearchParams(location.search).has('nomed'); // ?nomed = gescheiden rijbanen niet dichtsmeren (zie medians)
   const GMS = new URLSearchParams(location.search).has('nogmsaa') ? 4 : 0; // ?nogmsaa = oud gedrag (rtG MSAA 4× bij PR<1,5); standaard uit (terrein leest rtG bilineair)
   const NOGD = new URLSearchParams(location.search).has('nogdiscard'); // ?nogdiscard = oud gedrag (discard); anders alfa 0 (materiaal blendt zonder diepte → zelfde beeld, geen TBDR-straf)
+  const OLDTRAM = new URLSearchParams(location.search).has('oudspoor'); // ?oudspoor = oud: in Strakke lijn geen spuitsporen (graan egaal)
   const GMAT = new THREE.ShaderMaterial({
     uniforms: GT, transparent: true, depthTest: false, depthWrite: false,
-    vertexShader: `attribute vec4 aC, aK; attribute vec2 aO; attribute float aU; uniform float uTpm;
+    vertexShader: `attribute vec4 aC, aK; attribute vec2 aO; attribute float aU; uniform float uTpm;${PALQ ? ' uniform sampler2D uPal;' : ''}
       varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
       void main() {
         vec2 p = position.xy;
         if (aK.x < 2.5 || (aK.x > 3.5 && aK.x < 7.5) || aK.x > 21.5) p += aO * max(0.0, 0.025 * aK.w / uTpm - 0.1 * aK.z); // minPx: ver weg niet dunner dan zoveel texels
-        vP = p; vD = aO; vU = aU / 100.0; vC = aC; vKind = aK.x; vFine = aK.y;
+        vP = p; vD = aO; vU = aU / 100.0; vC = aC; vKind = aK.x; vFine = aK.y;${PALQ ? `
+        if (aK.y > 1.5) { vFine = aK.y - 2.0; vC = vec4(texture2D(uPal, vec2((floor(aC.x * 255.0 + 0.5) + 0.5) / 256.0, 0.5)).rgb, aC.a); } // paletplek (grondkleuren live)` : ''}
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
       }`,
     fragmentShader: `uniform float uTpm, uSeason, uCl; uniform vec4 uClip; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
@@ -735,13 +767,14 @@
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }
       float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
       // rij-masker: 1 op een rij (breedte w, periode P m); te klein in texels → gemiddelde dekking (geen flikkering ver weg)
-      float rowM(float s, float P, float w, float aa) { if (uCl > 0.5) return w / P; float d = abs(fract(s / P) - 0.5) * P; return mix(w / P, smoothstep(w * 0.5 + aa, w * 0.5 - aa, d), smoothstep(1.5, 4.0, P * uTpm)); }
+      float rowC(float s, float P, float w, float aa) { float d = abs(fract(s / P) - 0.5) * P; return mix(w / P, smoothstep(w * 0.5 + aa, w * 0.5 - aa, d), smoothstep(1.5, 4.0, P * uTpm)); }
+      float rowM(float s, float P, float w, float aa) { return uCl > 0.5 ? w / P : rowC(s, P, w, aa); } // schoon (Strakke lijn): fijne rijen egaal
       // velden (BRP): ci = gewas (ST.crop soort − 8), s = afstand dwars op de rijen, n = ruis; sRGB. Seizoen 0 zomer · 1 herfst · 2 winter (kaal + ploegvoren) · 3 lente
       vec3 crop(int ci, float s, float n, float aa) {
         float S = uSeason, vr = 0.93 + 0.14 * n;
         vec3 soil = vec3(0.62, 0.49, 0.36) * vr, wet = soil * 0.84;
         vec3 plough = mix(soil, wet * 0.82, rowM(s, 0.9, 0.42, aa));
-        float tw = max(0.55, 1.1 / uTpm), tram = max(rowM(s + 0.9, 24.0, tw, aa), rowM(s - 0.9, 24.0, tw, aa)); // spuitsporen graan (ver weg ≥ 1 texel)
+        float tw = max(0.55, 1.1 / uTpm), tram = ${OLDTRAM ? 'max(rowM(s + 0.9, 24.0, tw, aa), rowM(s - 0.9, 24.0, tw, aa))' : 'max(rowC(s + 0.9, 24.0, tw, aa), rowC(s - 0.9, 24.0, tw, aa))'}; // spuitsporen graan (ver weg ≥ 1 texel)
         if (ci == 0) { // graan
           if (S < 0.5) { // rijp: diep goud, windgolven dwars op de rijen (licht/donker banden), vlekken, spuitsporen donker
             float wv = uCl > 0.5 ? 0.5 : smoothstep(0.35, 0.65, sin(s / 9.0 + n * 5.0) * 0.5 + 0.5);
@@ -785,8 +818,8 @@
         if (vP.x < uClip.x || vP.y < uClip.y || vP.x >= uClip.z || vP.y >= uClip.w) { ${NOGD ? 'discard;' : 'gl_FragColor = vec4(0.0); return;'} } // B4: alleen binnen het eigen vak
         vec4 c = vC; float k = floor(vKind + 0.5), fk = smoothstep(0.8, 1.0, uTpm), aa = 0.5 / uTpm;
         if (vFine > 0.5) c.a *= fk;
-        { vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
-          if (min(dot(b1, b1), min(dot(b2, b2), dot(b3, b3))) < 0.004) c.rgb = dot(b3, b3) < 0.004 ? vec3(0.62, 0.2, 0.17) : vec3(0.71, 0.27, 0.22); }
+        ${PALQ ? '' : `{ vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
+          if (min(dot(b1, b1), min(dot(b2, b2), dot(b3, b3))) < 0.004) c.rgb = dot(b3, b3) < 0.004 ? vec3(0.62, 0.2, 0.17) : vec3(0.71, 0.27, 0.22); }`}
         if (k > 22.5) { if (uCl < 0.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
           vec2 q = floor(vP / 0.3); float g = h12(q) * 0.6 + h12(floor(vP / 1.1) + 9.1) * 0.4;
           c.rgb *= 1.0 + fk * (g - 0.5) * 0.22; }
@@ -994,7 +1027,7 @@
         onmessage = e => {
           const d = e.data;
           if (d.gd) {
-            GD = d.gd; H = { areaInfo: { origin: d.origin }, noMed: d.noMed }; X0 = d.origin[0]; Y0 = d.origin[1];
+            GD = d.gd; H = { areaInfo: { origin: d.origin }, noMed: d.noMed, brPaint: d.brPaint }; X0 = d.origin[0]; Y0 = d.origin[1];
             try { F = prep(); IX = vakIndex(F, d.km); postMessage({ ready: 1 }); } catch (err) { postMessage({ err: String(err && err.stack || err) }); }
             return;
           }
@@ -1013,7 +1046,7 @@
         vakDone(d.key, d.err ? null : d);
       };
       const { q, land, bgt, area, pitch, line, cross, park, grave, crop } = GD;
-      w.postMessage({ noMed: !!H.noMed, origin: H.areaInfo.origin, km: H.areaInfo.km, gd: { q, land, bgt, area, pitch, line, cross, park, grave, crop } });
+      w.postMessage({ noMed: !!H.noMed, brPaint: !!H.brPaint, origin: H.areaInfo.origin, km: H.areaInfo.km, gd: { q, land, bgt, area, pitch, line, cross, park, grave, crop } });
     });
   }
   function vakWant(c) {
@@ -1091,7 +1124,7 @@
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
         ${[prep, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx].map(f => f.toString()).join('\n')}
         onmessage = e => {
-          GD = e.data.gd; H = { areaInfo: { origin: e.data.origin }, noMed: e.data.noMed }; X0 = e.data.origin[0]; Y0 = e.data.origin[1];
+          GD = e.data.gd; H = { areaInfo: { origin: e.data.origin }, noMed: e.data.noMed, brPaint: e.data.brPaint }; X0 = e.data.origin[0]; Y0 = e.data.origin[1];
           try { const B = Buf(), x = VCtx(B), F = prep(); for (const _ of paintAll(x, F)); const o = B.out(); postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }
           catch (err) { postMessage({ err: String(err && err.stack || err) }); }
         };`;
@@ -1102,7 +1135,7 @@
       w.onerror = e => { e.preventDefault?.(); end(); no(e.message || 'worker-fout'); };
       w.onmessage = e => { end(); e.data.err ? no(e.data.err) : ok(e.data); };
       const { q, land, bgt, area, pitch, line, cross, park, grave, crop } = GD;
-      w.postMessage({ noMed: !!H.noMed, origin: H.areaInfo.origin, gd: { q, land, bgt, area, pitch, line, cross, park, grave, crop } });
+      w.postMessage({ noMed: !!H.noMed, brPaint: !!H.brPaint, origin: H.areaInfo.origin, gd: { q, land, bgt, area, pitch, line, cross, park, grave, crop } });
     });
   }
   function buildMain(t0) {
@@ -1135,6 +1168,22 @@
     uGrTpm: { value: 1 }, uGrOn: { value: 0 }, uGrT: { value: 0 },
     tGrN: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) }, uGrVPN: { value: new THREE.Matrix4() }, uGrNOn: { value: 0 },
     tGrX: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) }, uGrVPX: { value: new THREE.Matrix4() }, uGrXOn: { value: 0 } };
+  // grondkleuren live: API (ui.js menu 'Grondkleuren', design/28 via postMessage {h3d:'grond'}). Opslag h3d.grond = afwijkingen van de standaard.
+  const v3 = h => { const n = parseInt(h.slice(1), 16); return new THREE.Vector3((n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255); };
+  if (PALQ) {
+    const at = k => GK.cur[GK.slot.get(k)];
+    Object.assign(GU, { uGrBase: { value: v3(at('base')) }, uGrW1: { value: v3(at('area.water')) }, uGrW2: { value: v3(at('area.zwembad')) } });
+    const sync = () => { GK.tex.needsUpdate = true; GU.uGrBase.value.copy(v3(at('base'))); GU.uGrW1.value.copy(v3(at('area.water'))); GU.uGrW2.value.copy(v3(at('area.zwembad'))); gDirty = true; H.redraw?.(); };
+    const diff = ref => { const o = {}; GK.keys.forEach((k, i) => { if (GK.cur[i] !== ref(k, i)) o[k] = GK.cur[i]; }); return o; };
+    const save = () => { const o = diff((k, i) => GK.def[i]); try { if (Object.keys(o).length) localStorage.setItem('h3d.grond', JSON.stringify(o)); else localStorage.removeItem('h3d.grond'); } catch (e) { /* vol/privé */ } };
+    H.grondSoorten = () => GK.keys.map((k, i) => ({ k, orig: GK.orig[i], def: GK.def[i], cur: GK.cur[i] }));
+    H.grondKleur = (o, noSave) => {
+      for (const [k, v] of Object.entries(o || {})) { const i = GK.slot.get(k); if (i == null || !HEX6.test(v || '')) continue; const n = parseInt(v.slice(1), 16); GK.cur[i] = v.toLowerCase(); GK.tex.image.data.set([n >> 16, n >> 8 & 255, n & 255, 255], 4 * i); }
+      sync(); if (!noSave) save(); H.emit?.('grondkleur');
+    };
+    H.grondReset = () => { H.grondKleur(Object.fromEntries(GK.keys.map((k, i) => [k, GK.def[i]]))); };
+    H.grondKopie = () => { const o = {}; GK.keys.forEach((k, i) => { if (GK.cur[i] !== (GK.orig[i])) o[k] = GK.cur[i]; }); return 'GRONDPALET = ' + JSON.stringify(o, null, 1).replace(/\n\s*/g, ' ') + ';'; }; // t.o.v. de kleuren in de code (ST) → plakken in iso/ground.js GRONDPALET
+  }
   GU.tGrN.value.needsUpdate = true; GU.tGrX.value.needsUpdate = true;
   GU.tGr.value.needsUpdate = true;
   // looks (design/23, vast): water c (dieper donkerder, lichte oever, stille glinstering; niet bij winter = ijs) + helling (zonkant licht). Op de albedo, addLit (app.js) belicht daarna
@@ -1148,9 +1197,11 @@
             wc = mix(wc, vec3(1.6), smoothstep(0.36, 0.44, n) * (0.35 + 0.65 * sp) * (0.3 + 0.7 * deep));
             diffuseColor.rgb = mix(diffuseColor.rgb, wc, grW); grK = 0.0;
           }`;
+  const HELWEG = new URLSearchParams(location.search).has('helweg'); // ?helweg = oud: helling-licht ook op wegen
   const LK_LAND = `{ // helling: zonkant lichter, schaduwkant donkerder (vlaknormaal uit de terreinpositie)
           vec3 hn = normalize(cross(dFdx(vGrW), dFdy(vGrW))); if (hn.y < 0.0) hn = -hn;
-          diffuseColor.rgb *= clamp(1.0 + 1.6 * (dot(hn, uL) - uL.y), 0.55, 1.6);
+          ${HELWEG ? 'float hk = 1.6;' : 'float hk = 1.6 * smoothstep(0.035, 0.1, max(grC.r, max(grC.g, grC.b)) - min(grC.r, min(grC.g, grC.b)));'} // grijs (asfalt, beton, tegels) niet: driehoekjes van het AHN-talud gaven hoekige vlekken op de weg (0.13.2)
+          diffuseColor.rgb *= clamp(1.0 + hk * (dot(hn, uL) - uL.y), 0.55, 1.6);
         }`;
   H.patchTerrain('ground', s => {
     Object.assign(s.uniforms, GU); H.seasonize?.(s, '');
@@ -1158,12 +1209,12 @@
       .replace('#include <project_vertex>', '#include <project_vertex>\nvGrW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vGrW; uniform sampler2D tGr, tGrN, tGrX; uniform mat4 uGrVP, uGrVPN, uGrVPX; uniform vec2 uGrM; uniform float uGrT, uGrTpm, uGrOn, uGrNOn, uGrXOn;
-      const vec3 GR_BASE = vec3(${BASEV});
+      ${PALQ ? 'uniform vec3 uGrBase, uGrW1, uGrW2;\n      #define GR_BASE uGrBase' : `const vec3 GR_BASE = vec3(${BASEV});`}
       float grH(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float grN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(grH(i), grH(i + vec2(1, 0)), f.x), mix(grH(i + vec2(0, 1)), grH(i + vec2(1, 1)), f.x), f.y); }
       vec3 grAt(vec2 uv) { if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return GR_BASE; vec4 t = texture2D(tGr, uv); return t.rgb + GR_BASE * (1.0 - t.a); }
       vec3 grLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
-      float grWat(vec3 c) { vec3 a = c - vec3(${W1}), b = c - vec3(${W2}); return 1.0 - smoothstep(0.03, 0.08, sqrt(min(dot(a, a), dot(b, b)))); }`)
+      float grWat(vec3 c) { vec3 a = c - ${PALQ ? 'uGrW1' : `vec3(${W1})`}, b = c - ${PALQ ? 'uGrW2' : `vec3(${W2})`}; return 1.0 - smoothstep(0.03, 0.08, sqrt(min(dot(a, a), dot(b, b)))); }`)
       // na color_fragment én na het iso-kaartfilter van terrMat (anders kleurt dat filter de grond mee)
       .replace('#include <alphamap_fragment>', `float grK = 0.0;
       if (uIso > 0.5) {

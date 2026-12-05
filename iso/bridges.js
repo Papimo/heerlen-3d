@@ -186,6 +186,8 @@
     if (!BR) prep();
     if (!group) {
       mat = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'brug');
+      // driehoeken wijzen naar binnen (zie sweep) → FrontSide in de schaduwkaart = onderkant dek; DoubleSide gaf schaduw-acne (schuine streepjes) op het dek. ?brugacne = oud
+      if (!new URLSearchParams(location.search).has('brugacne')) mat.shadowSide = THREE.FrontSide;
       group = new THREE.Group(); group.name = 'bruggen'; group.visible = H.getMode?.() === 'iso'; H.scene.add(group);
     }
     const touched = new Set();

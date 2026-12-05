@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zuid-Limburg 3D · 28 grondkleuren</title>
+<style>
+  :root { --paper: #fbf8f2; --paper2: #f1ece2; --ink: #2b2620; --ink2: #6f665b; --line: #e2d9ca; --accent: #c2410c; --sans: system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #24211d; --paper2: #2e2a25; --ink: #f1ebe1; --ink2: #b3a898; --line: #3d3832; --accent: #fb923c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper2); color: var(--ink); font: 14px/1.45 var(--sans); height: 100vh; overflow: hidden; }
+  main { height: calc(100vh - 58px); display: grid; grid-template-columns: minmax(0, 1fr) 460px; }
+  .view { padding: 12px 8px 10px 16px; display: flex; flex-direction: column; min-height: 0; }
+  .frame { position: relative; flex: 1; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #cfc6b6; }
+  .frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .wait { position: absolute; left: 12px; top: 12px; background: var(--paper); border-radius: 8px; padding: 4px 10px; font-size: 12px; color: var(--ink2); }
+  aside { overflow: auto; padding: 12px 16px 24px 8px; }
+  h1 { font: 600 18px var(--sans); margin: 4px 0 2px; }
+  h2 { font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--ink2); margin: 18px 0 8px; }
+  .sub { color: var(--ink2); font-size: 13px; margin: 0 0 6px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { background: var(--paper); border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 10px; cursor: pointer; text-align: left; color: inherit; font: inherit; }
+  .card.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .card b { display: block; font-size: 13px; }
+  .card p { margin: 2px 0 6px; font-size: 12px; color: var(--ink2); }
+  .strip { display: flex; height: 16px; border-radius: 5px; overflow: hidden; }
+  .strip i { flex: 1; }
+  .tags { margin-top: 5px; display: flex; gap: 4px; flex-wrap: wrap; }
+  .tags span { font-size: 10.5px; border: 1px solid var(--line); border-radius: 99px; padding: 0 6px; color: var(--ink2); }
+  .grp { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+  .grp > summary { cursor: pointer; padding: 8px 10px; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .grp > summary .strip { flex: 1; height: 12px; }
+  .grp > summary small { color: var(--ink2); font-weight: 400; }
+  .sl { display: grid; grid-template-columns: 90px 1fr 44px; align-items: center; gap: 6px; padding: 0 10px; font-size: 12px; color: var(--ink2); }
+  .sl input { accent-color: var(--accent); }
+  .sw { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 6px 10px 10px; }
+  .sw label { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; cursor: pointer; }
+  .sw label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sw label.ch span { font-weight: 700; }
+  .sw input { width: 24px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; flex: none; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; height: 58px; background: var(--paper); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+  .bar .txt { flex: 1; font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar button { font: 600 13px var(--sans); border-radius: 9px; padding: 8px 14px; border: 1px solid var(--line); background: var(--paper2); color: var(--ink); cursor: pointer; }
+  .bar button.pri { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="view"><div class="frame"><iframe id="app" src="../index.html" title="Zuid-Limburg 3D"></iframe><span class="wait" id="wait">App laadt… (iso-modus, niet met ?grondoud)</span></div></div>
+  <aside>
+    <h1>28 · Grondkleuren</h1>
+    <p class="sub">Alles is live in de app links (palet in de shader, geen herbouw). Kies een voorkeuze, stel per groep bij, kopieer onderaan en plak in de chat: dan wordt het de standaard.</p>
+    <h2>1 · Voorkeuze</h2>
+    <div class="cards" id="cards"></div>
+    <h2>2 · Per groep</h2>
+    <p class="sub">Schuiven werken op de hele groep (bovenop de voorkeuze); daaronder elke kleur los.</p>
+    <div id="groups"></div>
+  </aside>
+</main>
+<div class="bar"><span class="txt" id="txt">Nog niets gewijzigd.</span><button id="reset">↺ Huidig</button><button id="save" title="ook bewaren in de app (localStorage), niet alleen hier bekijken">Bewaar in app</button><button id="copy" class="pri">📋 Kopieer</button></div>
+<script>
+const $ = id => document.getElementById(id), app = $('app');
+const GN = { base: 'Basis', land: 'Grondgebruik (OSM)', bgt: 'Oppervlak (BGT)', area: 'Vlakken', line: 'Wegen en paden', road: 'Wegontwerp', hw: 'Snelweg/autoweg', crop: 'Velden', pitch: 'Sportvelden', rib: 'Linten en rotondes', overig: 'Overig' };
+const CROPN = ['grasland', 'graan', 'mais', 'bieten', 'aardappel', 'akker', 'fruit', 'wijn', 'kerst', 'natuur', 'heg', 'houtwal', 'graft', 'water'];
+const nm = k => { const p = k.split('.'); if (p[0] === 'crop') return CROPN[+p[1]] || k; if (p[0] === 'land' && p[1] === 'akker') return 'akker ' + (+p[2] + 1); return p.slice(1).join(' ').replace(/_/g, ' ') || p[0]; };
+const grpOf = k => GN[k.split('.')[0]] ? k.split('.')[0] : 'overig';
+
+// ---- kleur-rekenen (HSL) ----
+const h2r = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+const r2h = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+const r2l = ([r, g, b]) => { const M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2; let h = 0, s = 0; if (M > m) { const d = M - m; s = l > 0.5 ? d / (2 - M - m) : d / (M + m); h = M === r ? (g - b) / d + (g < b ? 6 : 0) : M === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s, l]; };
+const l2r = ([h, s, l]) => { h = ((h % 360) + 360) % 360; const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)]; };
+const hsl = (hex, dh = 0, ks = 1, dl = 0) => { const [h, s, l] = r2l(h2r(hex)); return r2h(l2r([h + dh, Math.min(1, s * ks), Math.max(0, Math.min(1, l + dl))])); };
+const mix = (a, b, t) => { const x = h2r(a), y = h2r(b); return r2h(x.map((v, i) => v + (y[i] - v) * t)); };
+const isGreen = hex => { const [h, s] = r2l(h2r(hex)); return h > 60 && h < 170 && s > 0.15; };
+const isGrey = hex => r2l(h2r(hex))[1] < 0.12;
+const ROADY = /^(line|road|hw|rib)\b|asfalt|wegberm|parkeren|klinkers|stenen|tegels/;
+
+// ---- voorkeuzes: werken op de standaardkleuren van de app (def) ----
+const PRESETS = [
+  { id: '0', n: 'Huidig', d: 'De kleuren zoals de app ze nu als standaard heeft.', t: ['vergelijking'], f: c => c },
+  { id: 'a', n: 'Zacht pastel', d: 'Lichter en minder verzadigd, rustig onder de panden.', t: ['rustig', 'minder contrast'], f: c => hsl(c, 0, 0.78, 0.05) },
+  { id: 'b', n: 'Vol en fris', d: 'Groen en water voller, wegen ongemoeid.', t: ['kleurrijk', 'kan druk ogen'], f: (c, k) => ROADY.test(k) || isGrey(c) ? c : hsl(c, 0, 1.25, isGreen(c) ? -0.02 : 0) },
+  { id: 'c', n: 'Warm papier', d: 'Alles iets naar oker, als een oude kaart.', t: ['sfeer', 'past bij Prentenboek'], f: c => hsl(mix(c, '#e6c99a', 0.12), 4, 0.95, 0) },
+  { id: 'd', n: 'Koel noorden', d: 'Blauwgroen en grijsblauwe wegen, helder licht.', t: ['koel', 'afwijking huidige look'], f: (c, k) => isGreen(c) ? hsl(c, 14, 0.9, 0.01) : mix(c, '#a9c0d4', ROADY.test(k) ? 0.15 : 0.07) },
+  { id: 'e', n: 'Grafisch contrast', d: 'Wegen donkerder, vlakken lichter: duidelijk leesbare kaart.', t: ['leesbaar', 'past bij Strakke lijn'], f: (c, k) => ROADY.test(k) ? hsl(c, 0, 1, -0.08) : hsl(c, 0, 1.1, 0.05) },
+];
+
+let L = [], preset = '0', ADJ = {}, OWN = {}; // ADJ[groep] = [tint, verz, helder]; OWN[key] = losse kleur
+const want = () => { const P = PRESETS.find(p => p.id === preset); const o = {};
+  for (const s of L) { if (OWN[s.k]) { o[s.k] = OWN[s.k]; continue; } let c = P.f(s.def, s.k); const a = ADJ[grpOf(s.k)]; if (a) c = hsl(c, a[0], a[1] / 100, a[2] / 100); o[s.k] = c.toLowerCase(); }
+  return o; };
+const send = (save) => { const o = want(); app.contentWindow.postMessage({ h3d: 'grond', v: o, save: !!save }, '*'); status(o); return o; };
+const status = o => { const n = L.filter(s => o[s.k] !== s.def).length, P = PRESETS.find(p => p.id === preset);
+  $('txt').textContent = n ? `Grondkleuren: ${P.id} · ${P.n}${Object.keys(ADJ).length ? ' + groepschuiven' : ''}${Object.keys(OWN).length ? ` + ${Object.keys(OWN).length} losse` : ''} — ${n} van ${L.length} kleuren anders` : 'Nog niets gewijzigd.'; };
+const kopie = () => { const o = want(), d = {}; for (const s of L) if (o[s.k] !== s.orig) d[s.k] = o[s.k];
+  return `Grondkleuren (design/28): voorkeuze ${preset} · ${PRESETS.find(p => p.id === preset).n}\nGRONDPALET = ${JSON.stringify(d)};`; };
+
+const MAIN = ['base', 'land.gras', 'land.bos', 'land.akker.0', 'area.water', 'line.straat', 'road.asp', 'land.wonen', 'bgt.tegels', 'land.heide'];
+function drawCards() {
+  $('cards').innerHTML = PRESETS.map(p => `<button class="card${p.id === preset ? ' on' : ''}" data-p="${p.id}"><b>${p.id} · ${p.n}</b><p>${p.d}</p><div class="strip">${MAIN.map(k => L.find(s => s.k === k)).filter(Boolean).map(s => `<i style="background:${p.f(s.def, s.k)}"></i>`).join('')}</div><div class="tags">${p.t.map(t => `<span>${t}</span>`).join('')}</div></button>`).join('');
+}
+function drawGroups() {
+  const o = want(), G = {}; for (const s of L) (G[grpOf(s.k)] = G[grpOf(s.k)] || []).push(s);
+  const open = new Set([...document.querySelectorAll('#groups details[open]')].map(d => d.dataset.g));
+  $('groups').innerHTML = Object.entries(G).map(([g, A]) => { const a = ADJ[g] || [0, 100, 0];
+    return `<details class="grp" data-g="${g}"${open.has(g) ? ' open' : ''}><summary>${GN[g]} <small>${A.length}</small><span class="strip">${A.slice(0, 14).map(s => `<i style="background:${o[s.k]}"></i>`).join('')}</span></summary>
+      <label class="sl">Tint<input type="range" min="-40" max="40" value="${a[0]}" data-adj="0"><b>${a[0]}°</b></label>
+      <label class="sl">Verzadiging<input type="range" min="40" max="160" value="${a[1]}" data-adj="1"><b>${a[1]}%</b></label>
+      <label class="sl">Helderheid<input type="range" min="-25" max="25" value="${a[2]}" data-adj="2"><b>${a[2]}</b></label>
+      <div class="sw">${A.map(s => `<label class="${OWN[s.k] ? 'ch' : ''}" title="${s.k} · standaard ${s.def}"><input type="color" data-k="${s.k}" value="${o[s.k]}"><span>${nm(s.k)}</span></label>`).join('')}</div></details>`; }).join('');
+}
+$('cards').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; preset = b.dataset.p; drawCards(); send(); drawGroups(); });
+$('groups').addEventListener('input', e => { const t = e.target, g = t.closest('[data-g]')?.dataset.g;
+  if (t.dataset.adj != null) { const a = ADJ[g] = ADJ[g] || [0, 100, 0]; a[+t.dataset.adj] = +t.value; t.nextElementSibling.textContent = t.value + ['°', '%', ''][+t.dataset.adj]; if (a[0] === 0 && a[1] === 100 && a[2] === 0) delete ADJ[g]; send();
+    const o = want(); t.closest('details').querySelectorAll('[data-k]').forEach(i => { i.value = o[i.dataset.k]; }); }
+  if (t.dataset.k) { OWN[t.dataset.k] = t.value; t.parentElement.classList.add('ch'); send(); } });
+$('reset').onclick = () => { preset = '0'; ADJ = {}; OWN = {}; drawCards(); drawGroups(); app.contentWindow.postMessage({ h3d: 'grond', v: Object.fromEntries(L.map(s => [s.k, s.def])) }, '*'); status(want()); };
+$('save').onclick = () => { send(true); $('txt').textContent = 'Bewaard in de app (deze browser).'; };
+$('copy').onclick = () => { const t = kopie(); (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => { $('txt').textContent = 'Gekopieerd: plak het in de chat.'; }, () => prompt('Kopieer deze tekst:', t)); };
+
+// lijst ophalen: app antwoordt op {h3d:'grondlijst'} zodra iso/ground.js geladen is
+addEventListener('message', e => { const d = e.data || {}; if (d.h3d !== 'grondlijst' || !d.v?.length || L.length) return;
+  L = d.v; $('wait').remove(); drawCards(); drawGroups(); status(want()); });
+const ask = setInterval(() => { if (L.length) return clearInterval(ask); try { app.contentWindow.postMessage({ h3d: 'grondlijst' }, '*'); } catch (e) { /* laadt nog */ } }, 1000);
+</script>
+</body>
+</html>

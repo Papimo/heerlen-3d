@@ -514,6 +514,26 @@
       const r = stijl.querySelector('[data-sat]'), v = Math.round(H3D.getSat() * 100); r.value = v; stijl.querySelector('[data-satv]').textContent = v + '%';
       stijl.querySelectorAll('[data-tone]').forEach(t => { const w = Math.round(H3D.getTone(t.dataset.tone) * 100); t.value = w; t.nextElementSibling.textContent = w + TONE_UI[t.dataset.tone][3]; }); });
     showLookP(); }
+  // ---------- Grondkleuren (0.14): kleur per grondsoort live (iso/ground.js H.grondKleur); Kopieer = tekst voor de standaard (GRONDPALET) ----------
+  { const GKN = { base: 'Basis', land: 'Grondgebruik (OSM)', bgt: 'Oppervlak (BGT)', area: 'Vlakken', line: 'Wegen en paden', road: 'Wegontwerp', hw: 'Snelweg/autoweg', crop: 'Velden', pitch: 'Sportvelden', rib: 'Linten en rotondes' };
+    const CROPN = ['grasland', 'graan', 'mais', 'bieten', 'aardappel', 'akker', 'fruit', 'wijn', 'kerst', 'natuur', 'heg', 'houtwal', 'graft', 'water'];
+    const nm = k => { const p = k.split('.'); if (p[0] === 'crop') return CROPN[+p[1]] || k; if (p[0] === 'land' && p[1] === 'akker') return 'akker ' + (+p[2] + 1); return p.slice(1).join(' ').replace(/_/g, ' ') || p[0]; };
+    const box = document.createElement('details'); box.className = 'gk'; box.innerHTML = '<summary>🟩 Grondkleuren</summary><div class="gkb"></div>'; stijl.appendChild(box);
+    const body = box.querySelector('.gkb');
+    const draw = () => {
+      if (!H3D.grondSoorten) { body.innerHTML = '<p class="hint">Alleen in iso, niet met ?grondoud.</p>'; return; }
+      const G = {}; for (const s of H3D.grondSoorten()) { const g = GKN[s.k.split('.')[0]] ? s.k.split('.')[0] : 'overig'; (G[g] = G[g] || []).push(s); }
+      body.innerHTML = '<div class="lseg"><button data-gkc title="afwijkingen t.o.v. de code als tekst; plak in de chat">📋 Kopieer</button><button data-gkr title="alle grondkleuren terug naar de standaard">↺ Herstel</button></div><p class="hint" data-gkm>Direct zichtbaar; bewaard in deze browser. Ontwerppagina: design/28_grondkleuren.html</p>'
+        + Object.entries(G).map(([g, L]) => `<details><summary>${GKN[g] || 'Overig'} <small>${L.length}</small></summary><div class="gkg">${L.map(s => `<label title="${s.k}${s.cur !== s.def ? ' · standaard ' + s.def : ''}"><input type="color" data-gk="${s.k}" value="${s.cur}"><span${s.cur !== s.def ? ' class="ch"' : ''}>${nm(s.k)}</span></label>`).join('')}</div></details>`).join('');
+    };
+    box.addEventListener('toggle', () => { if (box.open && !body.childElementCount) draw(); });
+    body.addEventListener('input', e => { const k = e.target.dataset?.gk; if (k) { H3D.grondKleur({ [k]: e.target.value }); e.target.nextElementSibling.classList.add('ch'); } });
+    body.addEventListener('click', e => {
+      if (e.target.closest('[data-gkr]')) { H3D.grondReset(); draw(); }
+      if (e.target.closest('[data-gkc]')) { const t = H3D.grondKopie(), m = body.querySelector('[data-gkm]');
+        (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => { m.textContent = 'Gekopieerd: plak het in de chat.'; }, () => prompt('Kopieer deze tekst:', t)); }
+    });
+    H3D.on?.('grondkleur', () => { if (box.open && document.activeElement?.dataset?.gk == null) draw(); }); }
   // ---------- Camera (suggestie 9): één knop 📷 naast Rijden → keuze foto / A3-poster / miniatuur (miniatuur = aan/uit, blijft staan) ----------
   { const CAM = { foto: 'Schoon beeld, knop 📷 slaat het op als PNG', poster: 'Staand A3-kader met titel, noordpijl en schaalbalk', mini: 'Scherpe band, rest vaag: de stad als maquette' };
     const btn = $('cambtn'), menu = $('cammenu');
@@ -555,7 +575,7 @@
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.grp')) grps.forEach(d => d.removeAttribute('open')); });
   H3D.on('layer', k => { if (k === 'gebouwen') rebuildPins(); });
   // ontwerppagina's (design/18_bekende-gebouwen.html) sturen de app in een iframe: stijl bekende gebouwen proberen (niet bewaren), naar een gebouw vliegen
-  addEventListener('message', e => { const d = e.data || {}; if (d.h3d === 'lm') H3D.setLmStyle(d.v, true); if (d.h3d === 'biz') H3D.setBiz(d.v, d.fade, true); if (d.h3d === 'gev') H3D.setGev(d.v, d.dak, true); if (d.h3d === 'sky') H3D.setSky?.(d.v, true); if (d.h3d === 'nacht') H3D.setNacht?.(d.v, true); if (d.h3d === 'light') H3D.setLight(d.v, true); if (d.h3d === 'won') H3D.setWon?.(d.v, true); if (d.h3d === 'season') H3D.setSeason?.(d.v, true); if (d.h3d === 'drive') { if (d.v) { const t = H3D.controls.target; H3D.drive?.start?.({ x: t.x, z: t.z }); } else H3D.drive?.stop?.(); } if (d.h3d === 'fly') H3D.flyTo(d.x, d.y, { dist: d.dist || 260 }); if (d.h3d === 'goto') { const it = landmarks().find(l => l.id === d.id); if (it) openItem(it); } });
+  addEventListener('message', e => { const d = e.data || {}; if (d.h3d === 'lm') H3D.setLmStyle(d.v, true); if (d.h3d === 'biz') H3D.setBiz(d.v, d.fade, true); if (d.h3d === 'gev') H3D.setGev(d.v, d.dak, true); if (d.h3d === 'sky') H3D.setSky?.(d.v, true); if (d.h3d === 'nacht') H3D.setNacht?.(d.v, true); if (d.h3d === 'light') H3D.setLight(d.v, true); if (d.h3d === 'won') H3D.setWon?.(d.v, true); if (d.h3d === 'season') H3D.setSeason?.(d.v, true); if (d.h3d === 'grond') { if (d.reset) H3D.grondReset?.(); else H3D.grondKleur?.(d.v, !d.save); } if (d.h3d === 'grondlijst') e.source?.postMessage({ h3d: 'grondlijst', v: H3D.grondSoorten?.() || [] }, '*'); if (d.h3d === 'drive') { if (d.v) { const t = H3D.controls.target; H3D.drive?.start?.({ x: t.x, z: t.z }); } else H3D.drive?.stop?.(); } if (d.h3d === 'fly') H3D.flyTo(d.x, d.y, { dist: d.dist || 260 }); if (d.h3d === 'goto') { const it = landmarks().find(l => l.id === d.id); if (it) openItem(it); } });
   res.addEventListener('click', e => {
     const b = e.target.closest('.res'); if (!b) return;
     if (b.dataset.era) setEra(eraHit);
