@@ -2,7 +2,7 @@
 // Stap 1: diepte vanuit de zon (vak + rand, 2048²). Stap 2: van bovenaf → per texel zon zichtbaar + hoogte bovenste oppervlak.
 // Stap 3: contactschaduw uit hoogteverschillen rondom (tussendoel midRT). Stap 4: oplossen naar 'onder' en 'boven' (3×3 rondom: laagste/hoogste
 // oppervlak) → atlasplek (r AO onder · g AO boven · b zon onder · a zon boven). Shaders lezen dat met één lineaire lezing (app.js BAKE_GLSL).
-// Alleen in iso, alleen bij stilstand, 1 vak per tik (dichtbij eerst). Zon staat vast (H.SUN_DIR); verandert die → H.rebake().
+// Alleen in iso; stil: 1 vak per tik, bewegen: alleen nieuwe vakken, 1 stap per tik (B1) (dichtbij eerst). Zon staat vast (H.SUN_DIR); verandert die → H.rebake().
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H) return;
   const P = 512, M = 8, PM = P + 2 * M, TX = 1000 / P, DS = 2048, LR = 780; // px/vak, rand (texels), diepte-res, halve breedte zoncamera (m)
@@ -110,44 +110,69 @@
   }
   function freeTargets() { depthRT?.depthTexture.dispose(); depthRT?.dispose(); topRT?.dispose(); midRT?.dispose(); depthRT = topRT = midRT = null; }
 
-  function bakeChunk(c) {
-    const r = H.renderer, scene = H.scene, O = H.areaInfo.origin, sun = H.SUN_DIR.clone().normalize();
-    targets();
-    const cx = c.x0 + 500 - O[0], cz = -(c.y0 + 500 - O[1]);
-    if (!c.terrain.geometry.boundingBox) c.terrain.geometry.computeBoundingBox();
-    const bb = c.terrain.geometry.boundingBox, cy = (bb.min.y + bb.max.y) / 2;
-    // tijdelijk: alles wat schaduw werpt volledig (alle muren, alle bomen), geen lijntjes/selectie/lucht; schaduwkaart niet meenemen
+  // B1: bakken in 3 stappen (1 diepte · 2 bovenaanzicht · 3 AO + atlas). Stil: alle stappen achter elkaar (zoals voorheen);
+  // tijdens bewegen één stap per tik, zodat een nieuw vak geen hapering geeft en niet tot stilstand zonder schaduw blijft. ?nob1 = oud (wacht op stilstand)
+  const NOB1 = /[?&]nob1\b/.test(location.search), NOB2 = /[?&]nob2\b/.test(location.search);
+  let job = null; // { c, n: volgende stap, cx, cy, cz, sun }
+  function sceneOn() { // tijdelijk: alles wat schaduw werpt volledig (alle muren, alle bomen), geen lijntjes/selectie/lucht; schaduwkaart niet meenemen
+    const r = H.renderer, scene = H.scene;
     const hid = H.overlayObjs().filter(o => o.visible); scene.traverse(o => { if ((o.isLine || o.isPoints || o.isSprite) && o.visible) hid.push(o); });
     for (const o of hid) o.visible = false;
     const trees = []; for (const k of H.chunks.values()) for (const im of k.trees || []) { trees.push([im, im.count, im.geometry]); im.count = im.full; }
     H.allWalls(true);
     const st = { rt: r.getRenderTarget(), ac: r.autoClear, bg: scene.background, fog: scene.fog, sm: r.shadowMap.needsUpdate, cc: r.getClearColor(new THREE.Color()), ca: r.getClearAlpha() };
     r.shadowMap.needsUpdate = false; scene.background = null; scene.fog = null; r.setClearColor(0x000000, 0); r.autoClear = true;
-    // 1 · diepte vanuit de zon
-    lightCam.position.set(cx, cy, cz).addScaledVector(sun, 4000); lightCam.lookAt(cx, cy, cz); lightCam.updateMatrixWorld(); lightCam.updateProjectionMatrix();
-    scene.overrideMaterial = depthMat; r.setRenderTarget(depthRT); r.render(scene, lightCam);
-    // 2 · van bovenaf: zon zichtbaar + hoogte
-    topMat.uniforms.uLVP.value.multiplyMatrices(lightCam.projectionMatrix, lightCam.matrixWorldInverse); topMat.uniforms.uSun.value.copy(sun);
-    topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
-    scene.overrideMaterial = topMat; r.setRenderTarget(topRT); r.render(scene, topCam);
-    scene.overrideMaterial = null;
+    return () => {
+      r.setRenderTarget(st.rt); r.autoClear = st.ac; r.setClearColor(st.cc, st.ca); r.shadowMap.needsUpdate = st.sm; scene.background = st.bg; scene.fog = st.fog;
+      for (const [im, n, g] of trees) { im.count = n; im.geometry = g; }
+      for (const o of hid) o.visible = true;
+      H.allWalls(false);
+    };
+  }
+  function startJob(c) {
+    const O = H.areaInfo.origin;
+    targets();
+    if (!c.terrain.geometry.boundingBox) c.terrain.geometry.computeBoundingBox();
+    const bb = c.terrain.geometry.boundingBox;
+    job = { c, n: 1, cx: c.x0 + 500 - O[0], cy: (bb.min.y + bb.max.y) / 2, cz: -(c.y0 + 500 - O[1]), sun: H.SUN_DIR.clone().normalize() };
+  }
+  // één stap van job; geeft bij de laatste stap 'fresh' terug (true/false), anders undefined
+  function stepJob(all) {
+    const r = H.renderer, scene = H.scene, { c, cx, cy, cz, sun } = job;
+    if (job.n <= 2) {
+      const back = sceneOn(); let did = false;
+      if (job.n === 1) { // 1 · diepte vanuit de zon
+        lightCam.position.set(cx, cy, cz).addScaledVector(sun, 4000); lightCam.lookAt(cx, cy, cz); lightCam.updateMatrixWorld(); lightCam.updateProjectionMatrix();
+        scene.overrideMaterial = depthMat; r.setRenderTarget(depthRT); r.render(scene, lightCam); job.n = 2; did = true;
+      }
+      if (job.n === 2 && (all || !did)) { // 2 · van bovenaf: zon zichtbaar + hoogte
+        topMat.uniforms.uLVP.value.multiplyMatrices(lightCam.projectionMatrix, lightCam.matrixWorldInverse); topMat.uniforms.uSun.value.copy(sun);
+        topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
+        scene.overrideMaterial = topMat; r.setRenderTarget(topRT); r.render(scene, topCam); job.n = 3;
+      }
+      scene.overrideMaterial = null; back();
+      if (!all) return;
+    }
+    const st = { rt: r.getRenderTarget(), ac: r.autoClear };
     // 3 · contactschaduw per texel → midRT
-    r.setRenderTarget(midRT); r.render(aoScene, aoCam);
+    r.autoClear = true; r.setRenderTarget(midRT); r.render(aoScene, aoCam);
     // 4 · onder/boven oplossen → atlasplek (alleen dat stuk, rest van de atlas blijft)
     const [sx, sy] = slot.get(c.i + '_' + c.j);
     resMat.uniforms.uOff.value.set(sx * P, sy * P);
     atlas.viewport.set(sx * P, sy * P, P, P); atlas.scissor.set(sx * P, sy * P, P, P); atlas.scissorTest = true;
     r.autoClear = false; r.setRenderTarget(atlas); r.render(resScene, aoCam);
-    // terugzetten
-    r.setRenderTarget(st.rt); r.autoClear = st.ac; r.setClearColor(st.cc, st.ca); r.shadowMap.needsUpdate = st.sm; scene.background = st.bg; scene.fog = st.fog;
-    for (const [im, n, g] of trees) { im.count = n; im.geometry = g; }
-    for (const o of hid) o.visible = true;
-    H.allWalls(false);
+    r.setRenderTarget(st.rt); r.autoClear = st.ac;
+    job = null;
     const i = Math.round(c.x0 / 1000) - grid.i0, j = Math.round(c.y0 / 1000) - grid.j0, k = (j * grid.ni + i) * 4;
     const fresh = idxData[k + 2] !== 255; // opnieuw bakken (rebake): niet nog eens infaden
     idxData[k] = sx; idxData[k + 1] = sy; idxData[k + 2] = 255; if (fresh) { idxData[k + 3] = 0; if (!c.growWait) fadeIn(k, c.growing ? H.GROW_S : FADE); } idx.needsUpdate = true; // wacht het vak nog onder de wolken: infaden bij 'growstart'
     H.U.uBk.value = atlas.texture;
     if (fresh) H.emit('baked', c);
+    // B2: vak komt later bij (na de eerste ronde) → gebakken buren missen zijn schaduw/AO aan de rand → buren opnieuw (bij stilstand, geen infaden). ?nob2 = oud
+    if (fresh && H.bakeReady === true && !NOB2) for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      const b = H.chunks.get((c.i + di) + '_' + (c.j + dj));
+      if (b && b !== c && b.mesh && baked.has(b) && !queue.includes(b)) queue.push(b);
+    }
     return fresh;
   }
   let rbN = 0;
@@ -171,30 +196,38 @@
   }
   function tick() {
     timer = 0;
-    if (!queue.length) return;
+    if (!queue.length && !job) return;
     if (H.U.uIso.value < 0.5) return; // alleen in iso nodig; bij terugkeer in iso gaat het verder (frame-event)
-    if (H.moving() && !H.intro?.()) { timer = setTimeout(tick, 300); return; } // intro: onder de wolken mag het
-    const t = H.controls?.target;
-    if (t) queue.sort((a, b) => (b.growWait ? 1 : 0) - (a.growWait ? 1 : 0) || H.chunkDist(a, t) - H.chunkDist(b, t)); // wachtende vakken (onder de wolken) eerst
-    const c = queue.shift();
-    baked.add(c); const fresh = bakeChunk(c); // eerst toevoegen: 'baked' kan via laden.js meteen 'growstart' geven
+    const mv = H.moving() && !H.intro?.(); // intro: onder de wolken mag het
+    if (mv && NOB1) { timer = setTimeout(tick, 300); return; }
+    if (!job) {
+      const t = H.controls?.target;
+      if (t) queue.sort((a, b) => (b.growWait ? 1 : 0) - (a.growWait ? 1 : 0) || H.chunkDist(a, t) - H.chunkDist(b, t)); // wachtende vakken (onder de wolken) eerst
+      if (mv && !queue.some(c => !baked.has(c))) { timer = setTimeout(tick, 300); return; } // bewegen: alleen nieuwe vakken, herbakken wacht op stilstand
+      const c = mv ? queue.find(c => !baked.has(c)) : queue[0];
+      queue.splice(queue.indexOf(c), 1);
+      baked.add(c); startJob(c); // eerst toevoegen: 'baked' kan via laden.js meteen 'growstart' geven
+    }
+    const fresh = stepJob(!mv);
+    if (fresh === undefined) { timer = setTimeout(tick, 60); return; } // bewegen: volgende stap over een paar beelden
     if (!queue.length) { H.bakeReady = true; freeTargets(); }
     // nieuw vak: meteen tekenen (infaden); herbakken: niet na elk vak een vol beeld (108 × ±50 ms GPU), wel om de 8 en aan het eind
     if (fresh || !queue.length || ++rbN % 8 === 0) H.redraw();
-    if (queue.length) timer = setTimeout(tick, 40);
+    if (queue.length) timer = setTimeout(tick, mv ? 120 : 40);
   }
   function schedule() { if (!timer && queue.length) timer = setTimeout(tick, 200); }
   // opnieuw bakken (laag aan/uit, andere zonrichting): oude kaart blijft zichtbaar tot het vak vervangen is
   H.rebake = () => { if (!atlas) return; queue = [...H.chunks.values()].filter(c => c.mesh); schedule(); };
   let ready = false;
   H.bakeCan = () => ready || (ready = init()); // app.js growGate: kan er gebakken worden → panden wachten onder de wolken op hun schaduw
-  H.isBaked = c => baked.has(c);
+  H.isBaked = c => baked.has(c) && job?.c !== c; // B1: half gebakken telt nog niet
   // per vak zodra de panden gebouwd zijn (bakken tekent ze op volle hoogte, ook als ze nog niet gegroeid zijn); onthullen wacht op 'baked' (iso/laden.js)
   H.on('chunk', c => { if (!H.bakeCan()) return; if (!queue.includes(c)) queue.push(c); schedule(); });
   // groeien begint (vak onthuld): schaduw komt in dezelfde tijd op
   H.on('growstart', c => { if (!ready || !baked.has(c)) return; const k = ((Math.round(c.y0 / 1000) - grid.j0) * grid.ni + Math.round(c.x0 / 1000) - grid.i0) * 4; fadeIn(k, H.GROW_S); });
   H.on('unchunk', c => { // B3: vak ontladen
     const qi = queue.indexOf(c); if (qi >= 0) queue.splice(qi, 1);
+    if (job?.c === c) job = null;
     if (!baked.delete(c) || !idxData) return;
     const k = ((Math.round(c.y0 / 1000) - grid.j0) * grid.ni + Math.round(c.x0 / 1000) - grid.i0) * 4;
     fading.delete(k); idxData[k + 2] = 0; idxData[k + 3] = 0; idx.needsUpdate = true; // plek in de atlas blijft; bij herladen weer vers (fresh → 'baked')

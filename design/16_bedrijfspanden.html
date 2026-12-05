@@ -77,7 +77,7 @@ let AREA; const RAW = [];
 const H3D = { area: a => { AREA = a; }, pois: () => {}, chunk: (h, b64) => RAW.push([h, b64]) };
 </script>
 <script src="../data/area.js"></script>
-<script src="../data/props.js"></script>
+<script src="../data/props.js" onerror="this.remove()"></script>
 <script src="../data/tiles/c_197_317.js"></script>
 <script src="../data/tiles/c_198_317.js"></script>
 <script src="../data/tiles/c_199_317.js"></script>
@@ -435,7 +435,7 @@ function leafMat(cols) {
   return m;
 }
 function buildTrees(cens) {
-  const T = H3D_DATA.props.trees, L = [];
+  const T = window.H3D_DATA?.props?.trees || [], L = []; // B5: data/props.js staat in prullenbak/data-oud
   for (let k = 0; k < T.length; k += 4) if (cens.some(c => Math.abs(T[k] - c[0]) < 700 && Math.abs(T[k + 1] - c[1]) < 700)) L.push([T[k], T[k + 1], T[k + 2], T[k + 3] || 9]);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.2, 1, 6), new THREE.MeshLambertMaterial({ color: '#6b4a36' }), L.length);

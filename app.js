@@ -710,7 +710,17 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     // aGrow weg (4 B/hoekpunt): shader leest dan 0 = staat al. aGBase (voet) blijft: daglicht-ramen in ANIME_WALL rekenen ermee (weg = ramen weg na groeien)
     const g = c.mesh && c.mesh.geometry;
     if (g && g.attributes.aGrow) { g.deleteAttribute('aGrow'); g.dispose(); }
-    chunkMarks(c); emit('grown', c);
+    if (NOA3) { chunkMarks(c); emit('grown', c); return; }
+    // A3: werk na het groeien (plekken koppelen, woning/daken/dakdetail/bake via 'grown') niet in één beeld maar per taak, ±6 ms per beeld (?noA3 = oud)
+    if (!('grown' in TL)) TL.grown = performance.now();
+    grownQ.push([c, chunkMarks]); for (const fn of H.listeners.grown || []) grownQ.push([c, fn]);
+  }
+  const NOA3 = QS.has('noA3'), grownQ = [];
+  function runGrownQ() {
+    const t0 = performance.now();
+    do { const [c, fn] = grownQ.shift(); if (H.chunks.get(c.i + '_' + c.j) === c) fn(c); } // intussen ontladen → overslaan
+    while (grownQ.length && performance.now() - t0 < 6);
+    redraw();
   }
 
   // ---------- Kaarttegels op het terrein: detail naar afstand ----------
@@ -1725,6 +1735,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
 
   // ---------- Plekken ↔ panden: het pand licht op in de kleur van de categorie ----------
   // Koppelen gebeurt hier (niet bij het bouwen): punt in dakvlak, anders dichtstbijzijnde pand ≤ LINK_MAX m.
+  const NOA1 = QS.has('noA1');
   const LINK_MAX = 15, LINK_MARGIN = 150; // marge: pand hoort bij het vak van zijn midden, kan over de rand steken
   const marks = new Map();      // sleutel → { key, x, y, color, best: { d, c, b } }
   const byBuilding = new Map(); // 'i_j:b' → [sleutels], volgorde = voorrang
@@ -1819,7 +1830,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     }
   }
   const near = (c, m) => m.x > c.x0 - LINK_MARGIN && m.x < c.x0 + area.km + LINK_MARGIN && m.y > c.y0 - LINK_MARGIN && m.y < c.y0 + area.km + LINK_MARGIN;
-  function chunkMarks(c) { let hit = false; for (const m of marks.values()) if (near(c, m)) { linkIn(c, m); hit = true; } if (hit) rebuildHighlights(); }
+  function chunkMarks(c) { c.marked = true; let hit = false; for (const m of marks.values()) if (near(c, m)) { linkIn(c, m); hit = true; } if (hit) rebuildHighlights(); }
   // lijst [{ key, x, y, color }] — eerste in de lijst wint als meerdere plekken in één pand zitten
   H.setMarks = list => {
     const old = marks, next = new Map();
@@ -1941,6 +1952,8 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
       return { linked: true, w: new THREE.Vector3((bb[o] + bb[o + 2]) / 2, bb[o + 4], (bb[o + 1] + bb[o + 3]) / 2) };
     }
     if (!H.chunks.has(Math.floor(m.x / area.km) + '_' + Math.floor(m.y / area.km))) return null;
+    // A1: niet eerst op de grond zetten en daarna naar een dak laten springen: wachten tot elk geladen vak in de buurt zijn panden heeft (?noA1 = oud)
+    if (!NOA1) for (const c of H.chunks.values()) if (!c.marked && near(c, m)) return null;
     return { linked: false, w: toWorld(m.x, m.y) };
   };
   // pand van plek `key` selecteren (knippert)
@@ -2820,6 +2833,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
       const t = nowS(); GU.uGT.value = t; GU.uGOn.value = 1; dirty = full = true;
       for (const c of growing) if (t >= c.growEnd) growDone(c);
     } else if (GU.uGOn.value && !growWaitN) { GU.uGOn.value = 0; dirty = full = true; }
+    if (grownQ.length) runGrownQ();
     { const e = GU.uEra.value; if (e.z !== eraGoal) { const st = Math.min(0.05, (now - (eraT || now)) / 1000) / ERA_T; e.z = eraGoal ? Math.min(1, e.z + st) : Math.max(0, e.z - st); dirty = full = true; if (e.z === eraGoal) shadowDirty = true; } eraT = now; }
     if (treeFadeEnd) { const t = nowS(); TREE_U.uTT.value = Math.min(t, treeFadeEnd); dirty = full = true; if (t >= treeFadeEnd) treeFadeEnd = 0; }
     if (selMesh) { // knipperen: 3 s, daarna rustig

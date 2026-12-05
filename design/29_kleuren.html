@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zuid-Limburg 3D · 29 kleuren</title>
+<style>
+  :root { --paper: #fbf8f2; --paper2: #f1ece2; --ink: #2b2620; --ink2: #6f665b; --line: #e2d9ca; --accent: #c2410c; --sans: system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --paper: #24211d; --paper2: #2e2a25; --ink: #f1ebe1; --ink2: #b3a898; --line: #3d3832; --accent: #fb923c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper2); color: var(--ink); font: 14px/1.4 var(--sans); height: 100vh; overflow: hidden; display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 54px; }
+  aside { grid-row: 1; overflow: auto; padding: 14px 14px 20px; border-right: 1px solid var(--line); background: var(--paper); }
+  h1 { font: 600 17px var(--sans); margin: 0 0 4px; }
+  .sub { color: var(--ink2); font-size: 12.5px; margin: 0 0 4px; }
+  .sec { margin-top: 16px; }
+  .sec h2 { font: 600 11.5px var(--sans); text-transform: uppercase; letter-spacing: .07em; color: var(--ink2); margin: 0 0 6px; }
+  .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .row button { font: 600 13px var(--sans); padding: 7px 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--paper2); color: var(--ink); cursor: pointer; }
+  .row button.on { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .row button:disabled { visibility: hidden; }
+  .what { margin-top: 5px; font-size: 12.5px; min-height: 2.6em; }
+  .what b { display: block; }
+  .what span { color: var(--ink2); }
+  .sw { display: flex; height: 10px; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .sw i { flex: 1; }
+  .view { grid-row: 1; position: relative; overflow: hidden; }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #vig { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
+  .hint { position: absolute; left: 12px; top: 12px; background: var(--paper); color: var(--ink2); border-radius: 8px; padding: 4px 10px; font-size: 12.5px; box-shadow: 0 1px 4px #0002; }
+  .hint b { color: var(--ink); }
+  .cmp { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: #2b2620; color: #fff; border-radius: 99px; padding: 5px 14px; font: 600 13px var(--sans); display: none; }
+  body.cur .cmp { display: block; }
+  .bar { grid-column: 1 / -1; background: var(--paper); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+  .bar .txt { flex: 1; font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar button { font: 600 13px var(--sans); border-radius: 9px; padding: 8px 14px; border: 1px solid var(--line); background: var(--paper2); color: var(--ink); cursor: pointer; user-select: none; }
+  .bar button.pri { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>29 · Kleuren</h1>
+  <p class="sub">Voorbeeldstraatje (geen echte kaart): klik een nummer, het verandert meteen. 0 = zoals de app nu is. Mengen mag.</p>
+  <div id="secs"></div>
+</aside>
+<div class="view">
+  <canvas id="c"></canvas><div id="vig"></div>
+  <div class="hint">Houd <b>spatie</b> ingedrukt (of de knop onderaan) = huidig · slepen = schuiven · scrollen = zoom</div>
+  <div class="cmp">0 · HUIDIG</div>
+</div>
+<div class="bar"><span class="txt" id="txt"></span><button id="hold">Houd vast: huidig</button><button id="reset">↺ Alles 0</button><button id="copy" class="pri">📋 Kopieer</button></div>
+<script src="../vendor/three.js"></script>
+<script>window.THREE || document.write('<script src="https://unpkg.com/three@0.160.0/build/three.min.js"><\/script>')</script>
+<script>
+const $ = id => document.getElementById(id);
+// ---- huidige waarden uit de app (app.js R_OLD/R_MID/R_NEW ±1364, W_BRICK ±1362, ISO_L.B ±1637, iso/sky.js TILT.vig) ----
+const CUR = { rOld: ['#a8463a', '#b5503d', '#93412f'], rMid: ['#d06a3e', '#de7c48', '#c75f38'], rNew: ['#454952', '#5a616c', '#6f7378'],
+  wBrick: ['#c4836a', '#b5745c', '#d59c7e', '#ead8c2', '#e4cfae', '#c99a7c'], amb: 1, vig: 1, hor: '#e3edf3', zen: '#7fb0e6' };
+const h2r = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+const r2h = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+const r2l = ([r, g, b]) => { const M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2; let h = 0, s = 0; if (M > m) { const d = M - m; s = l > 0.5 ? d / (2 - M - m) : d / (M + m); h = M === r ? (g - b) / d + (g < b ? 6 : 0) : M === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s, l]; };
+const l2r = ([h, s, l]) => { h = ((h % 360) + 360) % 360; const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0), f(8), f(4)]; };
+const hsl = (hex, dh = 0, ks = 1, dl = 0) => { const [h, s, l] = r2l(h2r(hex)); return r2h(l2r([h + dh, Math.min(1, s * ks), Math.max(0, Math.min(1, l + dl))])); };
+const mix = (a, b, t) => { const x = h2r(a), y = h2r(b); return r2h(x.map((v, i) => v + (y[i] - v) * t)); };
+const toward = (L, c, t) => L.map(h => mix(h, c, t));
+
+// ---- opties per onderdeel (0 = huidig) ----
+const SECS = [
+  { id: 'dak', n: 'Daken', opts: [
+    { n: 'Huidig', d: 'Rood (oud) · oranje (midden) · blauwgrijs (nieuw).', v: {} },
+    { n: 'Rustig', d: 'Minder verzadigd, tinten dichter bij elkaar.', v: { rOld: toward(CUR.rOld.map(c => hsl(c, 0, 0.75)), '#a24c3c', 0.5), rMid: toward(CUR.rMid.map(c => hsl(c, -4, 0.72)), '#c46a45', 0.5), rNew: toward(CUR.rNew, '#565b63', 0.5) } },
+    { n: 'Lei', d: 'Oude daken leigrijs-blauw, midden gedempt rood.', v: { rOld: ['#4f5866', '#5d6674', '#454d59'], rMid: CUR.rMid.map(c => hsl(c, -8, 0.7, -0.04)) } },
+    { n: 'Terracotta', d: 'Pannen oranjer, nieuwbouw warmgrijs.', v: { rOld: CUR.rOld.map(c => hsl(c, 6, 1.05)), rMid: CUR.rMid.map(c => hsl(c, 4, 1.08, -0.02)), rNew: ['#5a524c', '#6b625b', '#7a716a'] } },
+    { n: 'Speelgoed', d: 'Helderder, wijken duidelijker uit elkaar.', v: { rOld: CUR.rOld.map(c => hsl(c, -4, 1.2, 0.02)), rMid: CUR.rMid.map(c => hsl(c, 6, 1.15, 0.03)), rNew: CUR.rNew.map(c => hsl(c, 0, 1, -0.05)) } },
+  ] },
+  { id: 'gevel', n: 'Gevels (baksteen)', opts: [
+    { n: 'Huidig', d: 'Zes baksteentinten, van rood tot zandkleur.', v: {} },
+    { n: 'Rustig', d: 'Naar één warme baksteen.', v: { wBrick: toward(CUR.wBrick.map(c => hsl(c, 0, 0.8)), '#c99479', 0.45) } },
+    { n: 'Mergel', d: 'Deels lichte mergel/wit, streekeigen.', v: { wBrick: ['#c4836a', '#e8dcc0', '#d8c79f', '#efe6d2', '#b5745c', '#e2d3b0'] } },
+    { n: 'Zonnig', d: 'Warmer en iets lichter.', v: { wBrick: CUR.wBrick.map(c => hsl(c, 4, 1.1, 0.02)) } },
+    { n: 'Licht', d: 'Alles lichter: daken springen eruit.', v: { wBrick: CUR.wBrick.map(c => hsl(c, 0, 0.9, 0.07)) } },
+  ] },
+  { id: 'sch', n: 'Schaduwdiepte', opts: [
+    { n: 'Huidig', d: 'Zachte schaduw (ambI 0,62).', v: {} },
+    { n: 'Iets dieper', d: 'Hemellicht −15%.', v: { amb: 0.85 } },
+    { n: 'Diep', d: 'Hemellicht −30%: duidelijke donkere kant.', v: { amb: 0.7 } },
+    { n: 'Lichter', d: 'Hemellicht +15%: luchtiger.', v: { amb: 1.15 } },
+    null,
+  ] },
+  { id: 'vig', n: 'Vignet (rand)', opts: [
+    { n: 'Huidig', d: 'Warme zachte rand.', v: {} },
+    { n: 'Uit', d: 'Geen rand.', v: { vig: 0 } },
+    { n: 'Half', d: 'Nog net een rand.', v: { vig: 0.5 } },
+    { n: 'Sterk', d: 'Diorama-gevoel.', v: { vig: 1.8 } },
+    null,
+  ] },
+  { id: 'lucht', n: 'Lucht', opts: [
+    { n: 'Huidig', d: 'Bleek naar helder blauw.', v: {} },
+    { n: 'Zomerblauw', d: 'Dieper blauw bovenin.', v: { hor: '#dfeaf4', zen: '#5a94dc' } },
+    { n: 'Warme nevel', d: 'Perzik aan de horizon.', v: { hor: '#f3e2cc', zen: '#8fb2dc' } },
+    { n: 'Papier', d: 'Bijna kleurloos.', v: { hor: '#f1ede4', zen: '#c9d3dc' } },
+    null,
+  ] },
+];
+const pick = Object.fromEntries(SECS.map(s => [s.id, 0]));
+let showCur = false;
+const pal = () => showCur ? { ...CUR } : Object.assign({ ...CUR }, ...SECS.map(s => s.opts[pick[s.id]].v));
+const swatch = (s, o) => { const p = Object.assign({ ...CUR }, o.v);
+  return s.id === 'dak' ? [...p.rOld, ...p.rMid, ...p.rNew] : s.id === 'gevel' ? p.wBrick : s.id === 'lucht' ? [p.zen, mix(p.zen, p.hor, 0.5), p.hor] : null; };
+
+function drawUI() {
+  $('secs').innerHTML = SECS.map(s => { const o = s.opts[pick[s.id]], sw = swatch(s, o);
+    return `<div class="sec"><h2>${s.n}</h2><div class="row">${s.opts.map((x, i) => `<button data-s="${s.id}" data-i="${i}" class="${pick[s.id] === i ? 'on' : ''}"${x ? '' : ' disabled'} title="${x?.n || ''}">${i}</button>`).join('')}</div>
+      <div class="what"><b>${pick[s.id]} · ${o.n}</b><span>${o.d}</span>${sw ? `<div class="sw">${sw.map(c => `<i style="background:${c}"></i>`).join('')}</div>` : ''}</div></div>`; }).join('');
+  const ch = SECS.filter(s => pick[s.id]);
+  $('txt').textContent = ch.length ? 'Keuze: ' + ch.map(s => `${s.n} ${pick[s.id]} · ${s.opts[pick[s.id]].n}`).join(' | ') : 'Alles 0 · Huidig.';
+}
+$('secs').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; pick[b.dataset.s] = +b.dataset.i; drawUI(); apply(); });
+
+// ---- 3D-straatje (iso, 2:1) ----
+const cv = $('c'), R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+R.setPixelRatio(Math.min(2, devicePixelRatio)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -500, 500);
+const D = 140; cam.position.set(D, D * Math.tan(26.57 * Math.PI / 180) * Math.SQRT2, D); cam.lookAt(0, 0, 0); let zoom = 1, pan = new THREE.Vector3();
+const hemi = new THREE.HemisphereLight('#e6e6e6', '#d4d0c8', 1); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#ffffff', 2.4); sun.position.set(-50, 60, 30); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 300 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.3; scene.add(sun);
+const lam = c => new THREE.MeshLambertMaterial({ color: c });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), lam('#bcc79a')); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const asph = lam('#8c8a86'), walk = lam('#cfc6b8');
+const addBox = (w, h, d, x, y, z, m, cast = true) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = cast; b.receiveShadow = true; scene.add(b); return b; };
+// straten: raster met blokken van 34 m
+const B = 34, N = 4, S = 9, span = N * B + (N + 1) * S, o0 = -span / 2;
+for (let k = 0; k <= N; k++) { const p = o0 + k * (B + S) + S / 2; addBox(span, 0.1, S - 3, 0, 0.05, p, asph, false); addBox(S - 3, 0.1, span, p, 0.06, 0, asph, false); addBox(span, 0.08, S, 0, 0.02, p, walk, false); addBox(S, 0.08, span, p, 0.03, 0, walk, false); }
+// huizen: oud in het midden, midden-ring, nieuw aan de rand
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const roofs = [], walls = [], flats = [];
+function gable(w, d, h) { const s = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
+  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; }
+for (let bi = 0; bi < N; bi++) for (let bj = 0; bj < N; bj++) {
+  const cx = o0 + S + bi * (B + S) + B / 2, cz = o0 + S + bj * (B + S) + B / 2, r = Math.hypot(bi - 1.5, bj - 1.5);
+  const age = r < 1 ? 'rOld' : r < 2 ? 'rMid' : 'rNew';
+  if (age === 'rNew' && (bi + bj) % 3 === 0) { // flat met plat dak
+    const h = 10 + rnd() * 8; addBox(B - 6, h, B - 10, cx, h / 2, cz, null).userData = { k: 'wall', i: Math.floor(rnd() * 6) };
+    const t = addBox(B - 6, 0.4, B - 10, cx, h + 0.2, cz, null); t.userData = { k: 'roof', a: 'rNew', i: Math.floor(rnd() * 3) }; continue; }
+  for (const side of [-1, 1]) { let x = cx - B / 2 + 1;
+    while (x < cx + B / 2 - 4) { const w = 5 + Math.floor(rnd() * 3), d = 9, h = age === 'rOld' ? 7 + rnd() * 2 : 5.5 + rnd() * 1.5, z = cz + side * (B / 2 - d / 2 - 1);
+      if (x + w > cx + B / 2 - 1) break;
+      const wall = addBox(w - 0.2, h, d, x + w / 2, h / 2, z, null); wall.userData = { k: 'wall', i: Math.floor(rnd() * 6) };
+      const rf = new THREE.Mesh(gable(d + 0.6, w - 0.2, age === 'rNew' ? 2.5 : 4), null); rf.rotation.y = Math.PI / 2; rf.position.set(x + w / 2, h, z);
+      rf.castShadow = rf.receiveShadow = true; rf.userData = { k: 'roof', a: age, i: Math.floor(rnd() * 3) }; scene.add(rf);
+      x += w; } }
+  for (let t = 0; t < 3; t++) { const tr = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), lam('#6f8f4e')); tr.position.set(cx - 8 + t * 8, 3.2, cz); tr.castShadow = true; scene.add(tr); }
+}
+const MATS = new Map(), matOf = c => { let m = MATS.get(c); if (!m) MATS.set(c, m = lam(c)); return m; };
+function apply() {
+  const p = pal();
+  scene.traverse(o => { const u = o.userData; if (u.k === 'roof') o.material = matOf(p[u.a][u.i]); else if (u.k === 'wall') o.material = matOf(p.wBrick[u.i]); });
+  hemi.intensity = 0.62 * 2.6 * p.amb; // ambI 0,62 · zelfde verhouding als de app (benadering)
+  cv.parentElement.style.background = `linear-gradient(${p.zen}, ${p.hor} 70%)`;
+  const v = Math.min(1, 0.22 * 2 * p.vig); // iso/sky.js: rand × mix(1, (0.72,0.62,0.52), smoothstep(.25,.75,r)·uVig·2)
+  $('vig').style.background = `radial-gradient(ellipse 100% 80% at center, #fff 25%, ${mix('#ffffff', '#b89e85', v)} 75%)`;
+  document.body.classList.toggle('cur', showCur);
+  draw();
+}
+function draw() {
+  const w = cv.clientWidth, h = cv.clientHeight; R.setSize(w, h, false);
+  const s = 95 / zoom; cam.left = -s * w / h; cam.right = s * w / h; cam.top = s; cam.bottom = -s; cam.updateProjectionMatrix();
+  R.render(scene, cam);
+}
+// slepen = schuiven, scrollen = zoom
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return; const k = 2 * 95 / zoom / cv.clientHeight, dx = (e.clientX - drag[0]) * k, dy = (e.clientY - drag[1]) * k; drag = [e.clientX, e.clientY];
+  const r = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 0), u = new THREE.Vector3(-r.z, 0, r.x).normalize(); cam.position.addScaledVector(r, -dx).addScaledVector(u, -dy * 2); draw(); });
+cv.addEventListener('pointerup', () => { drag = null; });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.5, Math.min(4, zoom * Math.exp(-e.deltaY * 0.0012))); draw(); }, { passive: false });
+addEventListener('resize', draw);
+// huidig vergelijken: spatie of knop ingedrukt houden
+const hold = on => { if (showCur === on) return; showCur = on; apply(); };
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); hold(true); } });
+addEventListener('keyup', e => { if (e.code === 'Space') hold(false); });
+$('hold').addEventListener('pointerdown', () => hold(true)); addEventListener('pointerup', () => hold(false));
+$('reset').onclick = () => { for (const k in pick) pick[k] = 0; drawUI(); apply(); };
+$('copy').onclick = () => { const P = Object.assign({}, ...SECS.map(s => s.opts[pick[s.id]].v));
+  const t = `Kleuren (design/29): ${SECS.map(s => `${s.n} ${pick[s.id]} · ${s.opts[pick[s.id]].n}`).join(' | ')}\nPAL = ${JSON.stringify(P)};`;
+  (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => { $('txt').textContent = 'Gekopieerd: plak het in de chat.'; }, () => prompt('Kopieer deze tekst:', t)); };
+drawUI(); apply();
+</script>
+</body>
+</html>
