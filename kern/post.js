@@ -116,7 +116,7 @@ function draw(fullDraw = true) {
       uniforms: { tC: { value: useMRT ? rtC.texture[0] : rtC.texture }, tN: { value: rtN.texture }, tSky: { value: skyTex }, tGlow: { value: null }, uGlowK: { value: 1.6 }, uMrt: { value: useMRT ? 1 : 0 }, uPd: { value: 0 }, uFog: { value: new THREE.Vector2() }, tD: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uRes: { value: new THREE.Vector2() }, uW: { value: 2 }, uDk: { value: 0 }, uK: { value: 0.85 }, uInk: { value: H.isoColors.ink }, uLine: U.uLine, uFilm: U.uFilm, uSat: U.uSat, uCon: U.uCon, uBri: U.uBri, uWarm: U.uWarm, uVib: U.uVib, uPost: { value: 0 }, uDbg: DBG_U,
         uSkyS: U.uSkyS, uSkyT: { value: 0 }, uCamR: { value: new THREE.Matrix3() }, uTanF: { value: new THREE.Vector2(1, 1) }, uSkL: U.uL, uSkH: U.uHor, uSkZ: U.uZen, uSkSun: U.uSunC, uSkN: U.uNight },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tC, tD, tSky${GLOW4 ? ', tGlow' : ''}; uniform highp sampler2D tN, tDN; uniform vec2 uRes; uniform float uW, uDk, uK, uDyn, uMrt, uLine, uFilm, uPd, uGlowK, uSat, uCon, uBri, uWarm, uVib, uPost; uniform vec2 uFog; uniform vec3 uInk; uniform vec2 uDbg;
+      fragmentShader: H.mp(`varying vec2 vUv; uniform sampler2D tC, tD, tSky${GLOW4 ? ', tGlow' : ''}; uniform highp sampler2D tN, tDN; uniform vec2 uRes; uniform float uW, uDk, uK, uDyn, uMrt, uLine, uFilm, uPd, uGlowK, uSat, uCon, uBri, uWarm, uVib, uPost; uniform vec2 uFog; uniform vec3 uInk; uniform vec2 uDbg;
           ${NRM_GLSL}
           ${SKY_DOME}
           ivec2 tq(highp sampler2D t, vec2 o) { return clamp(ivec2(gl_FragCoord.xy + o), ivec2(0), textureSize(t, 0) - 1); } // exacte pixel (vUv+o/uRes rondde op telefoons af → strepen)
@@ -126,8 +126,8 @@ function draw(fullDraw = true) {
           void main() {
             vec4 c = texture2D(tC, vUv);
             if (uMrt > 0.5 && c.a < 1.0) { c.rgb += skyC(vUv) * (1.0 - c.a); c.a = 1.0; } // MRT: lucht pas hier (achtergrond zou uitvoer 1 vullen)
-            if (uDyn > 0.5) { vec2 s = gFetch(tN, tq(tN, vec2(0.0))).xy, d = gFetch(tDN, tq(tDN, vec2(0.0))).xy; if (d.y > 0.0 && (s.y <= 0.0 || d.y < s.y)) { vec4 dc = texture2D(tD, vUv); c.rgb = mix(c.rgb, dc.rgb, dc.a); } }
-            vec4 n0 = N(vec2(0.0)), a = N(vec2(uW, 0.0)), b = N(vec2(-uW, 0.0)), d = N(vec2(0.0, uW)), e = N(vec2(0.0, -uW));
+            if (uDyn > 0.5) { highp vec2 s = gFetch(tN, tq(tN, vec2(0.0))).xy, d = gFetch(tDN, tq(tDN, vec2(0.0))).xy; if (d.y > 0.0 && (s.y <= 0.0 || d.y < s.y)) { vec4 dc = texture2D(tD, vUv); c.rgb = mix(c.rgb, dc.rgb, dc.a); } }
+            highp vec4 n0 = N(vec2(0.0)), a = N(vec2(uW, 0.0)), b = N(vec2(-uW, 0.0)), d = N(vec2(0.0, uW)), e = N(vec2(0.0, -uW));
             float nd = 4.0 - dot(n0.xyz, a.xyz) - dot(n0.xyz, b.xyz) - dot(n0.xyz, d.xyz) - dot(n0.xyz, e.xyz);
             float dd = abs(a.w + b.w - 2.0 * n0.w) + abs(d.w + e.w - 2.0 * n0.w);
             if (uPd > 0.5) { float zf = 20.0 / max(n0.w, 20.0); dd *= zf * zf; } // rijcamera (perspectief): grond loopt niet-lineair weg
@@ -151,7 +151,7 @@ function draw(fullDraw = true) {
             if (uFog.y > 0.0 && n0.w > 0.0) c.rgb = mix(c.rgb, skyC(vUv), smoothstep(uFog.x, uFog.y, n0.w)); // rijden: mist naar de lucht erachter (verbergt de kijkgrens)
             gl_FragColor = c;
             #include <colorspace_fragment>
-          }`,
+          }`), // 90: main() mediump; diepte (n0…e, s/d) highp
       depthTest: false, depthWrite: false,
     });
     postScene = new THREE.Scene(); postCam = new THREE.Camera();
@@ -167,8 +167,9 @@ function draw(fullDraw = true) {
   post.uniforms.tC.value = useMRT ? rtC.texture[0] : rtC.texture; post.uniforms.tN.value = rtN.texture;
   if (useMRT) { // één render: kleur (uitvoer 0, zonder lucht, leeg = alfa 0) + normaal/diepte (uitvoer 1)
     if (zoomDraw(fullDraw)) return;
-    if (!fullDraw && scrollDraw()) { runPosts(); return; }
-    renderMRT();
+    if (!fullDraw && scrollDraw()) { H.tk?.harvest(); runPosts(); return; }
+    if (H.tk?.draw(fullDraw, drawSoft)) { runPosts(); return; } // 81 (?tk): samengesteld uit tegels (iso/tegelkaart.js)
+    renderMRT(); H.tk?.harvest();
     runPosts(); return;
   }
   renderer.setRenderTarget(rtC); renderer.render(scene, camera);
@@ -183,12 +184,75 @@ function draw(fullDraw = true) {
   renderer.setRenderTarget(null);
   runPosts();
 }
+// ---------- diepte-prepass (?nopre = uit) ----------
+// Iso-scène (renderMRT + scroll-stroken): eerst alleen diepte voor panden (c.mesh, HLOD c.hl) + terrein, dan de gewone kleurpass. Wat erachter ligt
+// (terrein onder panden, achtergevels, bomen/linten erachter) valt dan vóór de dure kleur-shader af (vroege dieptetest) i.p.v. eerst berekend en overschreven.
+// Dieptevariant = kloon van het echte materiaal met dezelfde onBeforeCompile → exact dezelfde vertex-code (groeien, bouwjaarfilter, pand-textuur, muurmasker
+// via groepen); de fragment shader stopt direct na de uitsnede (clipping + diorama-discard), de rest is dode code. Prepass-diepte iets naar achteren
+// (polygonOffset) en kleurpass gewoon LessEqual + depthWrite (geen Equal): afrondingsverschil tussen de twee programma's geeft dan geen gaten (geen invariant nodig).
+// Apple-GPU's (TBDR/HSR) verwerpen bedekte ondoorzichtige fragmenten zelf al → daar vooral extra vertexwerk; meten met ?bench (regel 'prepass', meter P 'diepte').
+const PRE = !QS.has('nopre'), PRE_L = 5, preOf = new WeakMap(), preList = [], PS = { on: PRE, n: 0, tris: 0, lit: false };
+H.preStat = () => PS; // iso/bench.js
+function preFS(s) { // fragment: na de uitsnede-regels (clipping, diorama-discard direct erna) meteen klaar
+  const fs = s.fragmentShader, k = fs.indexOf('#include <clipping_planes_fragment>');
+  if (k < 0) return; // onbekende opbouw: volledige shader (alleen colorWrite uit)
+  let e = fs.indexOf('\n', k); if (e < 0) e = fs.length;
+  for (;;) { const n = fs.indexOf('\n', e + 1); if (n < 0 || !/discard/.test(fs.slice(e + 1, n))) break; e = n; }
+  s.fragmentShader = fs.slice(0, e) + '\n#ifdef gl_FragColor\ngNrm = vec4(0.0);\n#endif\ngl_FragColor = vec4(0.0); return;' + fs.slice(e);
+}
+function preMat(m) { // dieptevariant van m (of null = object niet in de prepass)
+  if (!m || !m.visible || m.transparent || !m.depthWrite || !m.depthTest || m.isShaderMaterial || m.blending !== THREE.NormalBlending && m.blending !== THREE.NoBlending) return null;
+  let d = preOf.get(m);
+  if (d === undefined) {
+    try {
+      d = m.clone(); d.colorWrite = false; d.polygonOffset = true; d.polygonOffsetFactor = 1; d.polygonOffsetUnits = 2;
+      d.onBeforeCompile = (s, r) => { m.onBeforeCompile.call(m, s, r); preFS(s); };
+      d.customProgramCacheKey = () => m.customProgramCacheKey() + '|pre'; d._v = m.version;
+    } catch (e) { d = null; } // bv. userData niet te klonen
+    preOf.set(m, d);
+  }
+  if (d && (d._v !== m.version || d.side !== m.side)) { d._v = m.version; d.side = m.side; d.needsUpdate = true; } // origineel opnieuw gecompileerd (patch, palet …) → mee
+  return d;
+}
+function prePass(cam, label) { // true = diepte staat in het huidige doel (kleurpass daarna zonder wissen)
+  PS.n = 0; PS.tris = 0;
+  if (!PRE || H.hideAll) return false;
+  if (!PS.lit) { scene.traverse(x => { if (x.isLight) x.layers.enable(PRE_L); }); PS.lit = true; } // zelfde lichten → zelfde shader-variant als de kleurpass
+  for (const o of scene.children) {
+    if (o.isLight) { o.layers.enable(PRE_L); continue; }
+    const c = o.userData.chunk;
+    if (!c || !o.isMesh || !o.visible || !(o === c.mesh || o === c.hl || o === c.terrain) || !o.layers.test(cam.layers)) continue;
+    const ms = o.material, ds = Array.isArray(ms) ? ms.map(preMat) : preMat(ms);
+    if (!ds || (Array.isArray(ds) && ds.some(d => !d))) continue;
+    o.userData.preM = ms; o.material = ds; o.layers.enable(PRE_L); preList.push(o);
+    const g = o.geometry; PS.tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+  }
+  if (!preList.length) return false;
+  const su = renderer.shadowMap.needsUpdate, cl = cam.layers.mask, st = renderer.state.buffers;
+  renderer.shadowMap.needsUpdate = false; // schaduwkaart pas in de kleurpass
+  st.color.setMask(true); st.depth.setMask(true); // three wist met het masker van de vorige draw (prepass laat colorWrite uit staan)
+  mq('diepte');
+  try { cam.layers.set(PRE_L); renderer.render(scene, cam); }
+  finally {
+    cam.layers.mask = cl; renderer.shadowMap.needsUpdate = su;
+    for (const o of preList) { o.material = o.userData.preM; o.userData.preM = null; o.layers.disable(PRE_L); }
+    PS.n = preList.length; preList.length = 0;
+  }
+  mq(label || (su ? 'kleur+schaduw' : 'kleur'));
+  return true;
+}
+function preRender(cam, label) { // scène → huidig doel, met diepte-prepass als die aan staat
+  if (!prePass(cam, label)) { renderer.render(scene, cam); return; }
+  const ac = renderer.autoClear; renderer.autoClear = false;
+  try { renderer.render(scene, cam); } finally { renderer.autoClear = ac; }
+}
 function renderMRT() { // scène → rtC (kleur + normaal/diepte); daarna is rtC het anker voor scrollDraw
   const bg = scene.background; scene.background = null;
   renderer.getClearColor(clr); const ca = renderer.getClearAlpha(); renderer.setClearColor(0x000000, 0);
-  renderer.setRenderTarget(rtC); if (H.hideAll) camera.layers.set(7); renderer.render(scene, camera); if (H.hideAll) camera.layers.set(0); // H.hideAll = meten 'alles verborgen' (detail zet visible elke 400 ms terug)
+  H.tk?.snap(); // 81: schermhoek op hele vlak-pixel (tegelraster)
+  renderer.setRenderTarget(rtC); if (H.hideAll) camera.layers.set(7); preRender(camera); if (H.hideAll) camera.layers.set(0); // H.hideAll = meten 'alles verborgen' (detail zet visible elke 400 ms terug)
   renderer.setClearColor(clr, ca); scene.background = bg; renderer.setRenderTarget(null);
-  scAnchor();
+  scAnchor(); H.tk?.unsnap();
 }
 // ---------- perf fase 2, 1a: zoomen als beeld-schaal (?nozoomfx = uit) ----------
 // Iso-zoomstap (H.isoZoom, zelfde draaiing) = het beeld schaalt + schuift. Eén referentiebeeld (ná nabewerking, Z.rt) per stap, elk beeld alleen
@@ -233,6 +297,7 @@ function zoomDraw(fullDraw) { // true = dit beeld is een geschaalde kopie van he
   }
   if (Z.rt.width !== W || Z.rt.height !== Hh) { Z.rt.setSize(W, Hh); Z.rt2.setSize(W, Hh); Z.fly = null; }
   if (Z.fly !== f) { // nieuwe zoomstap: referentie kiezen
+    H.lodPre?.(f); // 105 (B): bomen/straatmeubilair op de eindstand vóór zoomRef
     const hEnd = f.ha + (f.hb - f.ha), out = hEnd > isoHalf();
     if (out) { zoomRef(f, true); fresh = true; }
     else if (Z.fly && Z.h / hEnd <= 3.6) { /* stap achter stap: zelfde referentie (bevat het nieuwe beeld), tot ±3,6× vergroot */ }

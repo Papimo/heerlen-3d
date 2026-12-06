@@ -1257,7 +1257,7 @@
   const TR = { step: 5, con: 0.5, ls: 0.75, lw: 1 }; // keuze gebruiker: trede, kleurverschil banden, lijnsterkte, lijndikte
   const f1 = v => (+v).toFixed(4), H0 = 80, EX = H.EXAG || 1;
   const LK_TREDE = NO16T ? '' : `if (uCl > 0.5) {
-          float trD = (${f1(H0)} + (vGrW.y - ${f1(H0)}) / ${f1(EX)}) / ${f1(TR.step)}, trB = floor(trD);
+          highp float trD = (${f1(H0)} + (vGrW.y - ${f1(H0)}) / ${f1(EX)}) / ${f1(TR.step)}, trB = floor(trD);
           float trT = clamp((trB * ${f1(TR.step)} - 30.0) / 140.0, 0.0, 1.0), trDry = 1.0 - grWat(grC);
           diffuseColor.rgb *= mix(1.0, mix(1.0, mix(0.8, 1.18, trT) * (mod(trB, 2.0) < 0.5 ? 0.97 : 1.03), ${f1(TR.con * 2)}), trDry);
           float trF = fwidth(trD), trE = 1.0 - smoothstep(trF * ${f1(0.6 * TR.lw)}, trF * ${f1(0.6 * TR.lw + 1)}, abs(fract(trD + 0.5) - 0.5));
@@ -1284,12 +1284,12 @@
       // na color_fragment én na het iso-kaartfilter van terrMat (anders kleurt dat filter de grond mee)
       .replace('#include <alphamap_fragment>', `float grK = 0.0, grLn = 0.0;
       if (uIso > 0.5) {
-        vec2 grUv = (uGrVP * vec4(vGrW, 1.0)).xy * 0.5 + 0.5;
+        highp vec2 grUv = (uGrVP * vec4(vGrW, 1.0)).xy * 0.5 + 0.5;
         vec3 grC = uGrOn > 0.5 && grUv.x > 0.0 && grUv.y > 0.0 && grUv.x < 1.0 && grUv.y < 1.0 ? grAt(grUv) : GR_BASE; // buiten het doel (rijden: >560 m) geen uitgerekte randpixels
-        if (uGrNOn > 0.5) { vec2 nUv = (uGrVPN * vec4(vGrW, 1.0)).xy * 0.5 + 0.5; // rijden: scherp vak dichtbij, rand zacht overvloeien
+        if (uGrNOn > 0.5) { highp vec2 nUv = (uGrVPN * vec4(vGrW, 1.0)).xy * 0.5 + 0.5; // rijden: scherp vak dichtbij, rand zacht overvloeien
           vec2 e2 = min(nUv, 1.0 - nUv); float nk = smoothstep(0.0, 0.04, min(e2.x, e2.y));
           if (nk > 0.0) { vec4 tn = texture2D(tGrN, nUv); grC = mix(grC, tn.rgb + GR_BASE * (1.0 - tn.a), nk); } }
-        if (uGrXOn > 0.5) { vec2 xUv = (uGrVPX * vec4(vGrW, 1.0)).xy * 0.5 + 0.5; // heel dichtbij (3 cm per texel)
+        if (uGrXOn > 0.5) { highp vec2 xUv = (uGrVPX * vec4(vGrW, 1.0)).xy * 0.5 + 0.5; // heel dichtbij (3 cm per texel)
           vec2 e3 = min(xUv, 1.0 - xUv); float xk = smoothstep(0.0, 0.08, min(e3.x, e3.y));
           if (xk > 0.0) { vec4 tx = texture2D(tGrX, xUv); grC = mix(grC, tx.rgb + GR_BASE * (1.0 - tx.a), xk); } }
         diffuseColor.rgb = grLin(grC);

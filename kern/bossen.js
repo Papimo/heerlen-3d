@@ -89,7 +89,7 @@ function treesFor(c) {
       sh.uniforms.uTT = TREE_U.uTT;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTT; attribute float aTA;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          { float k = clamp((uTT - aTA) / ${TREE_FADE.toFixed(2)}, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k); transformed *= k; }`);
+          { float k = aTA < 0.0 ? clamp((-aTA - uTT) / 0.30, 0.0, 1.0) : clamp((uTT - aTA) / ${TREE_FADE.toFixed(2)}, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k); transformed *= k; }`); // 105: aTA < 0 = krimpt tot −aTA (kern/tegels.js treeCount, TREE_SHRINK)
       H.seasonize(sh, 'leaf'); H.leafNrm(sh);
     };
     treeRes = { geo: [treeGeo(false), treeGeo(true)], geoLo: [treeGeo(false, true), treeGeo(true, true)], mat: celify(m, 'tree') };

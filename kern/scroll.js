@@ -29,15 +29,15 @@ function scrollDraw() { // true = rtC bijgewerkt door schuiven + stroken; false 
   if (!scMat) scMat = new THREE.ShaderMaterial({
     uniforms: { tA: { value: null }, tB: { value: null }, uOff: { value: new THREE.Vector2() }, uDz: { value: 0 } },
     vertexShader: '#include <common>\nvoid main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `#include <common>
+    fragmentShader: H.mp(`#include <common>
         uniform sampler2D tA; uniform highp sampler2D tB; uniform vec2 uOff; uniform float uDz;
         void main() {
           ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(uOff), sz = textureSize(tA, 0);
           if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, sz))) { gl_FragColor = vec4(0.0); gNrm = vec4(0.0); return; }
           gl_FragColor = texelFetch(tA, p, 0);
-          vec2 n = gFetch(tB, p).xy; if (n.y > 0.0) n.y = max(n.y - uDz, 1e-3);
+          highp vec2 n = gFetch(tB, p).xy; if (n.y > 0.0) n.y = max(n.y - uDz, 1e-3);
           gNrm = n.y > 0.0 ? gPack(n.x, n.y) : vec4(0.0); // 84: opnieuw inpakken (leeg blijft 0)
-        }`,
+        }`), // 90: main() mediump, diepte highp
     depthTest: false, depthWrite: false,
   });
   if (!rtC2) rtC2 = makeTargets().c;
@@ -56,7 +56,7 @@ function scrollDraw() { // true = rtC bijgewerkt door schuiven + stroken; false 
     for (const [x, y, w, h] of strips) {
       scam.setViewOffset(W, Hh, x, Hh - y - h, w, h);
       rtC2.viewport.set(x, y, w, h); rtC2.scissor.set(x, y, w, h); rtC2.scissorTest = true;
-      renderer.setRenderTarget(rtC2); renderer.render(scene, scam);
+      if (!H.tk?.strip(rtC2, x, y, w, h, scP)) { renderer.setRenderTarget(rtC2); preRender(scam, 'scroll'); } // kern/post.js: met diepte-prepass (?nopre)
     }
     scam.clearViewOffset();
     rtC2.viewport.set(0, 0, W, Hh); rtC2.scissor.set(0, 0, W, Hh); rtC2.scissorTest = false;

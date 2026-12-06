@@ -7,11 +7,11 @@ float gBox(vec2 f, vec4 r) { return step(r.x, f.x) * step(f.x, r.y) * step(r.z, 
 vec3 gSat(vec3 c, float k) { return max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, k), 0.0); }`;
 const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
           vec3 wn = normalize(cross(dFdx(vRW), dFdy(vRW)));
-          float u = abs(wn.x) > abs(wn.z) ? vRW.z : vRW.x, hb = vRW.y - vI.z, ht = vI.z + vHt - vRW.y, yr = vI.x > 1000.0 ? vI.x : 1930.0 + vS * 70.0;
+          highp float u = abs(wn.x) > abs(wn.z) ? vRW.z : vRW.x, hb = vRW.y - vI.z, ht = vI.z + vHt - vRW.y, yr = vI.x > 1000.0 ? vI.x : 1930.0 + vS * 70.0; // 90: wereld-m → highp
           float inW = step(4.0, vHt) * step(1.0, ht) * step(0.3, hb);
           if (uGev > 0.5 && uGev < 1.5) { // A maquette: gebroken wit, ramen als ondiepe inkeping met lichte vensterbank
             p = mix(${lin('#efebe4')}, ${lin('#e6e4df')}, fract(vS * 9.17)) * (0.98 + 0.03 * fract(vS * 3.3));
-            float cu = u / 2.8, fy = hb / 3.0; vec2 f = vec2(fract(cu), fract(fy)); float far = smoothstep(0.25, 0.6, fwidth(cu));
+            highp float cu = u / 2.8, fy = hb / 3.0; vec2 f = vec2(fract(cu), fract(fy)); float far = smoothstep(0.25, 0.6, fwidth(cu));
             float w = gBox(f, vec4(0.3, 0.7, 0.3, 0.8)) * inW, sill = gBox(f, vec4(0.27, 0.73, 0.25, 0.3)) * inW;
             p *= mix(1.0 - 0.13 * w + 0.05 * sill, 1.0 - 0.04 * inW, far);
             p *= 1.0 - 0.1 * step(ht, 0.3) * step(4.0, vHt);
@@ -19,7 +19,7 @@ const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
           } else if (uGev > 1.5 && uGev < 2.5) { // B echte gevels: raam/kozijn/deur per bouwjaar
             bool old = yr < 1940.0, mid = yr >= 1940.0 && yr < 1975.0, strip = mid && vHt > 9.0;
             float cw = old ? 2.6 : strip ? 1.5 : mid ? 2.4 : 3.0, fh = old ? 3.0 : 2.8;
-            float cu = u / cw, fy = hb / fh; vec2 f = vec2(fract(cu), fract(fy)), id = vec2(floor(cu), floor(fy));
+            highp float cu = u / cw, fy = hb / fh; highp vec2 f = vec2(fract(cu), fract(fy)), id = vec2(floor(cu), floor(fy));
             float far = smoothstep(0.25, 0.6, fwidth(cu)), rnd = bzH(id + floor(vRW.xz / 40.0) + vS * 17.0);
             vec4 R = old ? vec4(0.31, 0.69, 0.2, 0.84) : strip ? vec4(0.0, 1.0, 0.36, 0.86) : mid ? vec4(0.16, 0.84, 0.3, 0.82) : vec4(0.1, 0.9, 0.16, 0.86);
             float kx = 0.08 / cw, ky = 0.08 / fh;
@@ -71,7 +71,7 @@ const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
           } else if (uGev > 2.5) { // D schilderij: verloop, penseelstreek, ramen met luchtglans en luiken
             p = gSat(p, 1.12) * mix(vec3(0.84, 0.88, 0.97), vec3(1.08, 1.03, 0.94), smoothstep(0.0, max(vHt, 3.0), hb));
             p *= 0.93 + 0.12 * bzN(vec2(u * 0.18 + vS * 50.0, vRW.y * 0.9));
-            float cu = u / 2.8, fy = hb / 3.0; vec2 f = vec2(fract(cu), fract(fy)), id = vec2(floor(cu), floor(fy));
+            highp float cu = u / 2.8, fy = hb / 3.0; highp vec2 f = vec2(fract(cu), fract(fy)), id = vec2(floor(cu), floor(fy));
             float far = smoothstep(0.25, 0.6, fwidth(cu)), rnd = bzH(id + floor(vRW.xz / 40.0) + vS * 17.0);
             float outer = gBox(f, vec4(0.28, 0.72, 0.24, 0.82)) * inW, inner = gBox(f, vec4(0.31, 0.69, 0.27, 0.79)) * inW;
             vec3 g = mix(${lin('#3f5f80')}, ${lin('#bcd7e6')}, smoothstep(0.27, 0.79, f.y));
@@ -146,6 +146,7 @@ function terrMat(m) {
     runPatch('terrain', s, m);
     addLit(s, BK_SH('bkSun'));
     addBake(s, 'terr');
+    H.mp(s); // 90 halve precisie (kern/basis.js)
   };
   return m;
 }
@@ -160,7 +161,7 @@ MAT.wall.onBeforeCompile = s => { // ramen: raster per verdieping (3,1 m) op de 
     .replace('#include <dithering_fragment>', `#include <dithering_fragment>
       if (uNight > 0.0) {
         vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
-        float u = abs(n.x) > abs(n.z) ? vW.z : vW.x, fy = (vW.y - 1.0) / 3.1;
+        highp float u = abs(n.x) > abs(n.z) ? vW.z : vW.x, fy = (vW.y - 1.0) / 3.1; // 90: wereld-m → highp
         vec2 f = vec2(fract(u / 3.2), fract(fy));
         float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.8);
         float lit = step(0.8, h21(vec2(floor(u / 3.2), floor(fy)) + floor(vW.xz / 40.0)));
@@ -183,7 +184,7 @@ MAT.wall.onBeforeCompile = s => { // ramen: raster per verdieping (3,1 m) op de 
   runPatch('wall', s, MAT.wall);
 };
 celify(MAT.wall, 'wall');
-for (const m of [MAT.roof, MAT.wall]) { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev.call(m, s, r); addGrow(s); }; }
+for (const m of [MAT.roof, MAT.wall]) { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev.call(m, s, r); addGrow(s); H.mp(s); }; } // 90 halve precisie (kern/basis.js)
 const C = (...a) => a.map(h => new THREE.Color(h));
 const SKYC = C('#d3e6f2', '#e2b79a', '#1c2640'), SUNC = C('#ffecc8', '#ffb27a', '#aebfff');
 const ZEN = C('#5b9ee6', '#6a6aa8', '#070d22'), ZEN_ISO = C('#78b4ea', '#6a6aa8', '#070d22'); // lucht bovenin (verloop naar de horizon = mistkleur)

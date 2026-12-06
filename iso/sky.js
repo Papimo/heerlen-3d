@@ -60,11 +60,11 @@
       ${H.NRM_GLSL}
       void main() {
         ${CLOUDTEX ? 'gPx = abs(uLRBT.y - uLRBT.x) * max(abs(dFdx(vUv.x)), abs(dFdy(vUv.x))) / uScale;' : ''}
-        vec4 c = texture2D(tIn, vUv), n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
+        vec4 c = texture2D(tIn, vUv); highp vec4 n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
         if (n.g > 0.0) {
-          vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz;
+          highp vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz; // 90: wereld-m → highp
           float k = 1.0 - uNight * 0.75;
-          vec2 q = (wp.xz + uSun.xz / uSun.y * (uCloudY - wp.y) - uWind * uTime) / uScale; // langs de zonnestraal omhoog naar de wolk
+          highp vec2 q = (wp.xz + uSun.xz / uSun.y * (uCloudY - wp.y) - uWind * uTime) / uScale; // langs de zonnestraal omhoog naar de wolk
           float f = clamp((${CLOUDTEX ? 'cn' : 'fbm'}(q) - 0.48) * 5.0 + 0.5, 0.0, 1.0); // fbm zit dicht rond 0,5 → oprekken
           float t = 1.0 - uCov, s = smoothstep(t - uSoft, t + uSoft + 0.002, f);
           c.rgb *= mix(vec3(1.0), vec3(0.86, 0.9, 1.06) * (1.0 - uDark), s * k);
@@ -81,6 +81,7 @@
     depthTest: false, depthWrite: false,
   });
   // ---------- T4: zachte randen boven/onder + warm vignet ----------
+  cloudM.fragmentShader = H.mp(cloudM.fragmentShader); // 90 halve precisie (kern/basis.js)
   const tiltM = new THREE.ShaderMaterial({ name: 'randen',
     uniforms: { tIn: { value: null }, uMove: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uAmt: { value: TILT.amt }, uW0: { value: TILT.w0 }, uW1: { value: TILT.w1 }, uSat: { value: TILT.sat }, uVig: { value: TILT.vig } },
     vertexShader: VS,

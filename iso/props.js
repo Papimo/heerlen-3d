@@ -538,6 +538,7 @@
   }
   H.on('detail', () => { let ch = false; for (const v of VAK) ch = detail(v) || ch; if (ch) H.shadowDirty(); });
   H.on('fx', k => { if (k !== 'props') return; for (const v of VAK) detail(v); H.shadowDirty(); });
+  H.on('lodpre', () => { let ch = false; for (const v of VAK) ch = detail(v) || ch; if (ch) H.shadowDirty(); }); // 105: zoomstap, camera staat even op de eindstand (kern/tegels.js H.lodPre) → wissel verstopt in het geschaalde beeld
 
 
   H.on('unchunk', c => { // B3: vak ontladen

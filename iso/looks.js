@@ -43,9 +43,9 @@
           .replace('#include <project_vertex>', '#include <project_vertex>\nvLkMW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tLkM; uniform vec4 uLkMB; uniform float uLkMOn; varying vec3 vLkMW;')
           .replace('#include <alphamap_fragment>', `if (uLkMOn > 0.5) { // mijn c: koolzwarte arcering (terril dicht, terrein open), mijnspoor als donkere band
-            vec2 mu = (vec2(vLkMW.x, -vLkMW.z) - uLkMB.xy) / uLkMB.zw;
+            highp vec2 mu = (vec2(vLkMW.x, -vLkMW.z) - uLkMB.xy) / uLkMB.zw;
             if (mu.x > 0.0 && mu.y > 0.0 && mu.x < 1.0 && mu.y < 1.0) {
-              vec4 m = texture2D(tLkM, mu); float h = (vLkMW.x + vLkMW.z) / 4.0, hl = abs(fract(h) - 0.5) / max(fwidth(h), 1e-4);
+              vec4 m = texture2D(tLkM, mu); highp float h = (vLkMW.x + vLkMW.z) / 4.0, hl = abs(fract(h) - 0.5) / max(fwidth(h), 1e-4);
               float hatch = 1.0 - smoothstep(0.6, 1.6, hl);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.12, 0.12), m.r * (0.18 + 0.55 * hatch * smoothstep(0.5, 1.0, m.r) + 0.3 * hatch));
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.15), m.g * 0.7);

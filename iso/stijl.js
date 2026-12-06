@@ -77,10 +77,10 @@
         return best;
       }
       void main() {
-        vec4 c = texture2D(tIn, vUv); ivec2 p = ivec2(gl_FragCoord.xy); vec4 n = nf(p);
+        vec4 c = texture2D(tIn, vUv); ivec2 p = ivec2(gl_FragCoord.xy); highp vec4 n = nf(p); // 90: n.g = diepte in m → highp
         vec3 cs = toS(c.rgb); float lum = dot(cs, vec3(0.299, 0.587, 0.114)), mpp = 2.0 * uHalf / uRes.y;
-        float sc = max(1.0, uRes.y / 1000.0); int s = int(sc + 0.5); vec2 g = gl_FragCoord.xy / sc;
-        bool sky = n.g <= 0.0; vec3 wp = sky ? vec3(g, 0.0).xzy : wpos(vUv, n.g);
+        float sc = max(1.0, uRes.y / 1000.0); int s = int(sc + 0.5); highp vec2 g = gl_FragCoord.xy / sc;
+        bool sky = n.g <= 0.0; highp vec3 wp = sky ? vec3(g, 0.0).xzy : wpos(vUv, n.g);
         float e = uSty > 2.5 ? 0.0 : edges(p, s, mpp); vec3 o = cs;
         if (uSty > 2.5) { // look Strakke lijn (design/26 c): geen ruis, korrel, papier of kleurstappen; alleen kleur, opgelichte schaduw en een gelijkmatige lijn
           if (uPersp > 0.5 && !sky) mpp = 2.0 * n.g * uTanF.y / uRes.y; // rijden: pixelmaat hangt van de afstand af
@@ -97,7 +97,7 @@
           vec2 px = 2.0 * sc / uRes; float ce = 0.0;
           for (int i = 0; i < 4; i++) { vec2 d = i == 0 ? vec2(px.x, 0) : i == 1 ? vec2(-px.x, 0) : i == 2 ? vec2(0, px.y) : vec2(0, -px.y); ce = max(ce, length(toS(texture2D(tIn, vUv + d).rgb) - cs)); }
           o = mix(vec3(lum), cs, uAq.z); o = mix(o, floor(o * 7.0 + 0.5) / 7.0, 0.35);
-          vec2 bq = sky ? g / 6.0 : wp.xz;
+          highp vec2 bq = sky ? g / 6.0 : wp.xz;
           o *= 0.9 + 0.2 * (vn(bq / 40.0) * 0.6 + vn(bq / 9.0) * 0.4);
           o = mix(o, paper, smoothstep(0.72, 0.92, lum) * uAq.x + (sky ? 0.35 : 0.0));
           o *= 1.0 - 0.25 * uAq.y * smoothstep(0.08, 0.3, ce); o = mix(o, o * 0.55, e * 0.5 * uAq.y);
@@ -111,6 +111,7 @@
         gl_FragColor = vec4(toL(o), 1.0);
         #include <colorspace_fragment>
       }` });
+  styM.fragmentShader = H.mp(styM.fragmentShader); // 90 halve precisie (kern/basis.js)
   let post = null;
   function apply() {
     const C = H.getLook?.(), id = H.fxOn('aquarel') ? 1 : H.fxOn('kaart') ? 2 : C?.line ? 3 : 0, on = iso() && id > 0; if (H.aqU) SU.uAq = H.aqU; // Look-voorkeuzes (kern/lagen.js) kunnen later geladen zijn

@@ -17,7 +17,9 @@
   const browser = () => { const u = navigator.userAgent; return (navigator.brave ? ['Brave ' + (/Chrome\/[\d.]+/.exec(u) || [''])[0]] : null) || (/Edg\/[\d.]+/.exec(u) || /Firefox\/[\d.]+/.exec(u) || /Chrome\/[\d.]+/.exec(u) || (/Safari\//.test(u) && /Version\/[\d.]+/.exec(u)) || [u.slice(0, 40)])[0]; };
   const yn = v => v ? 'ja' : 'nee';
   H.benchInfo = () => { meetHz(); const w2 = H.renderer.capabilities.isWebGL2;
-    return `scherm ${hz ? hz + ' Hz' : 'meet…'} · MRT ${yn(H.useMRT())} · float_blend ${yn(w2 && ext('EXT_float_blend'))} · ${browser()}${hlTxt()}`; };
+    return `scherm ${hz ? hz + ' Hz' : 'meet…'} · MRT ${yn(H.useMRT())} · float_blend ${yn(w2 && ext('EXT_float_blend'))} · ${browser()}${hlTxt()}${preTxt()}${tkTxt()}`; };
+  const tkTxt = () => { const t = H.tkStat?.(); return !t ? '' : ` · 81 tegels ${t.tegels}/${t.max}, raak ${t.hit} mis ${t.miss}, samengesteld ${t.samengesteld}, stroken ${t.stroken}, gewist ${t.gewist}×`; }; // iso/tegelkaart.js (?tk)
+  const preTxt = () => { const p = H.preStat?.(); return !p ? '' : !p.on ? ' · prepass uit (?nopre)' : ` · prepass ${p.n} obj, ${(p.tris / 1e6).toFixed(2)} M drieh.`; }; // diepte-prepass (kern/post.js), GPU-tijd = meter P 'diepte'
   const hlTxt = () => { const s = H.hlodStat?.(); return s && s.vakken ? ` · 88 HLOD ${s.aan}/${s.vakken} vakken, ${(s.driehoeken / 1e3).toFixed(0)}k i.p.v. ${(s.i_p_v / 1e3).toFixed(0)}k drieh. (< ${s.drempel} px/m)` : ' · 88 HLOD uit'; };
 
   // B0 (stappenplan streamen): laadtijden, geheugen, scène-omvang, beelden/s bij stilstand. H.benchLoad() → tekstregels (ook voor tools/meet-*).
@@ -105,7 +107,7 @@
       `  versie: ${H.VERSION}`, `  browser: ${browser()}`, `  canvas: ${c.width}×${c.height} px (apparaat)`,
       `  devicePixelRatio: ${devicePixelRatio} · renderer pixelRatio: ${H.renderer.getPixelRatio()}`, `  scherm: ${hz} Hz`,
       `  WebGL2: ${yn(w2)} · EXT_float_blend: ${yn(ext('EXT_float_blend'))} · MRT: ${yn(H.useMRT())}`, `  antialias canvas: ${yn(ca.antialias)} · Zuinig: ${yn(H.fxOn?.('zuinig'))}${navigator.getBattery ? ' (op accu = automatisch aan)' : ''}`,
-      `  ?no…-schakelaars: ${flags.length ? flags.join(', ') : 'geen'}`, `  GPU: ${dbg ? gl().getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'onbekend'}`);
+      `  ?no…-schakelaars: ${flags.length ? flags.join(', ') : 'geen'}`, `  tegelkaart (81):${tkTxt().replace(' · 81 tegels', '') || ' uit (aan met ?tk)'}`, `  diepte-prepass:${preTxt().replace(' · prepass', '') || ' n.v.t.'}`, `  GPU: ${dbg ? gl().getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'onbekend'}`);
     if (!boxEl) {
       boxEl = document.createElement('div');
       boxEl.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100;max-width:92vw;padding:10px 12px;background:rgba(20,18,16,.94);color:#f3ead8;border-radius:8px;font:12px/1.4 ui-monospace,monospace';

@@ -134,6 +134,7 @@
     H.shadowDirty?.();
   });
   H.on('detail', () => { for (const c of done.keys()) vis(c); pump(); });
+  H.on('lodpre', () => { for (const c of done.keys()) vis(c); }); // 105: zoomstap op de eindstand (kern/tegels.js H.lodPre)
   for (const c of H.chunks?.values?.() || []) if (c.dem) queue.push(c);
   function reset() { for (const [c, g] of done) { if (g) { H.scene.remove(g); g.traverse(o => o.isInstancedMesh && o.dispose()); } queue.push(c); } done.clear(); gen++; H.shadowDirty?.(); pump(); }
   H.on('ground', () => { if (BY?.noRd && window.H3D_DATA?.ground?.lineKeep) { BY = null; reset(); } }); // wegen pas na het bouwen van de grond (iso/ground.js keepStreet)

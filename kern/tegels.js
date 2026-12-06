@@ -46,6 +46,59 @@ function isoWallMask() {
 }
 function setWallMask(m) { let ch = false; for (const c of H.chunks.values()) { if (wallGroups(c, m)) ch = true; if (c.hc && wallGroups(c.hc, m)) ch = true; } return ch; } // c.hc = HLOD (kern/hlod.js)
 on('turn', () => { if (setWallMask(WALL_ALL)) redraw(); }); // meteen alles, updateDetail loopt maar elke 400 ms
+// ---------- 105: LoD-wissels zonder ploppen (?no105 = oud) ----------
+// Aantal bomen: krimpen/groeien in de vertex shader (kern/bossen.js, aTA > 0 = groeit vanaf die tijd, < 0 = krimpt tot −aTA, 0,3 s) i.p.v. count ineens.
+// Vorm (geoHi ↔ geoLo): alleen bij stilstand of verstopt in een zoomstap. H.lodPre (vanuit kern/post.js zoomDraw, vóór het referentiebeeld)
+// zet alles meteen op de eindstand van de zoomstap: het geschaalde beeld verbergt de wissel, het scherpe eindbeeld toont al de nieuwe stand.
+const NO105 = QS.has('no105'), TREE_SHRINK = 0.3;
+const zoomNow = () => typeof zoomOn === 'function' && zoomOn();
+const pre105 = () => zoomNow() && !!fly && !!fly.lod105;
+const treeF = (c, dT) => driveCam ? (chunkDist(c, camera.position) < DRV_FAR + 100 ? 1 : 0) : dT < 1800 ? 1 : dT < 4000 ? 1 / 3 : dT < 8000 ? 1 / 8 : 0;
+function treeCount(im, n, now) { // now = meteen (verborgen achter de zoomstap); true = er wisselde iets
+  const A = im.aTA.array, w = im.want ?? im.count, t = nowS();
+  if (now) {
+    if (n === w && im.count === n) return false;
+    for (let k = 0; k < n; k++) A[k] = 0; // volgroeid
+    im.aTA.needsUpdate = true; im.count = im.want = n; return true;
+  }
+  if (n === w) return false;
+  TREE_U.uTT.value = t;
+  if (n > w) {
+    for (let k = w; k < n; k++) {
+      if (k < im.count && A[k] < 0) { const s = Math.min(1, Math.max(0, (-A[k] - t) / TREE_SHRINK)); A[k] = t - s * TREE_FADE; } // kromp nog: vanaf de huidige grootte terug groeien
+      else A[k] = t + Math.random() * TREE_SPREAD;
+    }
+    im.count = Math.max(im.count, n); treeFadeEnd = Math.max(treeFadeEnd, t + TREE_SPREAD + TREE_FADE);
+  } else {
+    for (let k = n; k < w; k++) { const s = Math.min(1, Math.max(0, (t - A[k]) / TREE_FADE)); A[k] = -(t + s * TREE_SHRINK) - 1e-3; } // krimpt vanaf de huidige grootte
+    im.shrinkEnd = t + TREE_SHRINK; treeFadeEnd = Math.max(treeFadeEnd, im.shrinkEnd);
+  }
+  im.want = n; im.aTA.needsUpdate = true; return true;
+}
+function treeTrim(im) { // krimpen klaar → count echt omlaag (minder werk); updateDetail loopt elke 400 ms
+  if (im.want === undefined || im.count <= im.want || nowS() < im.shrinkEnd) return false;
+  im.count = im.want; return true;
+}
+const lpP = new THREE.Vector3(), lpT = new THREE.Vector3();
+H.lodPre = f => { // nieuwe zoomstap (zoomfx): bomen/straatmeubilair meteen op de eindstand; kern/post.js roept dit aan vóór zoomRef
+  if (NO105 || !f || f.lod105 || camera !== ortho || driveCam || f.hb === undefined) return false;
+  f.lod105 = true;
+  const z0 = ortho.zoom; lpP.copy(camera.position); lpT.copy(controls.target);
+  ortho.zoom = ISO_H0 / f.hb; const D = isoD(f.hb); // zelfde eindstand als zoomRef(f, true)
+  controls.target.copy(f.b); camera.position.sub(lpT).setLength(D).add(f.b);
+  let ch = false;
+  try {
+    renderer.getDrawingBufferSize(dbs);
+    for (const c of H.chunks.values()) for (const im of c.trees || []) {
+      const dT = treeDist(chunkDist(c, camera.position) * lens()), lo = dbs.y / (2 * dT * TAN21) < TREE_LO_PPM;
+      const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; }
+      if (treeCount(im, Math.round(im.full * treeF(c, dT)), true)) ch = true;
+    }
+    emit('lodpre'); // iso/props.js, farm.js, straat.js: eigen detail() met deze camera, zonder overgang
+  } finally { ortho.zoom = z0; camera.position.copy(lpP); controls.target.copy(lpT); }
+  if (ch) shadowDirty = true;
+  return ch;
+};
 function updateDetail() {
   const mv = moveNow; // tijdens bewegen alleen grover (goedkoper) maken; fijner, schaduw en emit('detail') pas bij stilstand
   let ch = setWallMask(isoWallMask());
@@ -64,12 +117,20 @@ function updateDetail() {
     if (c.mesh && !c.growing && c.mesh.castShadow !== cast && !mv) { c.mesh.castShadow = cast; ch = true; }
     if (c.trees) { // bomen: dichtbij alles, verder weg uitgedund, heel ver weg geen
       const dT = treeDist(d); // iso: voor alle vakken gelijk (alleen de zoomstand telt) → schuiven wisselt geen bomen meer per vak
-      const f = driveCam ? (chunkDist(c, camera.position) < DRV_FAR + 100 ? 1 : 0) : dT < 1800 ? 1 : dT < 4000 ? 1 / 3 : dT < 8000 ? 1 / 8 : 0, lo = dbs.y / (2 * dT * TAN21) < TREE_LO_PPM; // d × lens → px/m zoals in iso
+      const f = treeF(c, dT), lo = dbs.y / (2 * dT * TAN21) < TREE_LO_PPM; // d × lens → px/m zoals in iso
+      const skip = !NO105 && pre105(); // 105: zoomstap is al vooraf op de eindstand gezet (H.lodPre)
       for (const im of c.trees) {
-        const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (lo || !mv)) { im.geometry = g; ch = true; }
-        const n = Math.round(im.full * f), cs = cast && f === 1 && !driveCam; // rijden: bomen werpen geen schaduw (scheelt schaduwpass)
-        if (n > im.count) { const t = nowS(); TREE_U.uTT.value = t; const A = im.aTA.array; for (let k = im.count; k < n; k++) A[k] = t + Math.random() * TREE_SPREAD; im.aTA.needsUpdate = true; treeFadeEnd = t + TREE_SPREAD + TREE_FADE; im.count = n; ch = true; }
-        else if (n < im.count) { im.count = n; ch = true; }
+        const cs = cast && f === 1 && !driveCam; // rijden: bomen werpen geen schaduw (scheelt schaduwpass)
+        if (NO105) {
+          const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (lo || !mv)) { im.geometry = g; ch = true; }
+          const n = Math.round(im.full * f);
+          if (n > im.count) { const t = nowS(); TREE_U.uTT.value = t; const A = im.aTA.array; for (let k = im.count; k < n; k++) A[k] = t + Math.random() * TREE_SPREAD; im.aTA.needsUpdate = true; treeFadeEnd = t + TREE_SPREAD + TREE_FADE; im.count = n; ch = true; }
+          else if (n < im.count) { im.count = n; ch = true; }
+        } else {
+          if (!skip) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (!mv || zoomNow())) { im.geometry = g; ch = true; } } // vorm alleen bij stilstand of verstopt in de zoomstap
+          if (!skip && treeCount(im, Math.round(im.full * f), false)) ch = true;
+          if (treeTrim(im)) ch = true;
+        }
         if (im.castShadow !== cs && !mv) { im.castShadow = cs; ch = true; }
       }
     }

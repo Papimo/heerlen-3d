@@ -56,6 +56,26 @@ THREE.ShaderChunk.opaque_fragment += '\n#ifdef gl_FragColor\n#ifdef OPAQUE\ngNrm
 // ShadowMaterial (schaduwvlak diorama) heeft geen opaque_fragment → zonder gNrm faalt de draw ("missing fragment shader outputs")
 THREE.ShaderLib.shadow.fragmentShader = THREE.ShaderLib.shadow.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef gl_FragColor\ngNrm = vec4(0.0);\n#endif');
 
+// ---------- 90 halve precisie (?no90 = alles highp) ----------
+// H.mp(shader | glsl): zet in de fragmentshader vlak vóór main() 'precision mediump float' → lokale variabelen in main() zijn mediump
+// (Apple/telefoon-GPU's: FP16 ±2× rekensnelheid, minder registers; desktop negeert het). Wat vóór main staat (uniforms, varyings, hulpfuncties
+// van alle patches) blijft highp: uniforms moeten in vertex en fragment dezelfde precisie hebben. Een uitdrukking met een highp operand rekent
+// highp; pas opslaan in een gewone lokale variabele rondt af (half: ±3 cijfers, gehele getallen exact tot 2048, max 65504).
+// Regel voor shadercode in main() van een H.mp-materiaal: lokale wereldpositie/-coördinaat (ook u/cu/id van ramenrasters), uv in een grote
+// textuur, diepte (gFetch(tN…)) en tijd → 'highp' ervoor. Kleur, licht, normalen, maskers 0–1 mogen mediump.
+// Nu op: panden (MAT.roof/wall, kern/gevels.js), terrein (terrMat) en de iso-passes stijl/wolken/weer. Niet op: instanced/eigen materialen van
+// andere bestanden (eerst hun main() nalopen), bake (offline), grond schilderen (GMAT: wereld-m in hulpfuncties, weinig winst).
+const P90 = !/[?&]no90\b/.test(location.search); H.P90 = P90;
+const MP_MAIN = /\bvoid\s+main\s*\(\s*(void)?\s*\)\s*\{/;
+H.mp = s => {
+  if (typeof s === 'string') return !P90 || s.includes('// mp90') ? s : s.replace(MP_MAIN, m => 'precision mediump float; // mp90\n' + m);
+  if (P90) s.fragmentShader = H.mp(s.fragmentShader);
+  return s;
+};
+// three-chunks in main() die posities in lokale variabelen zetten: altijd highp (zonder mediump verandert er niets)
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace('vec3 geometryPosition = ', 'highp vec3 geometryPosition = ');
+THREE.ShaderChunk.clipping_planes_fragment = THREE.ShaderChunk.clipping_planes_fragment.replace('\tvec4 plane;', '\thighp vec4 plane;');
+
 // ---------- RD ↔ WGS84 (~1 m) ----------
 function rd2wgs(x, y) {
   const dX = (x - 155000) * 1e-5, dY = (y - 463000) * 1e-5;

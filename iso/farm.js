@@ -237,8 +237,9 @@
   }
 
   // ---------- uitdunnen naar afstand (zoals props.js) ----------
+  const NO105 = /[?&]no105\b/.test(location.search);
   function detail(v) {
-    const d = H.chunkDist(v.c) * H.lens();
+    const d = NO105 || !H.treeDist ? H.chunkDist(v.c) * H.lens() : H.treeDist(H.chunkDist(v.c) * H.lens()); // 105: iso = zoomstand voor alle vakken (zoals props.js) → schuiven wisselt niets
     const f = d < 1800 ? 1 : d < 4000 ? 1 / 3 : 0, cast = d < 1100, lo = !!H.treeLo?.(d); let ch = false;
     for (const im of v.trees) {
       const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; }
@@ -255,6 +256,7 @@
   }
   H.on('detail', () => { let ch = false; for (const v of VAK) ch = detail(v) || ch; if (ch) H.shadowDirty(); });
   H.on('fx', k => { if (k !== 'props') return; for (const v of VAK) detail(v); H.shadowDirty(); });
+  H.on('lodpre', () => { let ch = false; for (const v of VAK) ch = detail(v) || ch; if (ch) H.shadowDirty(); }); // 105: zoomstap op de eindstand (kern/tegels.js H.lodPre)
   H.on('season', k => {
     for (const v of VAK) for (const im of v.small) im.userData.sOK = sOK(im.userData.kind, k);
     for (const v of VAK) detail(v);

@@ -20,11 +20,11 @@
       float h1(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
       void main() {
-        vec4 c = texture2D(tIn, vUv), n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
+        vec4 c = texture2D(tIn, vUv); highp vec4 n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
         float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         c.rgb = mix(c.rgb, vec3(lum) * vec3(0.94, 0.97, 1.03), 0.42 * uGrey) * (1.0 - 0.16 * uGrey); // grijs weer: minder kleur, koeler, donkerder
         if (n.g > 0.0 && uWet > 0.0) { // nat: vlak + grijs (asfalt, klinkers, platte daken) of rood fietsasfalt → donkerder, spiegelt de lucht; plassen als vlekken
-          vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz;
+          highp vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz;
           vec3 wn = normalize(mat3(uCamW) * nrmUnpack(n.r));
           float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-3) / max(uSat, 0.05); // verzadigingsschuif terugrekenen: anders is asfalt bij 150% niet 'grijs' → geen natte straten
           float fl = smoothstep(0.86, 0.96, wn.y), grey = 1.0 - smoothstep(0.1, 0.2, sat);
@@ -38,6 +38,7 @@
         gl_FragColor = c;
         #include <colorspace_fragment>
       }` });
+  wm.fragmentShader = H.mp(wm.fragmentShader); // 90 halve precisie (kern/basis.js)
   function wCam() {
     const cam = H.camera(); if (!cam?.isOrthographicCamera) return;
     cam.updateMatrixWorld(); camW.copy(cam.matrixWorld);

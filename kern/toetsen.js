@@ -30,6 +30,7 @@ function keyPan(now) {
 }
 // perf 85 (?nocap = uit): 120 Hz-scherm (gemeten uit rAF-afstand ≥ ±95 Hz) tijdens bewegen/groeien/intro max ±60 beelden/s; Retina iso PR 1,25 i.p.v. 1,5
 const CAP = !QS.has('nocap'); let rafDt = 16.7, rafLast = 0, capLast = 0;
+let drawSoft = false; // 81: full = 1 = 'zacht' hele beeld (alleen stilstand-overgang/pixelratio, inhoud gelijk) → iso/tegelkaart.js mag uit tegels samenstellen
 const DRAWS = { full: 0, part: 0, post: 0 }; H.draws = () => DRAWS; // B0: tellers (scène-render heel/deel, alleen posts) → beelden/s bij stilstand
 function loop(now) {
   requestAnimationFrame(loop);
@@ -69,12 +70,12 @@ function loop(now) {
   if (moved) dirty = true;
   if ((moved && !controls.autoRotate && !driveCam) || fly || intro) moveT = now; // rijden telt niet als 'bewegen' (anders bevriest de schaduw onderweg) // slepen/zoomen/vliegen (rustig ronddraaien telt niet)
   const moving = now - moveT < 250;
-  if (moving !== moveNow) { moveNow = moving; dirty = full = true; if (!moving) { lastLod = 0; emit('still'); } } // stilstand: scherp + detail/tegels/grond bijwerken
+  if (moving !== moveNow) { moveNow = moving; dirty = true; if (!full) full = 1; if (!moving) { lastLod = 0; emit('still'); } } // stilstand: scherp + detail/tegels/grond bijwerken
   // iso: canvas blijft op max 1,5 (omlijning + nabewerking zijn per pixel); kleiner tekenen tijdens bewegen gebeurt in draw() → geen canvas-herallocatie
   const prW = zuinigNow() ? 1 : isoCam() ? Math.min(PR, CAP && devicePixelRatio >= 2 ? 1.25 : 1.5) : moving ? PR_MOVE : PR; // Zuinig: altijd 1 (scherp scherm = tot 4× minder pixels)
   // traag? tijdens slepen/zoomen (niet de intro) beelden per seconde tellen; 4 s gemiddeld < 20/s → één keer 'slow' (ui.js stelt Zuinig voor)
   if (moving && moveNow && !intro && !zuinigNow() && !slowSaid && !document.hidden) { slowT += dt; slowN++; if (slowT > 4000) { if (slowN * 1000 / slowT < 20) { slowSaid = true; emit('slow', Math.round(slowN * 1000 / slowT)); } slowT = slowN = 0; } }
-  if (renderer.getPixelRatio() !== prW) { renderer.setPixelRatio(prW); dirty = full = true; }
+  if (renderer.getPixelRatio() !== prW) { renderer.setPixelRatio(prW); dirty = true; if (!full) full = 1; }
   if (!area) return;
   // doel volgt het terrein (anders draai je om een punt in de lucht of onder de grond)
   if (!fly && !driveCam) {
@@ -120,7 +121,7 @@ function loop(now) {
     if (postDirty && isoCam() && rtC) { postDirty = false; DRAWS.post++; mBegin(false); runPosts(); mEnd(false); } // ±1 schermvullende pass per stap i.p.v. 2 scène-renders
     return;
   }
-  const fullDraw = full; dirty = false; postDirty = false; full = false; DRAWS[fullDraw ? 'full' : 'part']++;
+  const fullDraw = full; drawSoft = full === 1; dirty = false; postDirty = false; full = false; DRAWS[fullDraw ? 'full' : 'part']++;
   const dist = camera.position.distanceTo(controls.target);
   if (camera === ortho) { // camera ver genoeg achter het doel dat de onderrand + panden binnen near vallen
     const h = isoHalf(), D = isoD(h);
