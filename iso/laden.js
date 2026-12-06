@@ -18,15 +18,12 @@
 
   function init() {
     const a = H.areaInfo; if (!a || !a.chunks?.length) return false;
-    const is = a.chunks.map(c => c[0]), js = a.chunks.map(c => c[1]), km = a.km, O = a.origin;
+    const all = a.full?.chunks || a.chunks; // A2: raster over het hele gebied (ook uitgezette gemeenten), zodat aanzetten zonder herladen past
+    const is = all.map(c => c[0]), js = all.map(c => c[1]), km = a.km, O = a.origin;
     const i0 = Math.min(...is) - 1, j0 = Math.min(...js) - 1, W = Math.max(...is) - i0 + 2, Hh = Math.max(...js) - j0 + 2;
-    grid = { i0, j0, W, H: Hh };
+    grid = { i0, j0, W, H: Hh, km, O };
     data = new Uint8Array(W * Hh * 4).fill(255);
-    for (const [i, j] of a.chunks) {
-      const k = (j - j0) * W + (i - i0), x0 = i * km - O[0], z1 = -(j * km - O[1]);
-      data[k * 4] = 0;
-      cells.push({ k, key: i + '_' + j, box: new THREE.Box3(new THREE.Vector3(x0, 40, z1 - km), new THREE.Vector3(x0 + km, 700, z1)) /* t/m wolkenhoogte */ });
-    }
+    for (const [i, j] of a.chunks) addCell(i, j);
     tex = new THREE.DataTexture(data, W, Hh); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     // texel-middens = vakmiddens: uv = (RD/km − i0 − 0,5 + 0,5) / W → (wereld-x/km + O/km − i0) / W
     pg.set(O[0] / km - i0, O[1] / km - j0, 1 / (W * km), 1 / (Hh * km)); pg.x *= km; pg.y *= km;
@@ -34,6 +31,26 @@
     H.animate(tick, 'laden');
     return true;
   }
+
+  const known = new Set(); // vakken die ooit een cel kregen
+  function addCell(i, j) {
+    known.add(i + '_' + j);
+    const { i0, j0, W, km, O } = grid, k = (j - j0) * W + (i - i0), x0 = i * km - O[0], z1 = -(j * km - O[1]);
+    data[k * 4] = 0;
+    cells.push({ k, key: i + '_' + j, box: new THREE.Box3(new THREE.Vector3(x0, 40, z1 - km), new THREE.Vector3(x0 + km, 700, z1)) /* t/m wolkenhoogte */ });
+  }
+  // A2: gemeente aan/uit zonder herladen → nieuwe vakken als papier erbij; vakken die eraf gaan niet meer meetellen (texel blijft zoals hij was)
+  H.on('gem', a => {
+    if (!grid) return;
+    const on = new Set(a.chunks.map(([i, j]) => i + '_' + j));
+    for (const key of [...known]) if (!on.has(key)) { // eraf: geen papier meer (zoals bij uitgezet starten), weer aan = opnieuw onthullen
+      known.delete(key); const n = cells.findIndex(c => c.key === key), [i, j] = key.split('_').map(Number), k = (j - grid.j0) * grid.W + (i - grid.i0);
+      if (n >= 0) cells.splice(n, 1);
+      data.fill(255, k * 4, k * 4 + 4); pend.delete(k); terr.delete(k);
+    }
+    for (const [i, j] of a.chunks) if (!known.has(i + '_' + j)) addCell(i, j);
+    tex.needsUpdate = true; H.redraw?.();
+  });
 
   function makeMat() {
     const ink = H.isoColors?.ink || new THREE.Color('#2a2420');

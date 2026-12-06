@@ -299,23 +299,50 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   H.gemAt = (x, y) => (H.areaInfo?.allParts || []).find(p => p.ring && inRing(p.ring, x, y))?.name || null;
   let haveVak = null;
   H.hasVak = (x, y) => { if (!area) return true; haveVak ||= new Set(area.chunks.map(([i, j]) => i + '_' + j)); return haveVak.has(Math.floor(x / area.km) + '_' + Math.floor(y / area.km)); };
-  H.setGem = (name, on) => { gemOn = gemOn.filter(n => n !== name).concat(on ? [name] : []); try { localStorage.setItem('h3d.gemOn', JSON.stringify(gemOn)); } catch {} location.reload(); };
-  H.area = a => {
-    const parts = a.allParts = a.parts || [];
+  // A2 (v0.16): omzetten zonder herladen (gemLive): vakken erbij/eraf, grenslijn opnieuw, plekken opnieuw filteren, dan emit('gem', area)
+  // → iso/diorama.js (masker + wand), iso/laden.js (raster), ui.js (vragen/menu/zoeken); B: iso/props.js + iso/ground.js maskers. ?nogemlive = herladen zoals voorheen.
+  const GEMLIVE = !QS.has('nogemlive');
+  H.setGem = (name, on) => { gemOn = gemOn.filter(n => n !== name).concat(on ? [name] : []); try { localStorage.setItem('h3d.gemOn', JSON.stringify(gemOn)); } catch {} if (GEMLIVE && area && renderer) gemLive(); else location.reload(); };
+  function gemApply(a) { // a.full = volledige gebied uit build-data; hieruit de aan-staande combinatie (chunks/parts/rings/outline/off/offParts)
+    const F = a.full ||= { chunks: a.chunks, outline: a.outline, parts: a.parts || [] }, parts = a.allParts = F.parts;
     const offP = parts.filter(p => p.opt && (!gemOn.includes(p.name) || QS.has('nogem'))); // ?nogem = alleen hoofdgemeente (meten)
     const onP = parts.filter(p => !offP.includes(p));
-    a.rings = [a.outline];
+    a.chunks = F.chunks; a.parts = F.parts; a.outline = F.outline; a.rings = [F.outline]; a.off = false;
     if (offP.length) {
       const keep = new Set(onP.flatMap(p => p.only || [])), drop = new Set(offP.flatMap(p => p.only || []).filter(c => !keep.has(c)));
-      a.chunks = a.chunks.filter(([i, j]) => !drop.has(i + '_' + j));
+      a.chunks = F.chunks.filter(([i, j]) => !drop.has(i + '_' + j));
       a.parts = onP;
       a.rings = a.outlines?.[onP.map(p => p.name).join('+')] || [onP[0].ring];
       a.outline = a.rings[0];
       a.off = true;
     }
-    a.offParts = offP;
+    a.offParts = offP; haveVak = null;
+  }
+  H.area = a => {
+    gemApply(a);
     area = a; O = a.origin; H.areaInfo = a; if (renderer) start();
   };
+  function lsEntry(i, j) {
+    const km = area.km, x0 = i * km - O[0], z1 = -(j * km - O[1]);
+    LS.set(i + '_' + j, { i, j, s: 0, c: null, cx: x0 + km / 2, cz: z1 - km / 2, box: new THREE.Box3(new THREE.Vector3(x0, 40, z1 - km), new THREE.Vector3(x0 + km, 340, z1)) });
+  }
+  function gemLive() {
+    const was = new Set(area.chunks.map(([i, j]) => i + '_' + j));
+    gemApply(area);
+    const now = new Set(area.chunks.map(([i, j]) => i + '_' + j));
+    for (const key of was) if (!now.has(key)) { // eraf: geladen → ontladen (zoals B3), onderweg → telt niet meer mee (H.chunk negeert het)
+      const e = LS.get(key); if (!e) continue;
+      if (e.c && e.s >= 2) dropChunk(e); else if (e.s === 1) lsBusy--;
+      if (e.s === 3) lsDone--;
+      vakDrop(key); LS.delete(key);
+    }
+    for (const [i, j] of area.chunks) if (!was.has(i + '_' + j)) lsEntry(i, j); // erbij: wacht (s 0), loadTick pakt ze op
+    if (outline) { for (const l of [...outline.children]) { outline.remove(l); l.geometry.dispose(); } OL = outlineLines(); for (const k of [...vakDone]) if (k[0] === 'o') vakDone.delete(k); for (const c of H.chunks.values()) if (c.terrain) buildVak(c.i + '_' + c.j); }
+    if (poisRaw) H.pois(poisRaw);
+    try { emit('gem', area); } catch (err) { console.error('gem', err); }
+    if (LS.size && lsDone === LS.size) allLoaded();
+    shadowDirty = true; redraw();
+  }
   function start() {
     // ondergrond rondom (buiten de gemeente) zodat de wereld niet in het niets eindigt
     ground = new THREE.Mesh(new THREE.PlaneGeometry(80000, 80000).rotateX(-Math.PI / 2), terrMat(new THREE.MeshLambertMaterial({ color: STYLES[style].bg })));
@@ -323,11 +350,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     scene.add(ground);
     restoreView();
     if (mode !== '3d') applyMode(mode, false);
-    const km = area.km;
-    for (const [i, j] of area.chunks) {
-      const x0 = i * km - O[0], z1 = -(j * km - O[1]);
-      LS.set(i + '_' + j, { i, j, s: 0, c: null, cx: x0 + km / 2, cz: z1 - km / 2, box: new THREE.Box3(new THREE.Vector3(x0, 40, z1 - km), new THREE.Vector3(x0 + km, 340, z1)) });
-    }
+    for (const [i, j] of area.chunks) lsEntry(i, j);
     emit('progress', 0, 1);
     startIntro();
   }
@@ -355,32 +378,28 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
   function lsScript(e) {
     const s = document.createElement('script');
     s.src = `data/tiles/c_${e.i}_${e.j}.js`;
-    s.onerror = () => { lsBusy--; e.s = 3; if (++lsDone === LS.size) allLoaded(); s.remove(); };
+    s.onerror = () => { s.remove(); if (LS.get(e.i + '_' + e.j) !== e) return; lsBusy--; e.s = 3; if (++lsDone === LS.size) allLoaded(); }; // A2: vak intussen weg (gemeente uit) → niet meetellen
     s.onload = () => s.remove();
     document.head.appendChild(s);
   }
   // ---------- Fase 2 · B1: per-vak lagen (data/v/v_<i>_<j>.js = H3D.vak(i, j, {ground, bgt, layers, props, street, paden}), notes/streamen.md § B5) ----------
   // Script gaat samen met het tile-script de wachtrij in; H.chunk wacht erop vóór 'terrain' → c.vak = secties van dit vak (of null = globale data).
-  // Eerste vak-script dat ontbreekt (A heeft nog niet gebouwd) of ?novak → H.VAK = false en alles leest de globale bestanden zoals voorheen.
+  // v0.16 (A1): de oude globale bestanden (layers/ground/bgt/props/street/paden) zijn weg → geen ?novak/terugval meer; ontbrekend vak-script = leeg vak.
   // Dubbelen (vlak/lijn in meer vakken): <sectie>N-lijsten = globale volgnummers; H.vakRef telt per volgnummer in hoeveel geladen vakken het zit.
-  H.VAK = !QS.has('novak'); H.vakData = new Map();
+  H.VAK = true; H.vakData = new Map();
   const vakW = new Map(), vakRefs = new Map(); // key → {p, res} · 'sec.veld' → Map(N → aantal vakken)
   const vakSlot = key => { let w = vakW.get(key); if (!w) { w = {}; w.p = new Promise(r => w.res = r); vakW.set(key, w); } return w; };
   const vakCount = (d, k) => { for (const sec in d) { const o = d[sec]; if (!o || typeof o !== 'object' || Array.isArray(o)) continue; for (const f in o) if (f.endsWith('N') && Array.isArray(o[f])) { const id = sec + '.' + f.slice(0, -1); let m = vakRefs.get(id); if (!m) vakRefs.set(id, m = new Map()); for (const n of o[f]) { const v = (m.get(n) || 0) + k; v > 0 ? m.set(n, v) : m.delete(n); } } } };
   H.vak = (i, j, d) => { const key = i + '_' + j; if (!H.VAK || !LS.has(key) || H.vakData.has(key)) return; d ||= {}; H.vakData.set(key, d); vakCount(d, 1); vakSlot(key).res(d); emit('vak', i, j, d); };
   H.vakRef = (sec, field, n) => vakRefs.get(sec + '.' + field)?.get(n) || 0; // B3/B4: brug/vijver/label maar één keer (bv. alleen als dit het eerste vak is)
   H.vakOf = (i, j) => H.vakData.get(i + '_' + j) || null;
-  function vakOff() { if (!H.VAK) return; H.VAK = false; console.info('per-vak data ontbreekt (data/v/) → globale data'); for (const w of vakW.values()) w.res(null);
-    // B5: index.html laadt de oude globale bestanden alleen als data/layers-g.js ontbreekt (window.H3D_OLD); mist later één vak-script → opnieuw met ?novak (dan wél de oude bestanden)
-    if (!window.H3D_OLD && document.readyState !== 'loading') { const u = new URL(location.href); u.searchParams.set('novak', ''); location.replace(u); } }
-  H.vakOff = vakOff;
   function vakLoad(e) {
     const key = e.i + '_' + e.j; if (!H.VAK || H.vakData.has(key)) return;
     const w = vakSlot(key); if (w.s) return; w.s = 1;
     const s = document.createElement('script');
     s.src = `data/v/v_${e.i}_${e.j}.js`;
     s.onload = () => { s.remove(); w.s = 0; if (!H.vakData.has(key)) w.res(null); }; // script zonder H3D.vak-aanroep: lege
-    s.onerror = () => { s.remove(); w.s = 0; vakOff(); w.res(null); };
+    s.onerror = () => { s.remove(); w.s = 0; console.warn('vak-script ontbreekt', s.src); w.res(null); };
     document.head.appendChild(s);
   }
   const vakWait = (i, j) => H.VAK ? vakSlot(i + '_' + j).p : null;
@@ -552,6 +571,7 @@ if (uEra.z > 0.0 && (pInfo.x < uEra.x || pInfo.x > uEra.y)) { // bouwjaar-filter
     };
   })();
   H.chunk = async (h, b64) => {
+    if (!LS.has(h.i + '_' + h.j)) return; // A2: gemeente intussen uitgezet
     try {
       const ax = h.ox - O[0], az = h.oy - O[1];
       let buf, G = null;
@@ -1312,7 +1332,9 @@ ${QS.has('noshfast') ? `
       }
       #include <opaque_fragment>`;
   // gebakken ↔ live als echte tak (?: kan door de driver platgeslagen worden → softSh' 20 lezingen ook bij gebakken zon)
-  const BK_SH = b => `float sh; if (uBaked > 0.5) sh = ${b}; else sh = mix(1.0, softSh(), bkLF);`;
+  // B3 (v0.16, verzoek B; ?no16b3 = oud): Strakke lijn = één harde schaduwrand (gebakken zon wordt lineair over 2 m-texels gelezen, softSh is zacht)
+  const B3SH = !QS.has('no16b3') ? ' if (uCl > 0.5) sh = smoothstep(0.42, 0.58, sh);' : '';
+  const BK_SH = b => `float sh; if (uBaked > 0.5) sh = ${b}; else sh = mix(1.0, softSh(), bkLF);${B3SH}`;
   function addLit(s, sh) {
     for (const k of ['uIso', 'uLvl', 'uShC', 'uL', 'uSunC', 'uSkyC', 'uGndC', 'uHor', 'uZen', 'uSoft', 'uGloss', 'uGlass', 'uMat', 'uPerM', 'uDR', 'uShX', 'uShT', 'tShOld', 'uShO', 'uShOP', 'uShOD', 'tLmp', 'tLmpH', 'uLmpR', 'uLmpK']) s.uniforms[k] = U[k];
     s.uniforms.uCl = U.uCl; s.uniforms.uLmN = U.uNight; // eigen naam: veel materialen declareren uNight zelf
@@ -2627,21 +2649,36 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   // Een materiaal dat voor het eerst in beeld komt (straatmeubilair bij inzoomen, verkeer, een nabewerking die aangaat) compileert anders midden in dat
   // beeld (hapering). Bij stilstand/klaar met laden: per nog niet gezien materiaal (× instanced/kleur-attribuut) één voorbeeld-object aan
   // renderer.compileAsync geven (ook verborgen objecten; KHR_parallel_shader_compile → op de achtergrond). Nabewerkingen: variant 'naar doel' + 'naar scherm'.
-  // Filmisch/nacht/dagdeel zijn uniforms (geen nieuwe shader). Niet gedekt: schaduw-dieptevarianten en zon-schaduw aan/uit (andere lichten-sleutel).
-  const PRECOMP = !QS.has('noprecomp'), pcSeen = new Set(), pcHold = new THREE.Object3D(); let pcBusy = false;
-  function precompile() {
-    if (!PRECOMP || pcBusy || moveNow || !rtC || !isoCam() || typeof renderer.compileAsync !== 'function') return;
-    const pick = [], pp = [];
-    scene.traverse(o => {
+  // Filmisch/nacht/dagdeel zijn uniforms (geen nieuwe shader). Niet gedekt: zon-schaduw aan/uit (andere lichten-sleutel).
+  // A3 (v0.16, ?noa3 = oud): ook de schaduw-dieptevariant van elk schaduwwerpend object (zoals WebGLShadowMap.getDepthMaterial hem kiest:
+  // customDepthMaterial, anders MeshDepthMaterial met side/map/alphaTest van het materiaal; doel = de schaduwkaart, zelfde kleurruimte) en per
+  // nieuw vak meteen zijn eigen objecten (ook tijdens pannen: het vak staat er nog niet/groeit pas), niet pas bij stilstand.
+  const PRECOMP = !QS.has('noprecomp'), A3 = !QS.has('noa3'), pcSeen = new Set(), pcHold = new THREE.Object3D(); let pcBusy = false;
+  const pcFlip = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }, pcDM = new Map();
+  function pcDepth(o, m, out) { // proxy met de dieptevariant van o (één per programma-soort)
+    const c = o.customDepthMaterial, side = m.shadowSide ?? pcFlip[m.side];
+    const k = 'd' + (o.isInstancedMesh ? 'i' : '') + (o.isSkinnedMesh ? 'k' : '') + (o.geometry.morphAttributes?.position ? 'm' : '') + (c ? 'c' + c.id : side + (m.map ? 'M' : '') + (m.alphaMap ? 'A' : '') + (m.alphaTest > 0 ? 't' : '') + (m.displacementMap && m.displacementScale ? 'D' : ''));
+    if (pcSeen.has(k)) return; pcSeen.add(k);
+    let dm = c;
+    if (!dm) { dm = pcDM.get(k); if (!dm) { dm = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); pcDM.set(k, dm); } Object.assign(dm, { side, map: m.map, alphaMap: m.alphaMap, alphaTest: m.alphaTest, displacementMap: m.displacementMap, displacementScale: m.displacementScale }); }
+    out.push(o.isInstancedMesh ? new THREE.InstancedMesh(o.geometry, dm, 1) : new THREE.Mesh(o.geometry, dm));
+  }
+  function precompile(roots) {
+    if (!PRECOMP || pcBusy || (moveNow && !roots) || !rtC || !isoCam() || typeof renderer.compileAsync !== 'function') return;
+    const pick = [], pp = [], pd = [], shOn = A3 && renderer.shadowMap.enabled && sun?.castShadow && sun.shadow.map;
+    const look = o => {
       const m = o.material; if (!m || !(o.isMesh || o.isLine || o.isPoints) || !o.geometry) return;
       const k = (Array.isArray(m) ? m.map(x => x.id).join('.') : m.id) + (o.isInstancedMesh ? 'i' : '') + (o.instanceColor ? 'c' : '') + (o.geometry.attributes.color ? 'v' : '') + (o.receiveShadow ? 's' : '');
       if (!pcSeen.has(k)) { pcSeen.add(k); pick.push(o); }
-    });
-    for (const q of posts) { const m = q.material; if (m && !pcSeen.has('p' + m.id)) { pcSeen.add('p' + m.id); pp.push(new THREE.Mesh(pq.geometry, m)); } }
-    if (!pick.length && !pp.length) return;
+      if (shOn && o.castShadow && o.isMesh && !Array.isArray(m)) pcDepth(o, m, pd);
+    };
+    if (roots) { for (const r of roots) r?.traverse(look); } else scene.traverse(look);
+    if (!roots) for (const q of posts) { const m = q.material; if (m && !pcSeen.has('p' + m.id)) { pcSeen.add('p' + m.id); pp.push(new THREE.Mesh(pq.geometry, m)); } }
+    if (!pick.length && !pp.length && !pd.length) return;
     const rt = renderer.getRenderTarget(), jobs = []; pcBusy = true;
     try {
       if (pick.length) { pcHold.children = pick; renderer.setRenderTarget(rtC); jobs.push(renderer.compileAsync(pcHold, camera, scene)); }
+      if (pd.length) { pcHold.children = pd; renderer.setRenderTarget(sun.shadow.map); jobs.push(renderer.compileAsync(pcHold, sun.shadow.camera, scene)); for (const d of pcDM.values()) d.map = d.alphaMap = d.displacementMap = null; } // programma staat er al; geen texturen vasthouden
       if (pp.length) { pcHold.children = pp; if (rtA) { renderer.setRenderTarget(rtA); jobs.push(renderer.compileAsync(pcHold, postCam, postScene)); }
         renderer.setRenderTarget(null); jobs.push(renderer.compileAsync(pcHold, postCam, postScene)); }
     } catch (e) { console.warn('precompile', e); }
@@ -2649,6 +2686,7 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
     Promise.all(jobs).catch(() => {}).then(() => { pcBusy = false; });
   }
   on('still', () => setTimeout(precompile, 300)); on('inview', () => setTimeout(precompile, 300)); on('grown', () => setTimeout(precompile, 300));
+  if (A3) on('chunk', c => setTimeout(() => precompile([c.mesh, c.lo, c.terrain, ...(c.trees || [])]), 0)); // A3: nieuw vak meteen (panden groeien pas later)
   // ---------- perf fase 2, 1b: schaduwkaart gespreid opbouwen (?noshspread = uit) ----------
   // Na stilstand tekende three alle werpers in het kader (tot ±16 km² panden + bomen) in één beeld, samen met de scène → de piek bij stoppen.
   // Nu: werpers in ≤ 8 groepen (±0,5 mln driehoeken), één groep per beeld in een tweede schaduw-object (three's eigen schaduwpass via een hulpscène
@@ -3352,8 +3390,9 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
   }
 
   // ---------- Plekken (OSM) ----------
-  H.places = [];
+  H.places = []; let poisRaw = null;
   H.pois = d => {
+    poisRaw = d;
     H.places = d.rows.map((r, k) => { const o = { k }; d.fields.forEach((f, i) => { o[f] = r[i]; }); return o; });
     if (area?.off) H.places = H.places.filter(p => H.hasVak(p.x, p.y)); // uitgezette gemeente: geen plekken zonder terrein
     emit('pois', H.places);

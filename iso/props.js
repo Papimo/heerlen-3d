@@ -261,7 +261,7 @@
   function bucket(S = G()) {
     const P = S.P, EDGERAW = S.edge;
     const km = H.areaInfo.km, out = new Map();
-    const add = (key, arr, k, n) => { const i = Math.floor(arr[k] / km), j = Math.floor(arr[k + 1] / km), id = i + '_' + j; let b = out.get(id); if (!b) out.set(id, b = { trees: [], lamps: [], benches: [], gear: [] }); b[key].push(arr.slice(k, k + n)); };
+    const add = (key, arr, k, n) => { const i = Math.floor(arr[k] / km), j = Math.floor(arr[k + 1] / km), id = i + '_' + j; let b = out.get(id); if (!b) out.set(id, b = { trees: [], lamps: [], lampsAll: [], benches: [], gear: [] }); b[key].push(arr.slice(k, k + n)); };
     for (let k = 0; k < P.trees.length; k += 4) add('trees', P.trees, k, 4);
     // randbomen: om de ±16 m, 2,5 m binnen de buitenrand, 35 % gaten, niet vlak bij een echte (OSM-)boom
     {
@@ -295,7 +295,7 @@
     // lantaarns buiten de gemeentegrens weg: hun lichtpoel (ShaderMaterial) wordt niet door de diorama-rand afgeknipt
     const RS = H.areaInfo.rings || [H.areaInfo.outline], R = RS[0], in1 = (R, x, y) => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
     const inside = (x, y) => RS.some(r => in1(r, x, y)); // los eiland (Valkenburg zonder Voerendaal) = 2 ringen
-    for (let k = 0; k < P.lamps.length; k += 5) if (!R || inside(P.lamps[k], P.lamps[k + 1])) add('lamps', P.lamps, k, 5);
+    for (let k = 0; k < P.lamps.length; k += 5) { add('lampsAll', P.lamps, k, 5); if (!R || inside(P.lamps[k], P.lamps[k + 1])) add('lamps', P.lamps, k, 5); } // lampsAll: B6 gemeente live opnieuw filteren
     for (let k = 0; k < P.benches.length; k += 4) add('benches', P.benches, k, 4);
     for (let k = 0; k < P.gear.length; k += 4) add('gear', P.gear, k, 4);
     // parkeerterreinen / begraafplaatsen (uit data/ground.js, hulpcoördinaten in halve m t.o.v. origin) + hagen + doelen
@@ -387,7 +387,7 @@
     let b;
     if (H.VAK && c.vak !== undefined) { const o = bucket(srcOf(c.vak)); b = o.get(c.i + '_' + c.j); KH = o.KH; } // fase 2: alleen dit vak (bij 'unchunk' weg met c)
     else { BY ||= bucket(); b = BY.get(c.i + '_' + c.j); KH = BY.KH; }
-    c.props = true;
+    c.props = true; c.propsIn = b ? b.lamps.length : 0; c.propsLA = b?.lampsAll; // B6: aantal lantaarns binnen de ring bij het bouwen
     if (!b) return;
     mats(); const st = style(), O = H.areaInfo.origin, km = H.areaInfo.km;
     let seed = (c.i * 73856093 ^ c.j * 19349663) & 0x7fffffff || 1;
@@ -510,7 +510,7 @@
   }
 
   // ---------- uitdunnen naar afstand (gelijkwaardige afstand = chunkDist × lens, zoals bossen) ----------
-  const ZD_OLD = /[?&]nozoomdetail\b/.test(location.search);
+  const ZD_OLD = /[?&]nozoomdetail\b/.test(location.search), NO16B4 = /[?&]no16b4\b/.test(location.search);
   const TREE_HI_PPM = /[?&]notreemid\b/.test(location.search) ? 0 : 3.5; // px per m (startzoom iso ±2)
   function detail(v) {
     const d = H.treeDist(H.chunkDist(v.c) * H.lens()), drv = !!H.driving?.(), far = drv && H.chunkDist(v.c) > (H.DRV_FAR || 650) + 100;
@@ -524,9 +524,11 @@
     }
     // details volgen de zoom (suggestie 7): auto's, banken, hekken, grafstenen alleen ingezoomd (voorbij TREE_LO_PPM); lantaarns tot 2200 m. ?nozoomdetail = oud
     const near = drv ? !far : d < 2200, close = near && (drv || !lo || ZD_OLD);
+    // B4 (v0.16): ver weg (lo) overdag geen lantaarns (rustiger beeld, minder driehoeken); 's avonds blijven ze (gloed). ?no16b4 = oud
+    const lampOn = near && (NO16B4 || drv || !lo || (H.U?.uNight?.value || 0) > 0.15);
     for (const im of v.small) {
       if (im.geoLo) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; } }
-      const vis = im.userData.far ? near : close;
+      const vis = im.userData.far ? lampOn : close;
       if (im.visible !== vis) { im.visible = vis; ch = true; }
       const cs = cast && !im.userData.noShadow;
       if (im.castShadow !== cs) { im.castShadow = cs; ch = true; }
@@ -547,5 +549,28 @@
     v.group.parent?.remove(v.group); v.trees.length = v.small.length = 0; H.shadowDirty?.();
   });
   H.on('chunk', build);
+  // B6 (v0.16): gemeente live aan/uit (app.js 'gem'): vakken langs de grens waar nu meer/minder lantaarns binnen de ring vallen opnieuw bouwen, één per tik
+  if (!/[?&]nogemlive\b/.test(location.search)) {
+    const inRs = (x, y) => { const RS = H.areaInfo.rings || [H.areaInfo.outline]; if (!RS[0]) return true; return RS.some(R => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; }); };
+    let redo = [], tmr = 0;
+    const step = () => {
+      tmr = 0; const c = redo.shift(); if (!c) return;
+      if (H.chunks?.get(c.i + '_' + c.j) === c) {
+        const i = VAK.findIndex(v => v.c === c);
+        if (i >= 0) { const v = VAK[i]; VAK.splice(i, 1); for (const im of [...v.trees, ...v.small]) { if (im.isInstancedMesh) { H.treesUndry?.(im); im.dispose(); } else { im.geometry.dispose(); if (im.geoLo && im.geoLo !== im.geometry) im.geoLo.dispose(); } } v.group.parent?.remove(v.group); }
+        c.props = false; build(c); H.shadowDirty?.(); H.redraw?.();
+      }
+      if (redo.length) tmr = setTimeout(step, 30);
+    };
+    H.on('gem', () => {
+      if (!H.chunks) return;
+      for (const c of H.chunks.values()) {
+        if (!c.props || !c.propsLA?.length || redo.includes(c)) continue;
+        let n = 0; for (const l of c.propsLA) if (inRs(l[0], l[1])) n++;
+        if (n !== c.propsIn) redo.push(c);
+      }
+      if (redo.length && !tmr) tmr = setTimeout(step, 30);
+    });
+  }
   if (H.chunks) for (const c of H.chunks.values()) if (c.dem) build(c); // vakken die er al waren
 })();

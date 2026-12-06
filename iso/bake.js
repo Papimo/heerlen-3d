@@ -8,6 +8,9 @@
   const P = 512, M = 8, PM = P + 2 * M, TX = 1000 / P, DS = 2048, LR = 780; // px/vak, rand (texels), diepte-res, halve breedte zoncamera (m)
   let atlas, idx, idxData, slot = new Map(), grid, depthRT, topRT, midRT, lightCam, topCam, depthMat, topMat, aoMat, resMat, aoScene, resScene, aoCam;
   let queue = [], baked = new Set(), timer = 0;
+  // B3 (v0.16): look Strakke lijn → schaduw één egale tint: geen contactschaduw (AO) en harde zonrand (geen PCF-verloop). ?no16b3 = oud
+  const NO16B3 = /[?&]no16b3\b/.test(location.search), FLAT = { value: 0 };
+  const flatNow = () => NO16B3 ? 0 : (H.U?.uCl?.value > 0.5 || H.getLook?.()?.line ? 1 : 0);
 
   function init() {
     const r = H.renderer, cs = H.areaInfo?.chunks || []; // alle vakken van de gemeente (plek in de atlas), ook als ze nog niet geladen zijn
@@ -32,25 +35,25 @@
       #endif
       p = modelMatrix * p; vW = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }`;
     topMat = new THREE.ShaderMaterial({ // zon zichtbaar (3×3 PCF, normaal-offset) + hoogte in 16 bit
-      uniforms: { tDep: { value: null }, uLVP: { value: new THREE.Matrix4() }, uSun: { value: new THREE.Vector3() } },
+      uniforms: { tDep: { value: null }, uLVP: { value: new THREE.Matrix4() }, uSun: { value: new THREE.Vector3() }, uFlat: FLAT },
       vertexShader: vs, side: THREE.DoubleSide,
-      fragmentShader: `varying vec3 vW; uniform highp sampler2D tDep; uniform mat4 uLVP; uniform vec3 uSun;
+      fragmentShader: `varying vec3 vW; uniform highp sampler2D tDep; uniform mat4 uLVP; uniform vec3 uSun; uniform float uFlat;
       void main() {
         vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (n.y < 0.0) n = -n;
         vec4 l = uLVP * vec4(vW + n * 0.6 + uSun * 0.3, 1.0); vec3 s = l.xyz / l.w * 0.5 + 0.5;
         float vis = 0.0;
         for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
           vis += step(s.z - 0.00025, texture2D(tDep, s.xy + vec2(x, y) / ${DS}.0).r);
-        vis /= 9.0;
+        vis /= 9.0; if (uFlat > 0.5) vis = step(0.5, vis); // B3: harde rand
         if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0)))) vis = 1.0;
         float e = floor(clamp((vW.y + 100.0) / 1000.0, 0.0, 1.0) * 65535.0 + 0.5), hi = floor(e / 256.0);
         gl_FragColor = vec4(vis, 0.0, hi / 255.0, (e - hi * 256.0) / 255.0);
       }`,
     });
     aoMat = new THREE.ShaderMaterial({ // contactschaduw: hoe ver steekt de omgeving boven dit punt uit (24 monsters, 2–6 m, zacht)
-      uniforms: { tTop: { value: null } }, depthTest: false, depthWrite: false,
+      uniforms: { tTop: { value: null }, uFlat: FLAT }, depthTest: false, depthWrite: false,
       vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform sampler2D tTop;
+      fragmentShader: `uniform sampler2D tTop; uniform float uFlat;
       float hOf(vec4 t, float d) { return t == vec4(0.0) ? d : (t.b * 65280.0 + t.a * 255.0) / 65535.0 * 1000.0 - 100.0; }
       void main() {
         ivec2 g = ivec2(gl_FragCoord.xy); // heel midRT (PM²); randen onnauwkeurig, stap 4 leest alleen ±1 rond het vak
@@ -64,7 +67,7 @@
             occ += clamp((h - h0 - 0.3) / (rad * ${TX.toFixed(4)}), 0.0, 1.0);
           }
         }
-        gl_FragColor = t0 == vec4(0.0) ? vec4(0.0) : vec4(t0.r, 1.0 - 0.45 * occ / 24.0, t0.b, t0.a);
+        gl_FragColor = t0 == vec4(0.0) ? vec4(0.0) : vec4(t0.r, uFlat > 0.5 ? 1.0 : 1.0 - 0.45 * occ / 24.0, t0.b, t0.a); // B3: Strakke lijn zonder AO
       }`,
     });
     resMat = new THREE.ShaderMaterial({ // onder = waarden van texels rondom met (bijna) de laagste hoogte, boven = idem hoogste; eigen texel als die in de klasse valt
@@ -233,5 +236,8 @@
     fading.delete(k); idxData[k + 2] = 0; idxData[k + 3] = 0; idx.needsUpdate = true; // plek in de atlas blijft; bij herladen weer vers (fresh → 'baked')
   });
   H.on('layer', () => { if (ready) H.rebake(); });
+  FLAT.value = flatNow();
+  const lookChk = () => { const f = flatNow(); if (f === FLAT.value) return; FLAT.value = f; if (ready) H.rebake(); }; // B3: look gewisseld → opnieuw bakken
+  H.on('lookp', lookChk); H.on('mode', lookChk); setTimeout(lookChk, 1600);
   H.on('frame', () => { if (ready) schedule(); });
 })();

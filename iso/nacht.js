@@ -118,6 +118,7 @@
     else if (!U.uLmpK.value) U.uLmpK.value = K;
   }
   H.on('frame', tick);
+  H.on('gem', () => { LAMPS = null; reg.dirty = true; H.redraw?.(); }); // B6 (v0.16): gemeente live aan/uit → lichtkaart opnieuw
   let chT = 0; H.on('chunk', () => { clearTimeout(chT); chT = setTimeout(() => { reg.dirty = true; H.redraw?.(); }, 800); }); // vak erbij → hoogtes kloppen nu
 
   // ---------- keuzes ----------

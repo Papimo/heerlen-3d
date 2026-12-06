@@ -511,6 +511,24 @@
       pitchLines(x, f); if (Y()) yield;
     }
     for (const f of F.area) if (isWat(f)) { x.fillStyle = ST.area[f.c]; path(x, f.rs); x.fill('evenodd'); }
+    // B2: look Strakke lijn — rand om gras en water (lijnsoort 30: GMAT toont hem alleen bij uCl, ?no16b2 = uit). Randen die twee vlakken van dezelfde groep delen niet.
+    {
+      const q = v => Math.round(v * 10), ek = (a, k, m) => { const i = q(a[k]) + ',' + q(a[k + 1]), j = q(a[m]) + ',' + q(a[m + 1]); return i < j ? i + ';' + j : j + ';' + i; };
+      const edgeRuns = rss => {
+        const N = new Map(), out = [];
+        for (const rs of rss) for (const a of rs) for (let k = 0, n = a.length; k < n; k += 2) { const e = ek(a, k, (k + 2) % n); N.set(e, (N.get(e) || 0) + 1); }
+        for (const rs of rss) for (const a of rs) {
+          let cur = null; const n = a.length;
+          for (let k = 0; k < n; k += 2) { const m = (k + 2) % n; if (N.get(ek(a, k, m)) === 1) { if (!cur) cur = [a[k], a[k + 1]]; cur.push(a[m], a[m + 1]); } else if (cur) { out.push(cur); cur = null; } }
+          if (cur) out.push(cur);
+        }
+        return out;
+      };
+      const gr = (B ? F.bgt : F.land).filter(f => GRASSY[f.c]).map(f => f.rs), wa = F.area.filter(isWat).map(f => f.rs);
+      x.skind = 30; x.strokeStyle = ST.rib.ink; x.lineWidth = 0.45; x.minPx = 1.2;
+      for (const a of [...edgeRuns(gr), ...edgeRuns(wa)]) { x.beginPath(); x.moveTo(a[0] - X0, a[1] - Y0); for (let k = 2; k < a.length; k += 2) x.lineTo(a[k] - X0, a[k + 1] - Y0); x.stroke(); if (Y()) yield; }
+      x.skind = 0; x.minPx = 0;
+    }
     parkGrave(x, F); yield;
     // lijnen: beken, wegen, spoor, rotondes; bruggen als laatste (met donkere rand)
     const stroke = (f, wd, col, mp = 0) => { const a = f.a; x.beginPath(); x.moveTo(a[0] - X0, a[1] - Y0); for (let k = 2; k < a.length; k += 2) x.lineTo(a[k] - X0, a[k + 1] - Y0); x.lineWidth = wd; x.minPx = mp; x.strokeStyle = col; x.stroke(); x.minPx = 0; };
@@ -780,12 +798,13 @@
   if (PALQ) GT.uPal = { value: GK.tex }; // grondkleuren live
   if (H) H.brPaint = new URLSearchParams(location.search).has('brugverf'); // ?brugverf = oud: bruggen ook op de grond schilderen (lag in iso verschoven naast het 3D-dek, over de weg eronder)
   if (H) H.noMed = new URLSearchParams(location.search).has('nomed'); // ?nomed = gescheiden rijbanen niet dichtsmeren (zie medians)
+  const NOB2 = new URLSearchParams(location.search).has('no16b2'); // ?no16b2 = geen grondranden in Strakke lijn
   const GMS = new URLSearchParams(location.search).has('nogmsaa') ? 4 : 0; // ?nogmsaa = oud gedrag (rtG MSAA 4× bij PR<1,5); standaard uit (terrein leest rtG bilineair)
   const NOGD = new URLSearchParams(location.search).has('nogdiscard'); // ?nogdiscard = oud gedrag (discard); anders alfa 0 (materiaal blendt zonder diepte → zelfde beeld, geen TBDR-straf)
   const OLDTRAM = new URLSearchParams(location.search).has('oudspoor'); // ?oudspoor = oud: in Strakke lijn geen spuitsporen (graan egaal)
   const GMAT = new THREE.ShaderMaterial({
     uniforms: GT, transparent: true, depthTest: false, depthWrite: false,
-    vertexShader: `attribute vec4 aC, aK; attribute vec2 aO; attribute float aU; uniform float uTpm;${PALQ ? ' uniform sampler2D uPal;' : ''}
+    vertexShader: `attribute vec4 aC, aK; attribute vec2 aO; attribute float aU; uniform float uTpm, uCl;${PALQ ? ' uniform sampler2D uPal;' : ''}
       varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
       void main() {
         vec2 p = position.xy;
@@ -793,6 +812,7 @@
         vP = p; vD = aO; vU = aU / 100.0; vC = aC; vKind = aK.x; vFine = aK.y;${PALQ ? `
         if (aK.y > 1.5) { vFine = aK.y - 2.0; vC = vec4(texture2D(uPal, vec2((floor(aC.x * 255.0 + 0.5) + 0.5) / 256.0, 0.5)).rgb, aC.a); } // paletplek (grondkleuren live)` : ''}
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
+        if (aK.x > 29.5 && (${NOB2 ? 'true' : 'uCl < 0.5'})) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // B2: grondrand alleen in Strakke lijn (anders buiten beeld = geen pixelwerk)
       }`,
     fragmentShader: `uniform float uTpm, uSeason, uCl; uniform vec4 uClip; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
       float h12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -852,7 +872,8 @@
         if (vFine > 0.5) c.a *= fk;
         ${PALQ ? '' : `{ vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
           if (min(dot(b1, b1), min(dot(b2, b2), dot(b3, b3))) < 0.004) c.rgb = dot(b3, b3) < 0.004 ? vec3(0.62, 0.2, 0.17) : vec3(0.71, 0.27, 0.22); }`}
-        if (k > 22.5) { if (uCl < 0.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
+        if (k > 29.5) { // B2: grondrand (Strakke lijn), effen inkt
+        } else if (k > 22.5) { if (uCl < 0.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
           vec2 q = floor(vP / 0.3); float g = h12(q) * 0.6 + h12(floor(vP / 1.1) + 9.1) * 0.4;
           c.rgb *= 1.0 + fk * (g - 0.5) * 0.22; }
         } else if (k > 21.5) { // blokmarkering 1 m / 3 m

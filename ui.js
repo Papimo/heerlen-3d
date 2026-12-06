@@ -474,21 +474,28 @@
   stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}`; // foto/poster/miniatuur: cameraknop (blok "Camera")
   const gemVak = g => (H3D.areaInfo?.allParts || []).find(p => p.name === g)?.only?.length || 0;
   const gemCost = g => { const n = gemVak(g); return n < 45 ? 1 : n < 75 ? 2 : 3; }; // kosten naar aantal vakken (Voerendaal 38 · Valkenburg 59 · Maastricht 86)
-  const gemRow = g => `<label title="${g} laden (+${gemVak(g)} vakken); omzetten herlaadt de pagina"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= gemCost(g) ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
+  const GEMLIVE = !/[?&]nogemlive\b/.test(location.search); // A2: omzetten zonder herladen
+  const gemRow = g => `<label title="${g} laden (+${gemVak(g)} vakken); ${GEMLIVE ? 'omzetten zonder herladen' : 'omzetten herlaadt de pagina'}"><span class="ic">▦</span><span class="nm">${g}</span><span class="cost">${[1, 2, 3].map(i => `<i class="${i <= gemCost(g) ? 'f' : ''}"></i>`).join('')}</span><input type="checkbox" class="sw" data-gem="${g}"${H3D.gemOn(g) ? ' checked' : ''}></label>`;
   stad.innerHTML = GRP.stad.map(fxRow).join('')
-    + (H3D.gemParts?.().length ? '<div class="sep2"></div><h4>Gebied</h4>' + H3D.gemParts().map(gemRow).join('') + '<p class="hint">Omzetten herlaadt de kaart.</p>' : '');
+    + (H3D.gemParts?.().length ? '<div class="sep2"></div><h4>Gebied</h4>' + H3D.gemParts().map(gemRow).join('') + (GEMLIVE ? '' : '<p class="hint">Omzetten herlaadt de kaart.</p>') : '');
   stad.addEventListener('change', e => { const g = e.target.dataset?.gem; if (g) H3D.setGem(g, e.target.checked); });
 
   // ---------- Gemeente tonen? (knop boven de wolken waar een uitgezette gemeente ligt; klik = aanzetten + herladen) ----------
-  const gemAsk = (H3D.areaInfo?.offParts || []).filter(() => !/[?&]nogem/.test(location.search)).map(p => {
+  let gemAsk = [];
+  const mkGemAsk = () => { gemAsk.forEach(g => g.el.remove()); gemAsk = (H3D.areaInfo?.offParts || []).filter(() => !/[?&]nogem/.test(location.search)).map(p => {
     let ax = 0, ay = 0, aa = 0; const r = p.ring; // zwaartepunt van de gemeentering
     for (let k = 0, n = r.length; k < n; k++) { const [x0, y0] = r[k], [x1, y1] = r[(k + 1) % n], c = x0 * y1 - x1 * y0; aa += c; ax += (x0 + x1) * c; ay += (y0 + y1) * c; }
     const short = p.name.replace(/ aan de .*/, ''), el = document.createElement('button');
-    el.className = 'gemask'; el.title = `${p.name} laden (+${(p.only || []).length} vakken); de kaart herlaadt`;
-    el.innerHTML = `<b>${short} tonen?</b><small>+${(p.only || []).length} km² · kaart herlaadt</small>`;
+    el.className = 'gemask'; el.title = `${p.name} laden (+${(p.only || []).length} vakken)` + (GEMLIVE ? '' : '; de kaart herlaadt');
+    el.innerHTML = `<b>${short} tonen?</b><small>+${(p.only || []).length} km²${GEMLIVE ? '' : ' · kaart herlaadt'}</small>`;
     el.addEventListener('click', () => { el.classList.add('busy'); H3D.setGem(p.name, true); });
     $('gemasks').appendChild(el);
     return { el, x: ax / (3 * aa), y: ay / (3 * aa) };
+  }); };
+  mkGemAsk();
+  H3D.on('gem', () => { // A2: gemeente live om → vragen boven de wolken, schakelaars in het menu en bekende gebouwen bijwerken
+    mkGemAsk(); lms = null;
+    stad.querySelectorAll('[data-gem]').forEach(i => { i.checked = H3D.gemOn(i.dataset.gem); });
   });
   const gv = new THREE.Vector3();
   const placeGemAsk = () => {

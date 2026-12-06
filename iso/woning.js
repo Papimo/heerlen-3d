@@ -111,14 +111,17 @@
     },
   };
 
-  function scan(c, grp, opt) {
-    const g = c.mesh?.geometry; if (!g || !c.biz || !c.pA || !c.bR) return;
+  // B1: scan hervatbaar vanaf pand b0, stopt na t1 (performance.now) → geeft volgend pand terug, of -1 = klaar (?no16b1 = alles in één keer)
+  function scan(c, grp, opt, b0 = 0, t1 = Infinity) {
+    const g = c.mesh?.geometry; if (!g || !c.biz || !c.pA || !c.bR) return -1;
     const P = g.attributes.position.array, I = g.index.array, n = c.bR.length;
-    for (let b = 0; b < n; b++) {
+    for (let b = b0; b < n; b++) {
+      if (b > b0 && (b & 7) === 0 && performance.now() > t1) return b;
       const r0 = c.bR[b] * 3, r1 = (b + 1 < n ? c.bR[b + 1] : c.nr) * 3; if (r1 <= r0) continue;
       const sd = c.pS[b], B = { r0, r1, flat: c.biz[b * 2 + 1] / 255, th: (c.biz[b * 2] / 255 - 0.5) * Math.PI, ar: c.pA[b], ht: c.pH[b] / 10, sd, yr: c.year?.[b] > 1000 ? c.year[b] : 1930 + sd * 70 };
       BUILD[grp](c, b, B, P, I);
     }
+    return -1;
   }
 
   function material(k) {
@@ -148,11 +151,17 @@
     return ch;
   };
   let busy = false;
+  const NOB1 = /[?&]no16b1\b/.test(location.search), BUDGET = 6; // ms per beeld
+  const later = f => NOB1 ? setTimeout(f, 0) : requestAnimationFrame(f);
+  const clearL = () => { for (const k in L) { L[k].m = []; L[k].c = []; } };
   function pump() {
-    busy = false; const q = queue.shift(); if (!q) return;
-    try { scan(q.c, q.grp, q.opt); } catch (e) { console.error('woning', q.grp, q.c.i, q.c.j, e); for (const k in L) { L[k].m = []; L[k].c = []; } }
-    flush(q.c, q.grp, q.opt);
-    if (queue.length) { busy = true; setTimeout(pump, 0); }
+    busy = false; const q = queue[0]; if (!q) return;
+    let nx = -1;
+    try { nx = NOB1 ? scan(q.c, q.grp, q.opt) : scan(q.c, q.grp, q.opt, q.b || 0, performance.now() + BUDGET); }
+    catch (e) { console.error('woning', q.grp, q.c.i, q.c.j, e); clearL(); }
+    if (nx >= 0) q.b = nx; // B1: rest volgend beeld (L blijft gevuld; queue[0] blijft staan)
+    else { queue.shift(); flush(q.c, q.grp, q.opt); }
+    if (queue.length) { busy = true; later(pump); }
   }
   function add(c) {
     if (!on() || !c.mesh || c.growing) return; const w = H.won();
@@ -161,7 +170,7 @@
       const k = c.i + '_' + c.j + '_' + grp + '_' + opt; if (done.has(k)) continue;
       done.add(k); queue.push({ c, grp, opt });
     }
-    if (queue.length && !busy) { busy = true; setTimeout(pump, 0); }
+    if (queue.length && !busy) { busy = true; later(pump); }
   }
   const all = () => { if (H.chunks) for (const c of H.chunks.values()) add(c); };
   const vis = () => {
@@ -169,6 +178,7 @@
   };
   H.on('grown', add);
   H.on('unchunk', c => { // B3: vak ontladen
+    if (queue[0]?.c === c && queue[0].b) clearL(); // half gescand vak weg → halve stukjes weggooien
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].c === c) queue.splice(i, 1);
     const p = c.i + '_' + c.j + '_'; for (const k of [...done]) if (k.startsWith(p)) done.delete(k);
     for (const [k, v] of [...VAK]) if (v.c === c || k.startsWith(p)) { VAK.delete(k); for (const m of Object.values(v.m)) { m.parent?.remove(m); m.dispose(); } } // GEO + MATS gedeeld

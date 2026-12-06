@@ -257,6 +257,15 @@
   const ensure = () => ok || (ok = init());
   H.on('chunk', c => { if (ensure() && active) { cutChunk(c); if (performance.now() > nextScan) scan(); } });
   H.on('terrain', onTerrain);
+  H.on('gem', a => { // A2: gemeente aan/uit zonder herladen → masker, ring en wand opnieuw; panden opnieuw afknippen
+    if (!ok) return; area = a;
+    if (active) for (const c of H.chunks.values()) uncutChunk(c);
+    C.uMask.value?.dispose(); makeMask(); makeRing(); ringKeys = null;
+    if (wall) { for (const m of [wall, lid, shadowPlane]) { m.parent?.remove(m); mine.delete(m); m.geometry.dispose(); } lid.material.dispose(); shadowPlane.material.dispose(); wall = null; }
+    if ([...H.chunks.values()].some(c => c.dem)) { build(); refresh(); }
+    if (active) { for (const c of H.chunks.values()) cutChunk(c); nextScan = 0; }
+    H.shadowDirty(); H.redraw?.();
+  });
   H.on('layers', () => { if (active) scan(); });
   H.on('layervak', () => { if (active) nextScan = 0; }); // B2: linten komen per vak → bij de volgende stilstand afknippen
   H.on('frame', () => {
