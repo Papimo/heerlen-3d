@@ -1,6 +1,6 @@
 // iso/foto.js — fotomodus (keuze design/25: a schoon beeld, d A3-poster, e miniatuur; alleen iso). Alles standaard uit.
 //  Sfeer › Foto: fx 'foto' (UI weg + knop 📷 → PNG op schermgrootte) of 'poster' (staand A3-kader, PNG 2480 × 3508 met titel, noordpijl, schaalbalk);
-//   één tegelijk, niet bewaard over herladen (app.js). Uit via ✕ naast de fotoknop of Esc.
+//   één tegelijk, niet bewaard over herladen (kern/lagen.js, h3d.fx). Uit via ✕ naast de fotoknop of Esc.
 //  fx 'mini' (miniatuur): scherpe band iets onder het midden, rest vaag, meer kleur — nabewerking order 24, stil.
 //  Afgewezen in ronde 25: dubbel zo groot, prentbriefkaart-kader.
 (() => {

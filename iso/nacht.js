@@ -1,6 +1,6 @@
 // iso/nacht.js — avondlicht (design/21 § 5, keuze A warm licht + W warm aangelicht): lantaarns die echt licht werpen, aangelichte kerken/monumenten, nachtsfeer.
 // Lichtkaart: canvas in wereld-xz rond de camera (iso: kijkpunt, rijden: vóór de auto), lampen als lichtvlekken ('lighter'), bovenkant van de
-// lamp in een tweede, kleine kaart ('lighten' = max). app.js LIT_PARS lampL leest ze in elke cel-shader: grond, gevels (kant naar de lamp), bomen, auto's.
+// lamp in een tweede, kleine kaart ('lighten' = max). kern/licht.js LIT_PARS lampL leest ze in elke cel-shader: grond, gevels (kant naar de lamp), bomen, auto's.
 // Opnieuw tekenen alleen als het kijkpunt een stuk verschoven is of de zoomstap wisselt (en het donker is). Vlag: ?nl= (nachtsfeer).
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on || !H.U?.tLmp) return;

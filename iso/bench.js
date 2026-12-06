@@ -17,7 +17,8 @@
   const browser = () => { const u = navigator.userAgent; return (navigator.brave ? ['Brave ' + (/Chrome\/[\d.]+/.exec(u) || [''])[0]] : null) || (/Edg\/[\d.]+/.exec(u) || /Firefox\/[\d.]+/.exec(u) || /Chrome\/[\d.]+/.exec(u) || (/Safari\//.test(u) && /Version\/[\d.]+/.exec(u)) || [u.slice(0, 40)])[0]; };
   const yn = v => v ? 'ja' : 'nee';
   H.benchInfo = () => { meetHz(); const w2 = H.renderer.capabilities.isWebGL2;
-    return `scherm ${hz ? hz + ' Hz' : 'meet…'} · MRT ${yn(H.useMRT())} · float_blend ${yn(w2 && ext('EXT_float_blend'))} · ${browser()}`; };
+    return `scherm ${hz ? hz + ' Hz' : 'meet…'} · MRT ${yn(H.useMRT())} · float_blend ${yn(w2 && ext('EXT_float_blend'))} · ${browser()}${hlTxt()}`; };
+  const hlTxt = () => { const s = H.hlodStat?.(); return s && s.vakken ? ` · 88 HLOD ${s.aan}/${s.vakken} vakken, ${(s.driehoeken / 1e3).toFixed(0)}k i.p.v. ${(s.i_p_v / 1e3).toFixed(0)}k drieh. (< ${s.drempel} px/m)` : ' · 88 HLOD uit'; };
 
   // B0 (stappenplan streamen): laadtijden, geheugen, scène-omvang, beelden/s bij stilstand. H.benchLoad() → tekstregels (ook voor tools/meet-*).
   const DATA_T = {}; for (const n of window.H3D_WAIT || []) addEventListener('h3d-' + n, () => { DATA_T[n] = performance.now(); }, { once: true });

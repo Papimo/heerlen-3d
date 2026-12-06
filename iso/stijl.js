@@ -17,7 +17,7 @@
     const cx = (c.right + c.left) / 2, cy = (c.top + c.bottom) / 2, dx = (c.right - c.left) / (2 * c.zoom), dy = (c.top - c.bottom) / (2 * c.zoom);
     lrbt.set(cx - dx, cx + dx, cy - dy, cy + dy);
   }
-  const SU = { tIn: { value: null }, tN: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uFog: { value: new THREE.Vector2() }, uLw: { value: new THREE.Vector2(1, 1) }, uRes: { value: new THREE.Vector2(1, 1) }, uHalf: { value: 800 }, uCamW: { value: camW }, uLRBT: { value: lrbt }, uSty: { value: 0 }, uPersp: persp, uTanF: { value: tanF }, uNt: H.U?.uNight || { value: 0 }, uCs: { value: new THREE.Vector4(1, 0, 0, 0) }, uCk: { value: new THREE.Vector3() }, uAq: H.aqU || { value: new THREE.Vector3(0.7, 1, 1.25) } }; // uAq = papier, donkere randen, verzadiging (app.js Look-voorkeuzes)
+  const SU = { tIn: { value: null }, tN: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uFog: { value: new THREE.Vector2() }, uLw: { value: new THREE.Vector2(1, 1) }, uRes: { value: new THREE.Vector2(1, 1) }, uHalf: { value: 800 }, uCamW: { value: camW }, uLRBT: { value: lrbt }, uSty: { value: 0 }, uPersp: persp, uTanF: { value: tanF }, uNt: H.U?.uNight || { value: 0 }, uCs: { value: new THREE.Vector4(1, 0, 0, 0) }, uCk: { value: new THREE.Vector3() }, uAq: H.aqU || { value: new THREE.Vector3(0.7, 1, 1.25) } }; // uAq = papier, donkere randen, verzadiging (kern/lagen.js LOOKS)
   const styM = new THREE.ShaderMaterial({ name: 'stijl', uniforms: SU, depthTest: false, depthWrite: false, vertexShader: VS,
     fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform highp sampler2D tN, tDN; uniform float uDyn; uniform vec2 uFog, uLw; uniform vec2 uRes; uniform float uHalf; uniform mat4 uCamW; uniform vec4 uLRBT; uniform float uSty, uPersp, uNt; uniform vec2 uTanF; uniform vec3 uAq, uCk; uniform vec4 uCs;
       ${H.NRM_GLSL}
@@ -25,7 +25,7 @@
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
       vec3 toS(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
       vec3 toL(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
-      vec4 nf(ivec2 p) { return texelFetch(tN, clamp(p, ivec2(0), textureSize(tN, 0) - 1), 0); }
+      vec4 nf(ivec2 p) { return gFetch(tN, clamp(p, ivec2(0), textureSize(tN, 0) - 1)); }
       vec3 wpos(vec2 uv, float d) {
         if (uPersp > 0.5) return (uCamW * vec4((uv * 2.0 - 1.0) * uTanF * d, -d, 1.0)).xyz;
         return (uCamW * vec4(mix(uLRBT.x, uLRBT.y, uv.x), mix(uLRBT.z, uLRBT.w, uv.y), -d, 1.0)).xyz; }
@@ -43,8 +43,8 @@
         return e;
       }
       // ---- look Strakke lijn: één gladde lijn ----
-      vec2 nd(ivec2 p) { p = clamp(p, ivec2(0), textureSize(tN, 0) - 1); vec2 s = texelFetch(tN, p, 0).xy; // incl. bewegende laag (bussen, treinen)
-        if (uDyn > 0.5) { vec2 d = texelFetch(tDN, p, 0).xy; if (d.y > 0.0 && (s.y <= 0.0 || d.y < s.y)) s = d; } return s; }
+      vec2 nd(ivec2 p) { p = clamp(p, ivec2(0), textureSize(tN, 0) - 1); vec2 s = gFetch(tN, p).xy; // incl. bewegende laag (bussen, treinen)
+        if (uDyn > 0.5) { vec2 d = gFetch(tDN, p).xy; if (d.y > 0.0 && (s.y <= 0.0 || d.y < s.y)) s = d; } return s; }
       float edgeJ(ivec2 p, ivec2 o, float mpp) { // sprong tussen buurpixels p en p + o
         vec2 a = nd(p), b = nd(p + o);
         if ((a.y > 0.0) != (b.y > 0.0)) return 1.0;
@@ -113,7 +113,7 @@
       }` });
   let post = null;
   function apply() {
-    const C = H.getLook?.(), id = H.fxOn('aquarel') ? 1 : H.fxOn('kaart') ? 2 : C?.line ? 3 : 0, on = iso() && id > 0; if (H.aqU) SU.uAq = H.aqU; // Look-voorkeuzes (app.js) kunnen later geladen zijn
+    const C = H.getLook?.(), id = H.fxOn('aquarel') ? 1 : H.fxOn('kaart') ? 2 : C?.line ? 3 : 0, on = iso() && id > 0; if (H.aqU) SU.uAq = H.aqU; // Look-voorkeuzes (kern/lagen.js) kunnen later geladen zijn
     if (on && !post) post = H.addPost({ material: styM, order: 16, still: true, drive: true, before: cam, enabled: true });
     if (!post) return;
     if (id === 3) { SU.uLw.value.set(H.fxOn('dik') ? 1.6 : 1, H.fxOn('inkt') ? 1.2 : 1); SU.uCs.value.set(...C.line); const n = parseInt(C.ink.slice(1), 16); SU.uCk.value.set((n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255); }

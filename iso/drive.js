@@ -1,10 +1,10 @@
 // iso/drive.js — Rijden: auto als een pin op een weg neerzetten en zelf besturen, first person binnen de iso-look.
-// app.js levert de haakjes: H.setDriveCam (eigen perspectief-camera door de iso-pijplijn: grond, omlijning, bewegende laag), H.addFrame, H.poke.
+// kern/camera.js levert de haakjes: H.setDriveCam (eigen perspectief-camera door de iso-pijplijn: grond, omlijning, bewegende laag), H.addFrame, H.poke.
 // Wereld: x = RD-x − origin, z = −(RD-y − origin); auto kijkt langs −z in eigen assen (yaw = rotatie om y).
 // Toetsen (e.code, dus ook op AZERTY): W/↑ gas · S/↓ rem/achteruit · A/D/←/→ sturen · spatie handrem · Shift harder · Esc uitstappen. Slepen = rondkijken.
 (() => {
-  const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !window.THREE) return; // H3D = const in app.js (geen window-eigenschap)
-  const SW = { primary: 10, secondary: 8.5, tertiary: 7, unclassified: 5.5, residential: 5.5, living_street: 4.5, pedestrian: 4.5, track: 3 }; // = app.js STREET_W + track
+  const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !window.THREE) return; // H3D = const in kern/basis.js (geen window-eigenschap)
+  const SW = { primary: 10, secondary: 8.5, tertiary: 7, unclassified: 5.5, residential: 5.5, living_street: 4.5, pedestrian: 4.5, track: 3 }; // = kern/lagen.js STREET_W + track
   const CAR = {
     len: 4.2, wid: 1.8, wb: 2.6,          // m; wielbasis voor de draaicirkel
     eye: [-0.36, 1.26, 0.27],             // bestuurder links (rechts rijden); hoogte gekozen door gebruiker (tussen 1,18 en 1,34)
@@ -303,7 +303,7 @@
     start();
   }
   function start() {
-    car ||= makeCar(); cam ||= new THREE.PerspectiveCamera(70, 1, 0.15, H.DRV_FAR || 650); // verder = mist (app.js), niet getekend
+    car ||= makeCar(); cam ||= new THREE.PerspectiveCamera(70, 1, 0.15, H.DRV_FAR || 650); // verder = mist (kern/camera.js), niet getekend
     fitCam(); car.visible = true; on = true; setDrop(false); keys.clear();
     pose(0); H.setDriveCam(cam);
   }

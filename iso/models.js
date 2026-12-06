@@ -256,7 +256,7 @@
   }
   let wheels = [], wAng = 0, last = 0, built = false;
   // B2: elk model zodra zijn vak er is (was: pas na 'loaded' = alle vakken). Panden: bij 'chunk' (panden van dat vak gebouwd); schacht: bij 'terrain'.
-  const pad = id => String(id).padStart(16, '0'); // zoals app.js bagId (BAG-id zonder voorloopnul)
+  const pad = id => String(id).padStart(16, '0'); // zoals kern/oplichten.js bagId (BAG-id zonder voorloopnul)
   const PANDEN = {
     [pad(BAG.glas)]: f => { const g = group(f.cx, f.cy, 0, f.ground); g.add(glaspaleis(f.hullRD.map(([x, y]) => [x - f.cx, y - f.cy]), f.H)); return g; },
     [pad(BAG.kerk)]: f => { let a = f.ang; if (Math.cos(a) > 0) a += Math.PI; const g = group(f.cx, f.cy, a, f.ground); g.add(kerk(f.w, f.l, f.H)); return g; }, // toren (+x) naar het westen

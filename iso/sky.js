@@ -3,8 +3,8 @@
 // Alleen via aanhaakpunten (H3D.addPost, animate, scene, on('chunk'|'loaded'), night, camera). Bewegende dingen werpen geen echte schaduw;
 // de ballon krijgt een vlekschaduw in dezelfde beeldstap als de wolken.
 (() => {
-  const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on) return; // H3D = const in app.js (geen window-eigenschap)
-  const SUN = new THREE.Vector3(-0.55, 0.75, 0.35).normalize(); // = zonrichting in app.js (vast)
+  const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on) return; // H3D = const in kern/basis.js (geen window-eigenschap)
+  const SUN = new THREE.Vector3(-0.55, 0.75, 0.35).normalize(); // = zonrichting in kern/palet.js SUN_DIR (vast)
   const WIND = new THREE.Vector2(0.8, -0.6);                    // wolken + ballon drijven naar het zuidoosten (x oost, z zuid)
   const CLOUD = { scale: 380, cov: 0.45, soft: 0.12, dark: 0.42, speed: 9, sun: 0.12, height: 900 };
   const TILT = { amt: 0.6, w0: 0.22, w1: 0.5, sat: 1.04, vig: 0.22 };
@@ -57,9 +57,10 @@
         mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
         return a + textureGrad(tCN, (r * r * r * q) * 1.0456 + 0.37, gx * 1.0456, gy * 1.0456).r * 0.875 * 0.107;
       }` : ''}
+      ${H.NRM_GLSL}
       void main() {
         ${CLOUDTEX ? 'gPx = abs(uLRBT.y - uLRBT.x) * max(abs(dFdx(vUv.x)), abs(dFdy(vUv.x))) / uScale;' : ''}
-        vec4 c = texture2D(tIn, vUv), n = texelFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1), 0);
+        vec4 c = texture2D(tIn, vUv), n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
         if (n.g > 0.0) {
           vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz;
           float k = 1.0 - uNight * 0.75;

@@ -5,7 +5,7 @@
 // op wereldpositie (uGrVP). Altijd scherp, geheugen vast. Patronen (gras, maaistrepen, bloemetjes, streepjeslijnen) rekent de shader uit.
 // Water: kleur-sleutel in het doel + schuimrand uit buur-monsters (grWat), geen masker per vak meer.
 (() => {
-  const H = typeof H3D !== 'undefined' ? H3D : null; // H3D = top-level const in app.js (niet op window)
+  const H = typeof H3D !== 'undefined' ? H3D : null; // H3D = top-level const in kern/basis.js (niet op window)
   const GD0 = () => ({ q: 0.5, land: [], bgt: [], area: [], pitch: [], line: [], cross: [], crop: [], park: [], grave: [] });
   const GD = window.H3D_DATA?.ground || (H?.VAK && ((window.H3D_DATA ||= {}).ground = GD0())); // fase 2: zonder data/ground.js (alleen per vak) een lege
   // fase 2 (B2): grond van één vak uit c.vak (ground-secties + bgt-vlakken, globale volgnummers in landN); null = geen vak-data → globale GD
@@ -148,7 +148,7 @@
   if (window.H3D_DATA.bgt) GD.bgt = window.H3D_DATA.bgt.land; // BGT-vlakken (tools/build-bgt.cjs): wat de grond echt is; OSM-land blijft eronder (wonen/werk onder erf en panden)
 
   // ---------- stijl Speelgoedmat ----------
-  // basispalet (suggestie 8, app.js PALETS → H.pal): hoofdvlakken afgeleid van 12 kleuren; bijzondere vlakken (heide, werk, sport…) houden een eigen tint
+  // basispalet (suggestie 8, kern/palet.js PALETS → H.pal): hoofdvlakken afgeleid van 12 kleuren; bijzondere vlakken (heide, werk, sport…) houden een eigen tint
   const { P, mx, sh } = H.pal || { P: { grond: '#e7dfcc', gras: '#9fd27e', bos: '#6fae5f', akker: '#e8d58a', water: '#5aa9d6', weg: '#a4a7ad', pad: '#e0d3b9', gevel: '#f2dcb6', dakR: '#c95f48', dakO: '#d08a52' }, mx: (a) => a, sh: (a) => a };
   const ST = {
     base: P.grond,
@@ -170,7 +170,7 @@
       ['#b4cf86', 2], ['#7fb262', 1], ['#6fae5f', 1], ['#93c27a', 2], [P.water, 0]], // laatste = water (sleutel grWat)
     berm: ['#a9d585', 6.5], // grasberm langs het spoor: kleur, halve breedte (m) vanaf de hartlijn (ballast 3 m ligt erover)
     chalk: '#ffffff', mow: 0.06, rails: '#5c544c', bridge: '#5f574e',
-    // oude lint-look (app.js): [wegdek, stoeprand]; erf/voetgangers zachter. extra = lint was iets breder dan de OSM-breedte, kerb = deel binnen de stoeprand (26/32)
+    // oude lint-look (kern/lagen.js): [wegdek, stoeprand]; erf/voetgangers zachter. extra = lint was iets breder dan de OSM-breedte, kerb = deel binnen de stoeprand (26/32)
     rib: { street: { hoofd: ['#8f9196', '#c4c1bb'], weg: ['#8f9196', '#c4c1bb'], straat: ['#8f9196', '#c4c1bb'], erfweg: ['#b3aea6', '#d6d2ca'], voet: ['#b3aea6', '#d6d2ca'] },
       extra: 0.6, kerb: 26 / 32, berm: '#c9c4ba', asphalt: '#3d3f45', paint: '#fbfaf5',
       railW: 6, ballast: '#a49c90', sleeper: '#6e5a48', rail: '#4d4f55',
@@ -794,7 +794,7 @@
   const BIKE1 = hex3(ST.road.bike), BIKE2 = hex3(ST.area.fietsvlak), BIKE3 = hex3(ST.road.bikeX);
   const W1 = hex3(ST.area.water), W2 = hex3(ST.area.zwembad), BASEV = hex3(ST.base);
   const SEAS = ['zomer', 'herfst', 'winter', 'lente'];
-  const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (app.js SEASONS)
+  const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (kern/palet.js SEASONS)
   if (PALQ) GT.uPal = { value: GK.tex }; // grondkleuren live
   if (H) H.brPaint = new URLSearchParams(location.search).has('brugverf'); // ?brugverf = oud: bruggen ook op de grond schilderen (lag in iso verschoven naast het 3D-dek, over de weg eronder)
   if (H) H.noMed = new URLSearchParams(location.search).has('nomed'); // ?nomed = gescheiden rijbanen niet dichtsmeren (zie medians)
@@ -1213,7 +1213,7 @@
     G.mesh = m; G.ready = true; gDirty = true;
     G.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength) / 1048576;
     console.info(`heerlen-3d grond: ${o.n} hoekpunten, ${o.ni / 3} driehoeken, ${G.mb.toFixed(1)} MB, ${Math.round(performance.now() - t0)} ms (${how})`);
-    for (const c of H.chunks.values()) if (c.gOn) H.emit?.('ground', c); // iso/laden.js: inkleuren; app.js: panden mogen komen
+    for (const c of H.chunks.values()) if (c.gOn) H.emit?.('ground', c); // iso/laden.js: inkleuren; kern/vakken.js: panden mogen komen
     H.redraw();
   }
 
@@ -1240,7 +1240,7 @@
   }
   GU.tGrN.value.needsUpdate = true; GU.tGrX.value.needsUpdate = true;
   GU.tGr.value.needsUpdate = true;
-  // looks (design/23, vast): water c (dieper donkerder, lichte oever, stille glinstering; niet bij winter = ijs) + helling (zonkant licht). Op de albedo, addLit (app.js) belicht daarna
+  // looks (design/23, vast): water c (dieper donkerder, lichte oever, stille glinstering; niet bij winter = ijs) + helling (zonkant licht). Op de albedo, addLit (kern/licht.js) belicht daarna
   const LK_WATER = `if (!(uSeason > 1.5 && uSeason < 2.5)) {
             float deep = smoothstep(0.45, 1.0, s2 / 8.0), shore = 1.0 - smoothstep(0.55, 0.9, s1 / 8.0);
             vec3 wc = diffuseColor.rgb;
@@ -1252,7 +1252,19 @@
             diffuseColor.rgb = mix(diffuseColor.rgb, wc, grW); grK = 0.0;
           }`;
   const HELWEG = new URLSearchParams(location.search).has('helweg'); // ?helweg = oud: helling-licht ook op wegen
-  const LK_LAND = `{ // helling: zonkant lichter, schaduwkant donkerder (vlaknormaal uit de terreinpositie)
+  // Tredes (design/30 optie A): in Strakke lijn hoogtebanden van TR.step m (echte NAP-hoogte, niet de overdreven scènehoogte) + lijn op elke trede i.p.v. hellingslicht per driehoek. ?no16t = oud.
+  const NO16T = new URLSearchParams(location.search).has('no16t');
+  const TR = { step: 5, con: 0.5, ls: 0.75, lw: 1 }; // keuze gebruiker: trede, kleurverschil banden, lijnsterkte, lijndikte
+  const f1 = v => (+v).toFixed(4), H0 = 80, EX = H.EXAG || 1;
+  const LK_TREDE = NO16T ? '' : `if (uCl > 0.5) {
+          float trD = (${f1(H0)} + (vGrW.y - ${f1(H0)}) / ${f1(EX)}) / ${f1(TR.step)}, trB = floor(trD);
+          float trT = clamp((trB * ${f1(TR.step)} - 30.0) / 140.0, 0.0, 1.0), trDry = 1.0 - grWat(grC);
+          diffuseColor.rgb *= mix(1.0, mix(1.0, mix(0.8, 1.18, trT) * (mod(trB, 2.0) < 0.5 ? 0.97 : 1.03), ${f1(TR.con * 2)}), trDry);
+          float trF = fwidth(trD), trE = 1.0 - smoothstep(trF * ${f1(0.6 * TR.lw)}, trF * ${f1(0.6 * TR.lw + 1)}, abs(fract(trD + 0.5) - 0.5));
+          trE *= smoothstep(0.0, 0.25, 0.02 / max(trF, 1e-4)); // ver weg op vlak land: lijnen niet laten dichtslibben
+          grLn = trE * trDry * ${f1(TR.ls)};
+        } else `;
+  const LK_LAND = `${LK_TREDE}{ // helling: zonkant lichter, schaduwkant donkerder (vlaknormaal uit de terreinpositie)
           vec3 hn = normalize(cross(dFdx(vGrW), dFdy(vGrW))); if (hn.y < 0.0) hn = -hn;
           ${HELWEG ? 'float hk = 1.6;' : 'float hk = 1.6 * smoothstep(0.035, 0.1, max(grC.r, max(grC.g, grC.b)) - min(grC.r, min(grC.g, grC.b)));'} // grijs (asfalt, beton, tegels) niet: driehoekjes van het AHN-talud gaven hoekige vlekken op de weg (0.13.2)
           diffuseColor.rgb *= clamp(1.0 + hk * (dot(hn, uL) - uL.y), 0.55, 1.6);
@@ -1270,7 +1282,7 @@
       vec3 grLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
       float grWat(vec3 c) { vec3 a = c - ${PALQ ? 'uGrW1' : `vec3(${W1})`}, b = c - ${PALQ ? 'uGrW2' : `vec3(${W2})`}; return 1.0 - smoothstep(0.03, 0.08, sqrt(min(dot(a, a), dot(b, b)))); }`)
       // na color_fragment én na het iso-kaartfilter van terrMat (anders kleurt dat filter de grond mee)
-      .replace('#include <alphamap_fragment>', `float grK = 0.0;
+      .replace('#include <alphamap_fragment>', `float grK = 0.0, grLn = 0.0;
       if (uIso > 0.5) {
         vec2 grUv = (uGrVP * vec4(vGrW, 1.0)).xy * 0.5 + 0.5;
         vec3 grC = uGrOn > 0.5 && grUv.x > 0.0 && grUv.y > 0.0 && grUv.x < 1.0 && grUv.y < 1.0 ? grAt(grUv) : GR_BASE; // buiten het doel (rijden: >560 m) geen uitgerekte randpixels
@@ -1294,7 +1306,8 @@
         ${H.seasonize ? LK_LAND : ''}
       }
       #include <alphamap_fragment>`)
-      .replace('#include <opaque_fragment>', `if (grK > 0.0) {
+      .replace('#include <opaque_fragment>', `if (grLn > 0.0) outgoingLight = mix(outgoingLight, vec3(0.015, 0.02, 0.033), grLn); // tredelijn (design/30: rgb 0.13/0.15/0.2 in sRGB)
+      if (grK > 0.0) {
         float lit = dot(outgoingLight, vec3(0.3, 0.59, 0.11)) / max(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), 0.001);
         outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0) * clamp(lit, 0.3, 1.1), grK);
       }
@@ -1302,7 +1315,7 @@
   });
 
   const iso = () => H.getMode?.() === 'iso';
-  H.groundReady = c => !iso() || (VAK ? GV.m.has(c.i + '_' + c.j) : G.ready); // app.js loadTick: panden pas na de grond (B4: van dít vak)
+  H.groundReady = c => !iso() || (VAK ? GV.m.has(c.i + '_' + c.j) : G.ready); // kern/vakken.js loadTick: panden pas na de grond (B4: van dít vak)
   H.on('unchunk', c => { c.gOn = false; if (VAK) vakDrop(c); }); // B3/B4: vak ontladen → grond-mesh van het vak weg
   H.on('terrain', c => {
     c.gOn = true; if (!iso()) return;

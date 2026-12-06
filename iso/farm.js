@@ -4,7 +4,7 @@
 // seizoen via H3D.on('season')). Ontbreekt G.crop (oude ground.js) → doet niets.
 (() => {
   const GD = window.H3D_DATA?.ground;
-  if (typeof H3D === 'undefined' || !H3D.on || (!GD?.crop && !H3D.VAK)) return; // H3D = const in app.js (geen window-eigenschap)
+  if (typeof H3D === 'undefined' || !H3D.on || (!GD?.crop && !H3D.VAK)) return; // H3D = const in kern/basis.js (geen window-eigenschap)
   const H = H3D;
   const CROPS = ['grasland', 'graan', 'mais', 'bieten', 'aardappel', 'akker', 'fruit', 'wijn', 'kerst', 'natuur', 'heg', 'houtwal', 'graft', 'water'];
   const CI = Object.fromEntries(CROPS.map((n, i) => [n, i]));

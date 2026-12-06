@@ -20,7 +20,7 @@
       float h1(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
       void main() {
-        vec4 c = texture2D(tIn, vUv), n = texelFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1), 0);
+        vec4 c = texture2D(tIn, vUv), n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
         float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         c.rgb = mix(c.rgb, vec3(lum) * vec3(0.94, 0.97, 1.03), 0.42 * uGrey) * (1.0 - 0.16 * uGrey); // grijs weer: minder kleur, koeler, donkerder
         if (n.g > 0.0 && uWet > 0.0) { // nat: vlak + grijs (asfalt, klinkers, platte daken) of rood fietsasfalt → donkerder, spiegelt de lucht; plassen als vlekken
@@ -77,7 +77,7 @@
   setTimeout(() => { show(); apply(); }, 1500);
 
   // ---------- dag in 60 s ----------
-  function sunElev(d) { // = app.js sunElev
+  function sunElev(d) { // = kern/klok.js sunElev
     const doy = (d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5, rad = Math.PI / 180;
     const decl = -23.44 * rad * Math.cos(2 * Math.PI * (doy + 10) / 365), lat = 50.89 * rad;
     const ha = ((d.getUTCHours() + d.getUTCMinutes() / 60 + 5.98 / 15) - 12) * 15 * rad;

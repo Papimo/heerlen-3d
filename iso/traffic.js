@@ -2,10 +2,10 @@
 // Snelheid: alle bussen = één InstancedMesh, alle wagons = één InstancedMesh (2 draw calls + 2 in de lijnen-pass), op de bewegende laag
 // (H.addDynamic) → per stap alleen nabewerking ('post'), geen hele scène-render. ±20 stappen/s; ver uitgezoomd of buiten iso: stil en verborgen.
 (() => {
-// Met data/transit.js (tools/build-gtfs.cjs, OVapi GTFS): bussen en treinen op dienstregeling (H.now = klok van app.js), haltes/stations
+// Met data/transit.js (tools/build-gtfs.cjs, OVapi GTFS): bussen en treinen op dienstregeling (H.now = klok van kern/klok.js), haltes/stations
 // aanklikbaar (H.clickStop → pick 'halte' → vertrekbord in ui.js). Zonder transit.js: oude stand (OSM-routes, willekeurig).
   const T = window.H3D_DATA?.traffic, TR = window.H3D_DATA?.transit;
-  const H = typeof H3D !== 'undefined' ? H3D : null; // H3D = const in app.js (geen window-eigenschap)
+  const H = typeof H3D !== 'undefined' ? H3D : null; // H3D = const in kern/basis.js (geen window-eigenschap)
   if ((!T && !TR) || !H?.on || !H.addDynamic) return;
 
   const STEP = 5;                                   // m tussen routepunten (hoogte volgt het terrein)

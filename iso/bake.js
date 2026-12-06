@@ -1,7 +1,7 @@
 // iso/bake.js — A2 gebakken licht. Per vak (1 km) één keer: zonschaduw + contactschaduw (AO) → atlas (RGBA8, 512 px/km ≈ 2 m).
 // Stap 1: diepte vanuit de zon (vak + rand, 2048²). Stap 2: van bovenaf → per texel zon zichtbaar + hoogte bovenste oppervlak.
 // Stap 3: contactschaduw uit hoogteverschillen rondom (tussendoel midRT). Stap 4: oplossen naar 'onder' en 'boven' (3×3 rondom: laagste/hoogste
-// oppervlak) → atlasplek (r AO onder · g AO boven · b zon onder · a zon boven). Shaders lezen dat met één lineaire lezing (app.js BAKE_GLSL).
+// oppervlak) → atlasplek (r AO onder · g AO boven · b zon onder · a zon boven). Shaders lezen dat met één lineaire lezing (kern/palet.js BAKE_GLSL).
 // Alleen in iso; stil: 1 vak per tik, bewegen: alleen nieuwe vakken, 1 stap per tik (B1) (dichtbij eerst). Zon staat vast (H.SUN_DIR); verandert die → H.rebake().
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H) return;
@@ -10,6 +10,7 @@
   let queue = [], baked = new Set(), timer = 0;
   // B3 (v0.16): look Strakke lijn → schaduw één egale tint: geen contactschaduw (AO) en harde zonrand (geen PCF-verloop). ?no16b3 = oud
   const NO16B3 = /[?&]no16b3\b/.test(location.search), FLAT = { value: 0 };
+  const NO16B6 = /[?&]no16b6\b/.test(location.search); // B6 (v0.16.1): steile hellingen beschaduwden zichzelf (acne). ?no16b6 = oud
   const flatNow = () => NO16B3 ? 0 : (H.U?.uCl?.value > 0.5 || H.getLook?.()?.line ? 1 : 0);
 
   function init() {
@@ -41,9 +42,12 @@
       void main() {
         vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (n.y < 0.0) n = -n;
         vec4 l = uLVP * vec4(vW + n * 0.6 + uSun * 0.3, 1.0); vec3 s = l.xyz / l.w * 0.5 + 0.5;
-        float vis = 0.0;
-        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
-          vis += step(s.z - 0.00025, texture2D(tDep, s.xy + vec2(x, y) / ${DS}.0).r);
+        float vis = 0.0; vec2 sg = vec2(0.0);
+        ${NO16B6 ? '' : `{ vec3 sx = dFdx(s), sy = dFdy(s); float dt = sx.x * sy.y - sx.y * sy.x; // B6: dieptevlak van de ontvanger (zie kern/licht.js shG)
+          if (abs(dt) > 1e-16) sg = vec2(sx.z * sy.y - sy.z * sx.y, sx.x * sy.z - sy.x * sx.z) / dt; }`}
+        float z0 = s.z - 0.00025 - min(0.5 * (abs(sg.x) + abs(sg.y)) / ${DS}.0, 0.001); // + texel-afronding × helling (max 2 m)
+        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { vec2 o = vec2(x, y) / ${DS}.0;
+          vis += step(z0 + clamp(dot(sg, o), -0.002, 0.002), texture2D(tDep, s.xy + o).r); }
         vis /= 9.0; if (uFlat > 0.5) vis = step(0.5, vis); // B3: harde rand
         if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0)))) vis = 1.0;
         float e = floor(clamp((vW.y + 100.0) / 1000.0, 0.0, 1.0) * 65535.0 + 0.5), hi = floor(e / 256.0);
@@ -222,7 +226,7 @@
   // opnieuw bakken (laag aan/uit, andere zonrichting): oude kaart blijft zichtbaar tot het vak vervangen is
   H.rebake = () => { if (!atlas) return; queue = [...H.chunks.values()].filter(c => c.mesh); schedule(); };
   let ready = false;
-  H.bakeCan = () => ready || (ready = init()); // app.js growGate: kan er gebakken worden → panden wachten onder de wolken op hun schaduw
+  H.bakeCan = () => ready || (ready = init()); // kern/muren.js growGate: kan er gebakken worden → panden wachten onder de wolken op hun schaduw
   H.isBaked = c => baked.has(c) && job?.c !== c; // B1: half gebakken telt nog niet
   // per vak zodra de panden gebouwd zijn (bakken tekent ze op volle hoogte, ook als ze nog niet gegroeid zijn); onthullen wacht op 'baked' (iso/laden.js)
   H.on('chunk', c => { if (!H.bakeCan()) return; if (!queue.includes(c)) queue.push(c); schedule(); });

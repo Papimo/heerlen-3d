@@ -3,7 +3,7 @@
 // Per km-vak: InstancedMesh per soort (bomen loof/naald, lantaarn woonstraat/hoofdweg, bank/picknicktafel, 7 speeltoestellen)
 // + één lichtpoel-mesh (schijven die het terrein volgen, additief, alleen 's avonds). Haakt in via H3D.on('chunk'|'detail'|'light'|'frame').
 (() => {
-  if (typeof H3D === 'undefined' || !H3D.on) return; // H3D = const in app.js (geen window-eigenschap)
+  if (typeof H3D === 'undefined' || !H3D.on) return; // H3D = const in kern/basis.js (geen window-eigenschap)
   const H = H3D;
   // fase 2 (B4): met data/v komt alles per vak (c.vak.props + c.vak.ground park/grave/land) → bucket() per vak; zonder: globale data/props.js
   let P = window.H3D_DATA?.props;
@@ -549,7 +549,7 @@
     v.group.parent?.remove(v.group); v.trees.length = v.small.length = 0; H.shadowDirty?.();
   });
   H.on('chunk', build);
-  // B6 (v0.16): gemeente live aan/uit (app.js 'gem'): vakken langs de grens waar nu meer/minder lantaarns binnen de ring vallen opnieuw bouwen, één per tik
+  // B6 (v0.16): gemeente live aan/uit (kern/vakken.js 'gem'): vakken langs de grens waar nu meer/minder lantaarns binnen de ring vallen opnieuw bouwen, één per tik
   if (!/[?&]nogemlive\b/.test(location.search)) {
     const inRs = (x, y) => { const RS = H.areaInfo.rings || [H.areaInfo.outline]; if (!RS[0]) return true; return RS.some(R => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; }); };
     let redo = [], tmr = 0;

@@ -4,7 +4,7 @@
   const gemNames = () => (H3D.areaInfo?.parts || [{ name: 'Heerlen' }]).map(p => p.name); // gemeenten die aan staan (zoeken, teksten)
   const gemQ = () => gemNames().join(' OR ');
   const noGem = s => gemNames().reduce((t, g) => t.replace(new RegExp(`, (\\d{4} ?[A-Z]{2} )?${g}$`), ''), s); // ', Heerlen' / ', 6411 AB Maastricht' achter adressen weg
-  document.body.dataset.lm = H3D.lmStyle?.() || 'w3'; // stijl bekende gebouwen (app.js LM_STYLES, style.css)
+  document.body.dataset.lm = H3D.lmStyle?.() || 'w3'; // stijl bekende gebouwen (kern/oplichten.js LM_STYLES, style.css)
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const store = {
@@ -106,7 +106,7 @@
     if (state.on.has(k)) showList(k);
   });
 
-  // ---------- Plekken op de kaart: het pand licht op (app.js setMarks); hier alleen namen + bolletjes ----------
+  // ---------- Plekken op de kaart: het pand licht op (kern/oplichten.js setMarks); hier alleen namen + bolletjes ----------
   // Gekoppeld aan een pand → naam boven het dak als je dichtbij bent. Geen pand gevonden → klein gekleurd bolletje.
   const pinEls = new Map(); // sleutel → { el, item, at }
   const key = it => it.cat === 'mijn' ? 'm' + it.id : it.cat === 'lm' ? 'l' + it.id : 'p' + it.k;
@@ -471,7 +471,12 @@
   const SEASONS = { lente: '🌸 Lente', zomer: '🌳 Zomer', herfst: '🍂 Herfst', winter: '❄ Winter' };
   const sfeer = $('g-sfeer').querySelector('div'), stad = $('g-stad').querySelector('div'), stijl = $('g-stijl').querySelector('div');
   sfeer.innerHTML = `<h4>Licht</h4><div class="lseg">${Object.entries(LIGHTS).map(([k, l]) => `<button data-light="${k}">${l}</button>`).join('')}</div><div class="lseg"><button data-dag60 title="klok ×1440: licht volgt de zon, na 60 s terug naar nu">⏩ Dag in 60 s</button></div><h4>Seizoen</h4><div class="lseg">${Object.entries(SEASONS).map(([k, l]) => `<button data-season="${k}">${l}</button>`).join('')}</div><div class="sep2"></div><h4>Effecten</h4>${GRP.sfeer.map(fxRow).join('')}<p class="hint" id="weertxt"></p><div class="sep2"></div>${fxRow('zuinig')}`;
-  stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}`; // foto/poster/miniatuur: cameraknop (blok "Camera")
+  stijl.innerHTML = `<h4>Look</h4><div class="lseg">${Object.entries(LOOKS_UI).map(([k, l]) => `<button data-lookp="${k}">${l}</button>`).join('')}</div><h4>Stijl</h4>${fxRow('aquarel')}${fxRow('kaart')}${fxRow('film')}<div class="meer"><h4>Beeld</h4><label class="slrow" title="kleurverzadiging van het hele beeld; 100% = zoals het was (dubbelklik = terug naar 100%)"><span class="ic">🌈</span>Verzadiging<input type="range" min="0" max="200" step="5" data-sat value="${Math.round((H3D.getSat?.() ?? 1) * 100)}"><b data-satv>${Math.round((H3D.getSat?.() ?? 1) * 100)}%</b></label>${toneRow('con', '◐', 'Contrast', 'licht-donker-verschil; 100% = gewoon')}${toneRow('bri', '☀', 'Helderheid', 'hele beeld lichter of donkerder; 100% = gewoon')}${toneRow('warm', '🌡', 'Warmte', 'links koeler (blauwer), rechts warmer (geler); 0 = gewoon')}${toneRow('vib', '🍃', 'Kleurkracht', 'flauwe kleuren voller, groen en oranje extra; 0% = uit')}<p class="hint">Dubbelklik op een schuif = terug naar gewoon.</p><div class="sep2"></div><h4>Lijnen en daken</h4>${fxRow('inkt')}${fxRow('dik')}${fxRow('bouwjaar')}<div class="sep2"></div></div>`; // foto/poster/miniatuur: cameraknop (blok "Camera")
+  { // menu Weergave = pictogramrail (design/31 D): één onderdeel tegelijk, ⚙ Meer = schuiven, lijnen, grondkleuren (deel van #g-stijl met klasse .meer)
+    const gv = $('g-view'), rail = gv.querySelector('.rail'), PANES = ['kaart', 'stad', 'sfeer', 'stijl', 'meer'];
+    const setPane = k => { if (!PANES.includes(k)) k = 'kaart'; gv.dataset.p = k; rail.querySelectorAll('[data-pane]').forEach(b => b.classList.toggle('on', b.dataset.pane === k)); try { localStorage.setItem('h3d.vpane', k); } catch {} };
+    setPane((() => { try { return localStorage.getItem('h3d.vpane'); } catch { return null; } })());
+    rail.addEventListener('click', e => { const b = e.target.closest('[data-pane]'); if (b) { setPane(b.dataset.pane); gv.querySelector('.scr').scrollTop = 0; } }); }
   const gemVak = g => (H3D.areaInfo?.allParts || []).find(p => p.name === g)?.only?.length || 0;
   const gemCost = g => { const n = gemVak(g); return n < 45 ? 1 : n < 75 ? 2 : 3; }; // kosten naar aantal vakken (Voerendaal 38 · Valkenburg 59 · Maastricht 86)
   const GEMLIVE = !/[?&]nogemlive\b/.test(location.search); // A2: omzetten zonder herladen
@@ -525,7 +530,7 @@
   { const GKN = { base: 'Basis', land: 'Grondgebruik (OSM)', bgt: 'Oppervlak (BGT)', area: 'Vlakken', line: 'Wegen en paden', road: 'Wegontwerp', hw: 'Snelweg/autoweg', crop: 'Velden', pitch: 'Sportvelden', rib: 'Linten en rotondes' };
     const CROPN = ['grasland', 'graan', 'mais', 'bieten', 'aardappel', 'akker', 'fruit', 'wijn', 'kerst', 'natuur', 'heg', 'houtwal', 'graft', 'water'];
     const nm = k => { const p = k.split('.'); if (p[0] === 'crop') return CROPN[+p[1]] || k; if (p[0] === 'land' && p[1] === 'akker') return 'akker ' + (+p[2] + 1); return p.slice(1).join(' ').replace(/_/g, ' ') || p[0]; };
-    const box = document.createElement('details'); box.className = 'gk'; box.innerHTML = '<summary>🟩 Grondkleuren</summary><div class="gkb"></div>'; stijl.appendChild(box);
+    const box = document.createElement('details'); box.className = 'gk'; box.innerHTML = '<summary>🟩 Grondkleuren</summary><div class="gkb"></div>'; stijl.querySelector('.meer').appendChild(box);
     const body = box.querySelector('.gkb');
     const draw = () => {
       if (!H3D.grondSoorten) { body.innerHTML = '<p class="hint">Alleen in iso, niet met ?grondoud.</p>'; return; }
@@ -564,7 +569,7 @@
     $('g-view').querySelector('summary small').textContent = all + '/' + (Object.keys(LAYERS).length + FXK_ALL.length);
   }
   document.addEventListener('change', e => { const k = e.target.dataset?.fx; if (k) H3D.setFx(k, e.target.checked); });
-  // Zuinig voorstellen: bij trage beelden (app.js 'slow') of op de accu; één keer, 'nee' = nooit meer (h3d.zuinig.nee)
+  // Zuinig voorstellen: bij trage beelden (kern/toetsen.js 'slow') of op de accu; één keer, 'nee' = nooit meer (h3d.zuinig.nee)
   const askZuinig = why => {
     try { if (localStorage.getItem('h3d.zuinig.nee') || H3D.fxOn('zuinig') || document.getElementById('zask')) return; } catch { return; }
     const d = document.createElement('div'); d.id = 'zask';
@@ -636,7 +641,7 @@
 
   function setEra(e) {
     const n = H3D.setEra(e ? e[0] : 0, e ? e[1] : 0);
-    if (eraDimmed) { H3D.setDim(false); eraDimmed = false; showDim(); } // vroeger: dimmen; nu krimpt de rest de grond in (app.js uEra)
+    if (eraDimmed) { H3D.setDim(false); eraDimmed = false; showDim(); } // vroeger: dimmen; nu krimpt de rest de grond in (kern/basis.js GU.uEra)
     eraChip?.remove(); eraChip = null;
     if (e) {
       eraChip = Object.assign(document.createElement('button'), { className: 'chip', title: 'Bouwjaar-filter uitzetten' });
@@ -740,7 +745,7 @@
     });
     document.querySelectorAll('[data-rot]').forEach(b => b.addEventListener('click', () => H3D.isoTurn(+b.dataset.rot)));
     document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => H3D.zoomStep(+b.dataset.zoom)));
-    // klok: echte tijd, ×10/×60 (H3D.now/setSpeed in app.js); klik op de tijd = terug naar nu
+    // klok: echte tijd, ×10/×60 (H3D.now/setSpeed in kern/klok.js); klik op de tijd = terug naar nu
     const clk = $('clock'), DAG = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
     const showClock = () => {
       const d = H3D.now(), sp = H3D.speed(), today = new Date().toDateString() === d.toDateString();

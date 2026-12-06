@@ -38,7 +38,7 @@
     stations = d.stations.map(([name, x, y]) => ({ name: 'Station ' + name, x, y, w: 30 + name.length * 7, h: null }));
   }
 
-  // wijknaam aanklikken → H3D.onWijk(wijk) (ui.js). Klik loopt via de canvas (app.js setupPicking), zodat slepen over een naam blijft werken
+  // wijknaam aanklikken → H3D.onWijk(wijk) (ui.js). Klik loopt via de canvas (kern/tegels.js setupPicking), zodat slepen over een naam blijft werken
   H3D.clickLabel = (x, y) => { const h = hits.find(([b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]); if (!h || !H3D.onWijk) return false; H3D.onWijk(h[1]); return true; };
   const box = document.createElement('div'); box.id = 'labels';
   const els = [];

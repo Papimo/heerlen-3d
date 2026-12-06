@@ -1,6 +1,6 @@
-// iso/woning.js — 3D-stukjes bij woningen (keuze design/22_woningen.html, 2026-11-15). Aan/uit per onderdeel via H3D.setWon / H3D.won() (app.js "woningdetails").
+// iso/woning.js — 3D-stukjes bij woningen (keuze design/22_woningen.html, 2026-11-15). Aan/uit per onderdeel via H3D.setWon / H3D.won() (kern/palet.js "woningdetails").
 // goot 'b': goot + regenpijp + overstek met boeiboord · plat 'a': lichtkoepel, ontluchting op platte woningdaken.
-// Het geschilderde deel (deur a, balkon a, grind) zit in de gevelshader (app.js GEV_WALL/GEV_ROOF).
+// Het geschilderde deel (deur a, balkon a, grind) zit in de gevelshader (kern/gevels.js GEV_WALL/GEV_ROOF).
 // Alleen iso + "Daken op bouwjaar", alleen dichtbij, per vak en per (groep, optie) één keer gebouwd (wachtrij, één per keer).
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on || !H.won) return;

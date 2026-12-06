@@ -27,10 +27,11 @@
     <button id="dim" title="Andere gebouwen vager maken, zodat de plekken nog meer opvallen">Dimmen</button>
   </div>
   <details id="g-view" class="seg grp wide"><summary title="Kaartlagen, licht/sfeer en leven in de stad">🗺 Weergave <small></small> <i>▾</i></summary><div>
-    <div class="col"><section id="g-kaart"><h3>🗺 Kaart <small></small></h3><div id="layers"></div></section>
-    <section id="g-stad"><h3>🏙 Stad <small></small></h3><div></div></section></div>
+    <nav class="rail"><button data-pane="kaart" title="Kaartlagen">🗺<small>Kaart</small></button><button data-pane="stad" title="Leven in de stad en gebied">🏙<small>Stad</small></button><button data-pane="sfeer" title="Licht, seizoen en effecten">✦<small>Sfeer</small></button><button data-pane="stijl" title="Look en stijl">🎨<small>Stijl</small></button><span class="gap"></span><button data-pane="meer" title="Afstellen: beeld, lijnen, grondkleuren">⚙<small>Meer</small></button></nav>
+    <div class="scr"><section id="g-kaart"><h3>🗺 Kaart <small></small></h3><div id="layers"></div></section>
+    <section id="g-stad"><h3>🏙 Stad <small></small></h3><div></div></section>
     <section id="g-sfeer"><h3>✦ Sfeer <small></small></h3><div></div></section>
-    <section id="g-stijl"><h3>🎨 Stijl en foto</h3><div></div></section>
+    <section id="g-stijl"><h3>🎨 Stijl en foto</h3><div></div></section></div>
   </div></details>
   <button id="tour" class="seg" title="Rondleiding: vlieg een voor een langs je pins (of de plekken in beeld)">▶ Rondleiding</button>
   <div id="clock" title="Klok: dienstregeling en zon lopen hierop"><button id="clockt" title="Terug naar de echte tijd">--:--</button><button data-speed="1">×1</button><button data-speed="10">×10</button><button data-speed="60">×60</button></div>
@@ -65,7 +66,24 @@
 <script src="vendor/three.js"></script>
 <script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"><\/script>')</script>
 <script src="vendor/OrbitControls.js"></script>
-<script src="app.js"></script>
+<script src="kern/basis.js"></script>
+<script src="kern/pand.js"></script>
+<script src="kern/vakken.js"></script>
+<script src="kern/muren.js"></script>
+<script src="kern/tegels.js"></script>
+<script src="kern/palet.js"></script>
+<script src="kern/licht.js"></script>
+<script src="kern/gevels.js"></script>
+<script src="kern/klok.js"></script>
+<script src="kern/oplichten.js"></script>
+<script src="kern/camera.js"></script>
+<script src="kern/post.js"></script>
+<script src="kern/scroll.js"></script>
+<script src="kern/lus.js"></script>
+<script src="kern/toetsen.js"></script>
+<script src="kern/lagen.js"></script>
+<script src="kern/bossen.js"></script>
+<script src="kern/hlod.js"></script>
 <script src="data/area.js"></script>
 <script src="data/pois.js"></script>
 <script src="data/layers-g.js" onerror="this.remove()"></script>

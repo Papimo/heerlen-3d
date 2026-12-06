@@ -1,7 +1,7 @@
 // iso/daken.js — dakstukjes bedrijfspanden (design/16_bedrijfspanden.html keuze A·A·D), alleen in iso + "Daken op bouwjaar" (uAnime).
 // Hallen (plat > 60%, > 2500 m², < 16 m): witte lichtstraten om de 18 m + blokken zonnepanelen ertussen.
-// Overige platte daken met "grind" (fract(seed × 3,1) in [0,34; 0,67), zelfde keuze als PLAT_D in app.js): 1–5 installatiekasten, liftopbouw op panden > 12 m.
-// Plaatsing in de eigen assen van het dak (c.biz = PCA-hoek + deel plat, uit app.js build) = bzLoc() in de shader; alleen binnen de platte dakdriehoeken
+// Overige platte daken met "grind" (fract(seed × 3,1) in [0,34; 0,67), zelfde keuze als PLAT_D in kern/licht.js): 1–5 installatiekasten, liftopbouw op panden > 12 m.
+// Plaatsing in de eigen assen van het dak (c.biz = PCA-hoek + deel plat, uit kern/muren.js build) = bzLoc() in de shader; alleen binnen de platte dakdriehoeken
 // (rooster van 0,5 m per pand). Opeenvolgende panelen/lichtstraten = één langgerekte instantie (naden in de shader) → weinig instanties.
 // Na 'grown' in een wachtrij (één vak per keer), dus niet in de gebakken schaduw (iso/bake.js) — stukjes zijn laag, valt nauwelijks op.
 (() => {

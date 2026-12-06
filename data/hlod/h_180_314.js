@@ -1,0 +1,1 @@
+H3D.hlod({"i":180,"j":314,"ox":179600,"oy":313600,"qxy":0.025,"qz":0.01,"n":0,"nv":0,"nr":0,"nw":0,"err":2.5,"lay":{"pb":[0,0],"roof":[0,0],"wall":[0,0],"bR":[0,0],"bW":[0,0],"v":[0,0]}},"H4sIAAAAAAACAwMAAAAAAAAAAAA=");

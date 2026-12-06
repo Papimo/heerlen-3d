@@ -1,6 +1,6 @@
 // iso/bridges.js — bruggen in 3D (alleen iso). Leest de brug-lijnen (bridge === 1) uit H3D_DATA.ground.line, bouwt per km-vak één mesh:
 // dek (dikte 0,8 m, betonzijkanten, asfalttop) + borstwering 0,9 m + pijlers om de ±20 m waar het terrein >2,5 m onder het dek ligt.
-// Dekhoogte lineair (naar booglengte) tussen terreinhoogte aan de eindpunten (H.heightAt, zoals ribbonGeo in app.js). Bouwt pas als alle vakken van de brug terrein hebben.
+// Dekhoogte lineair (naar booglengte) tussen terreinhoogte aan de eindpunten (H.heightAt, zoals ribbonGeo in kern/lagen.js). Bouwt pas als alle vakken van de brug terrein hebben.
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null, GD = window.H3D_DATA?.ground;
   if (!H || !H.on || (!GD?.line && !H.VAK)) return;

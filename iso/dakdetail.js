@@ -1,6 +1,6 @@
 // iso/dakdetail.js — optie C "Randjes en dakdetail" (design/20_stijl.html): schoorstenen + dakkapellen op schuine daken, dakrand (opstand) op platte daken.
 // Alleen met "Daken op bouwjaar" (uAnime) + uDak (standaard aan; ?dak=0 / H3D.setGev(v, false) = uit). Alleen dichtbij (NEAR), vak voor vak na 'grown'.
-// Afdekker + schaduwlijn bovenaan de muur zit in de gevelshader (app.js GEV_WALL, uDak).
+// Afdekker + schaduwlijn bovenaan de muur zit in de gevelshader (kern/gevels.js GEV_WALL, uDak).
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on) return;
   const KIND = {

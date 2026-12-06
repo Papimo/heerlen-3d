@@ -143,7 +143,7 @@
         c = mix(c, c * vec3(0.32, 0.36, 0.52), uNight);
         gl_FragColor = vec4(c, 1.0);
         #ifdef gl_FragColor
-        gNrm = vec4(nrmPack(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z), 0.0, 1.0); // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
+        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z); // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
         #endif
         #include <colorspace_fragment>
       }` }));
@@ -173,7 +173,7 @@
         c *= 1.0 + uNight * 0.6;
         gl_FragColor = vec4(c, al);
         #ifdef gl_FragColor
-        gNrm = vec4(nrmPack(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z - 25.0), 0.0, 1.0); // 25 m naar voren: schijnt door boomkruinen heen // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
+        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z - 25.0); // 25 m naar voren: schijnt door boomkruinen heen // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
         #endif
         #include <colorspace_fragment>
       }` });
