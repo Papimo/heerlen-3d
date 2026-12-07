@@ -107,7 +107,7 @@
       `  versie: ${H.VERSION}`, `  browser: ${browser()}`, `  canvas: ${c.width}×${c.height} px (apparaat)`,
       `  devicePixelRatio: ${devicePixelRatio} · renderer pixelRatio: ${H.renderer.getPixelRatio()}`, `  scherm: ${hz} Hz`,
       `  WebGL2: ${yn(w2)} · EXT_float_blend: ${yn(ext('EXT_float_blend'))} · MRT: ${yn(H.useMRT())}`, `  antialias canvas: ${yn(ca.antialias)} · Zuinig: ${yn(H.fxOn?.('zuinig'))}${navigator.getBattery ? ' (op accu = automatisch aan)' : ''}`,
-      `  ?no…-schakelaars: ${flags.length ? flags.join(', ') : 'geen'}`, `  tegelkaart (81):${tkTxt().replace(' · 81 tegels', '') || ' uit (aan met ?tk)'}`, `  diepte-prepass:${preTxt().replace(' · prepass', '') || ' n.v.t.'}`, `  GPU: ${dbg ? gl().getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'onbekend'}`);
+      `  ?no…-schakelaars: ${flags.length ? flags.join(', ') : 'geen'}`, `  tegelkaart (81):${tkTxt().replace(' · 81 tegels', '') || ' uit (?notk)'}`, `  diepte-prepass:${preTxt().replace(' · prepass', '') || ' n.v.t.'}`, `  GPU: ${dbg ? gl().getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'onbekend'}`);
     if (!boxEl) {
       boxEl = document.createElement('div');
       boxEl.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100;max-width:92vw;padding:10px 12px;background:rgba(20,18,16,.94);color:#f3ead8;border-radius:8px;font:12px/1.4 ui-monospace,monospace';

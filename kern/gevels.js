@@ -23,7 +23,7 @@ const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
             float far = smoothstep(0.25, 0.6, fwidth(cu)), rnd = bzH(id + floor(vRW.xz / 40.0) + vS * 17.0);
             vec4 R = old ? vec4(0.31, 0.69, 0.2, 0.84) : strip ? vec4(0.0, 1.0, 0.36, 0.86) : mid ? vec4(0.16, 0.84, 0.3, 0.82) : vec4(0.1, 0.9, 0.16, 0.86);
             float kx = 0.08 / cw, ky = 0.08 / fh;
-            vec3 frame = old ? ${lin('#f4f1ea')} : mid ? ${lin('#c9ccd0')} : ${lin('#3b3f45')}, glass = ${lin('#3f5262')} * (0.8 + 0.5 * f.y);
+            vec3 frame = old ? ${lin('#f4f1ea')} : mid ? ${lin('#c9ccd0')} : ${lin('#3b3f45')}, glass = ${lin(/[?&]no30\b/.test(location.search) ? '#3f5262' : '#3f5f80')} * (0.8 + 0.5 * f.y);
             bool ground = id.y < 0.5;
             if (ground && !old && !mid && vHt > 8.0) R = vec4(0.05, 0.95, 0.05, 0.9); // nieuwbouw: glazen plint
             float outer = gBox(f, R) * inW, inner = gBox(f, vec4(R.x + kx, R.y - kx, R.z + ky, R.w - ky)) * inW;
@@ -39,7 +39,7 @@ const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
             q = mix(q, ${lin('#f2efe8')}, gBox(f, vec4(R.x - 0.03, R.y + 0.03, R.z - ky * 1.6, R.z)) * inW * (old ? 1.0 : 0.0)); // vensterbank
             q = mix(q, frame, outer);
             vec3 g = glass; if (old && rnd > 0.6) g = mix(g, ${lin('#d8d2c4')}, step(0.72, f.y)); // vitrage
-            q = mix(q, g, inner);
+            q = mix(q, g, inner * ${/[?&]no30\b/.test(location.search) ? '1.0' : '0.8'}); // ontwerp 30 A: ramen zachter in de gevel (?no30 = oud)
             vec3 dc; ${pickV('dc', ['#2f4a3a', '#5a2a26', '#27384f', '#3b3631', '#e4dfd4'], 'rnd * 2.2 - floor(rnd * 2.2)')}
             q = mix(q, frame, door); q = mix(q, dc, door * gBox(f, vec4(0.3 + kx, 0.7 - kx, 0.0, 0.78 - ky)));
             if (dOpt > 0.5 && hasD) { // 2a: één deurkleur per pand, paneel + ruitje, bovenlicht, klink, hardstenen dorpel, luifel (na 1940)

@@ -70,7 +70,7 @@ function scrollDraw() { // true = rtC bijgewerkt door schuiven + stroken; false 
   return true;
 }
 // nabewerking los: ook zonder nieuwe scène-render (rtC/rtN hergebruiken) als alleen een post-animatie (wolken) verandert
-const DYN97 = !QS.has('no97'); let dynScene = null;
+let dynScene = null;
 function runPosts(out = null) { // out = eindresultaat in een doel i.p.v. op het scherm (zoomDraw)
   const fresh = postFresh; postFresh = false; // true = net een scène-render/scroll (draw); false = losse tik (wolken e.d.) → gecachte stappen + gloed hergebruiken
   // bewegende laag (laag 1): klein, dus goedkoop; alleen als er iets zichtbaar is
@@ -84,14 +84,14 @@ function runPosts(out = null) { // out = eindresultaat in een doel i.p.v. op het
     const bg = scene.background, sm = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false;
     renderer.getClearColor(clr); const ca = renderer.getClearAlpha();
     scene.background = null; renderer.setClearColor(0x000000, 0); camera.layers.set(1);
-    // 97 (?no97 = oud): eigen scène met alleen de bewegende objecten + dezelfde lichten/mist (zelfde shaders), i.p.v. de hele scène doorlopen
+    // 97: eigen scène met alleen de bewegende objecten + dezelfde lichten/mist (zelfde shaders), i.p.v. de hele scène doorlopen
     // (matrixWorld bijwerken + elk object op laag testen, ±20/s). Objecten houden hun echte ouder (zoals shScene in kern/lus.js); van de scène gehaald = niet tekenen.
-    const ds = DYN97 ? (dynScene ||= new THREE.Scene()) : scene;
-    if (DYN97) { const ch = dynLights.slice(); for (const o of dyn) if (o.parent === scene) ch.push(o); ds.children = ch; ds.fog = scene.fog; ds.environment = scene.environment; }
+    const ds = (dynScene ||= new THREE.Scene());
+    { const ch = dynLights.slice(); for (const o of dyn) if (o.parent === scene) ch.push(o); ds.children = ch; ds.fog = scene.fog; ds.environment = scene.environment; }
     try {
       renderer.setRenderTarget(rtD); renderer.render(ds, camera);
       if (!useMRT) { ds.overrideMaterial = NRM; renderer.setRenderTarget(rtDN); renderer.render(ds, camera); ds.overrideMaterial = null; }
-    } finally { if (DYN97) ds.children = []; }
+    } finally { ds.children = []; }
     camera.layers.set(0); renderer.setClearColor(clr, ca); scene.background = bg; renderer.shadowMap.needsUpdate = sm;
     renderer.setRenderTarget(null);
     post.uniforms.tD.value = useMRT ? rtD.texture[0] : rtD.texture; post.uniforms.tDN.value = rtDN.texture;

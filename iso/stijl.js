@@ -17,9 +17,9 @@
     const cx = (c.right + c.left) / 2, cy = (c.top + c.bottom) / 2, dx = (c.right - c.left) / (2 * c.zoom), dy = (c.top - c.bottom) / (2 * c.zoom);
     lrbt.set(cx - dx, cx + dx, cy - dy, cy + dy);
   }
-  const SU = { tIn: { value: null }, tN: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uFog: { value: new THREE.Vector2() }, uLw: { value: new THREE.Vector2(1, 1) }, uRes: { value: new THREE.Vector2(1, 1) }, uHalf: { value: 800 }, uCamW: { value: camW }, uLRBT: { value: lrbt }, uSty: { value: 0 }, uPersp: persp, uTanF: { value: tanF }, uNt: H.U?.uNight || { value: 0 }, uCs: { value: new THREE.Vector4(1, 0, 0, 0) }, uCk: { value: new THREE.Vector3() }, uAq: H.aqU || { value: new THREE.Vector3(0.7, 1, 1.25) } }; // uAq = papier, donkere randen, verzadiging (kern/lagen.js LOOKS)
+  const SU = { tIn: { value: null }, tN: { value: null }, tDN: { value: null }, uDyn: { value: 0 }, uFog: { value: new THREE.Vector2() }, uLw: { value: new THREE.Vector2(1, 1) }, uRes: { value: new THREE.Vector2(1, 1) }, uHalf: { value: 800 }, uCamW: { value: camW }, uLRBT: { value: lrbt }, uSty: { value: 0 }, uPersp: persp, uTanF: { value: tanF }, uNt: H.U?.uNight || { value: 0 }, uCs: { value: new THREE.Vector4(1, 0, 0, 0) }, uCk: { value: new THREE.Vector3() }, uRs: { value: new THREE.Vector3(...(/[?&]no30\b/.test(location.search) ? [1, 0, 1] : [0, 1.5, 0.35])) }, uAq: H.aqU || { value: new THREE.Vector3(0.7, 1, 1.25) } }; // uAq = papier, donkere randen, verzadiging (kern/lagen.js LOOKS)
   const styM = new THREE.ShaderMaterial({ name: 'stijl', uniforms: SU, depthTest: false, depthWrite: false, vertexShader: VS,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform highp sampler2D tN, tDN; uniform float uDyn; uniform vec2 uFog, uLw; uniform vec2 uRes; uniform float uHalf; uniform mat4 uCamW; uniform vec4 uLRBT; uniform float uSty, uPersp, uNt; uniform vec2 uTanF; uniform vec3 uAq, uCk; uniform vec4 uCs;
+    fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform highp sampler2D tN, tDN; uniform float uDyn; uniform vec2 uFog, uLw; uniform vec2 uRes; uniform float uHalf; uniform mat4 uCamW; uniform vec4 uLRBT; uniform float uSty, uPersp, uNt; uniform vec2 uTanF; uniform vec3 uAq, uCk, uRs; uniform vec4 uCs;
       ${H.NRM_GLSL}
       float h1(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
@@ -50,9 +50,13 @@
         if ((a.y > 0.0) != (b.y > 0.0)) return 1.0;
         if (a.y <= 0.0) return 0.0;
         bool la = abs(a.x - LEAF) < 0.5, lb = abs(b.x - LEAF) < 0.5; // boomkroon: alleen rand met iets anders, of met een kroon ver erachter
-        if (la != lb) return 1.0;
-        if (la) return smoothstep(1.0, 1.6, abs(b.y - a.y) / (mpp * 2.5 + 2.5));
-        float e = a.x == b.x ? 0.0 : smoothstep(0.12, 0.3, 1.0 - dot(nrmUnpack(a.x), nrmUnpack(b.x)));
+        if (la != lb) return uRs.z;
+        if (la) return uRs.z * smoothstep(1.0, 1.6, abs(b.y - a.y) / (mpp * 2.5 + 2.5));
+        vec3 na = nrmUnpack(a.x), nb = nrmUnpack(b.x);
+        float e = a.x == b.x ? 0.0 : smoothstep(0.12, 0.3, 1.0 - dot(na, nb));
+        if (uRs.y > 0.0 && uPersp < 0.5) { // ontwerp 30 A (?no30 = uit): lijnhiërarchie — kleine treden tussen twee liggende vlakken (stoeprand, dakopbouw, autodak, parkeervak) zwakker
+          float ya = (mat3(uCamW) * na).y, yb = (mat3(uCamW) * nb).y, j = abs(b.y - a.y);
+          if (ya > 0.8 && yb > 0.8) { float k = mpp * 2.5 + 0.6; return max(e, smoothstep(k, k * 2.0, j)) * mix(uRs.x, 1.0, smoothstep(uRs.y, uRs.y * 2.0, j)); } }
         if (e >= 1.0) return e;
         if (uPersp > 0.5) { // rijden: 2e afgeleide aan beide kanten (scherende grond geeft geen valse randen)
           float q = min(abs(nd(p - o).y + b.y - 2.0 * a.y), abs(a.y + nd(p + 2 * o).y - 2.0 * b.y)) / a.y;

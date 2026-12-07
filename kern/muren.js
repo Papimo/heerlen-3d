@@ -85,7 +85,7 @@ H.chunk = async (h, b64) => {
   try {
     const ax = h.ox - O[0], az = h.oy - O[1];
     let buf, G = null;
-    try { const r = await DECW(h, b64, ax, az, mode !== 'iso'); if (r) { buf = r.buf; G = r.g; } } catch {}
+    try { const r = await DECW(h, b64, ax, az, false); if (r) { buf = r.buf; G = r.g; } } catch {}
     if (!buf) buf = await new Response(new Blob([typeof b64 === 'string' ? b64bytes(b64) : b64]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
     const A = (T, k) => new T(buf, h.lay[k][0], h.lay[k][1]), S = (T, k) => A(T, k).slice(); // S = eigen kopie: anders houdt een view de hele uitgepakte buffer (±1 MB/vak) vast
     const c = {
@@ -206,8 +206,6 @@ H.chunk = async (h, b64) => {
         if (gr === geo.groups[1]) { gr.start = c.nr * 3; gr.count = c.nw * 3; } else gr.count = 0;
       };
       c.mesh.onAfterShadow = (r, o, cam, sc, geo, dm, gr) => { if (gr && gr._n !== undefined) { gr.start = gr._s; gr.count = gr._n; gr._n = undefined; } };
-      // LoD 1.2 alleen buiten iso (iso toont hem nooit, ±32 MB); vak in iso geladen en later naar een oude modus = daar overal LoD 2.2
-      if (h.nv1 && mode !== 'iso') { c.lo = build('v1', 'roof1', 'wall1', h.nv1, h.nr1, h.nw1); c.lo.visible = false; c.lo.castShadow = false; }
       c.growing = true; c.mesh.castShadow = false; if (!c.growWait) growing.add(c);
       if (c.lo) c.lo.visible = false;
       applyHidden(c);

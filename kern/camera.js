@@ -50,7 +50,7 @@ function introPose(t, cam = camera) { // t 0 = boven de wolken … 1 = geland
   cam.up.set(0, 1, 0); cam.lookAt(controls.target); cam.updateMatrixWorld();
 }
 function startIntro() {
-  if (camera !== ortho || QS.has('nointro') || intro) return;
+  if (camera !== ortho || QS.has('nointro') || AT?.length >= 2 || intro) return;
   const h = fly?.hb ?? snapHalf(isoHalf()), az = snapAz(fly?.sb.theta ?? controls.getAzimuthalAngle());
   if (fly) controls.target.copy(fly.b); // bewaarde plek (applyMode zette een vlucht van 1 ms klaar)
   fly = null;
@@ -96,9 +96,8 @@ H.view = name => {
   else if (name === 'noord') H.flyTo(x, y, { dist: sph.radius, azim: 0, ms: 600 });
   else if (name === 'thuis') H.flyTo(O[0], O[1], { dist: 1400, polar: 0.9, azim: 0.35 });
 };
-// ---------- Modussen: plat (kaart van boven), 3d (vrij), rond (rustig rond een punt draaien) ----------
-let mode = 'iso', idleT = 0; // iso = hoofdmodus en start altijd zo; plat/3d/rond bevroren (menu "Oud", geen nieuwe functies)
-const FOV = { plat: 12, '3d': 42, rond: 42, iso: 42 };
+// ---------- Modus: alleen iso (Plat/3D/Rondkijken weg sinds 0.19) ----------
+const mode = 'iso'; let idleT = 0; // H.getMode blijft voor iso/*.js (altijd 'iso')
 let driveCam = null;
 const DRV_FAR = 450; H.DRV_FAR = DRV_FAR; // rijden: kijkafstand (m); daarachter niets tekenen, mist vanaf 45%
 const isoCam = () => camera === ortho || (!!driveCam && camera === driveCam); // iso-pijplijn (grond, omlijning, bewegende laag)
@@ -114,12 +113,10 @@ function setLook(on) { // iso-look aan/uit (cel-shading, kleur per pand, kaartfi
   iso = on; U.uIso.value = on ? 1 : 0; document.body.classList.toggle('iso', on); applyNight(); shadowDirty = true;
 }
 function applyMode(m, animate = true) {
-  useCam(m === 'iso' ? ortho : persp); setLook(m === 'iso'); ribbonsForMode();
+  useCam(ortho); setLook(true); ribbonsForMode();
   const [x, y] = toRD(controls.target), r = camera.position.distanceTo(controls.target);
-  const vis = visHalf(); // zichtbare halve hoogte gelijk houden bij andere lens
-  const fov = FOV[m], far = animate ? vis / Math.tan(fov * Math.PI / 360) : r; // bij opstarten is de afstand al goed bewaard
   controls.autoRotate = false; clearTimeout(idleT);
-  if (m === 'iso') {
+  {
     // slepen = schuiven (links én rechts), scrollen = zoomen; draaien alleen per kwartslag (Q/E, H.isoTurn)
     controls.enableRotate = false; controls.zoomToCursor = true; controls.dampingFactor = 0.12;
     controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
@@ -127,32 +124,11 @@ function applyMode(m, animate = true) {
     controls.minPolarAngle = controls.maxPolarAngle = ISO_POLAR;
     controls.minDistance = 0; controls.maxDistance = Infinity;
     controls.minZoom = ISO_H0 / ISO_LEVELS[ISO_LEVELS.length - 1]; controls.maxZoom = ISO_H0 / ISO_LEVELS[0];
-    const h = !animate ? ISO_LEVELS[1] : isoHalf(); // openen: altijd de één-na-dichtste stand (wens gebruiker; helemaal ingezoomd leek niet te laden)
+    const h = !animate ? (AT?.[2] || ISO_LEVELS[1]) : isoHalf(); // openen: altijd de één-na-dichtste stand (wens gebruiker; helemaal ingezoomd leek niet te laden)
     H.flyTo(x, y, { half: Math.min(ISO_H0 / controls.minZoom, Math.max(ISO_H0 / controls.maxZoom, h)), ms: animate ? 700 : 1 });
-    redraw(); return;
+    redraw();
   }
-  camera.fov = fov; camera.far = m === 'plat' ? 150000 : 40000; camera.updateProjectionMatrix();
-  controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
-  controls.enableRotate = true; controls.zoomToCursor = true; controls.rotateSpeed = 1; controls.dampingFactor = 0.12;
-  controls.minPolarAngle = 0; controls.maxPolarAngle = 1.45;
-  controls.minDistance = m === 'plat' ? 120 : 25; controls.maxDistance = m === 'plat' ? 60000 : 15000;
-  if (m === 'plat') {
-    controls.enableRotate = false; controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
-    controls.maxPolarAngle = 0.002;
-    H.flyTo(x, y, { dist: far, polar: 0.001, azim: 0, ms: animate ? 700 : 1 });
-  } else if (m === 'rond') {
-    // links slepen = draaien (traag), rechts = schuiven; zoomen naar het midden, kijkhoek binnen rustige grenzen
-    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
-    controls.zoomToCursor = false; controls.rotateSpeed = 0.35; controls.dampingFactor = 0.05;
-    controls.minPolarAngle = 0.5; controls.maxPolarAngle = 1.25; controls.autoRotateSpeed = 0.5;
-    H.flyTo(x, y, { dist: Math.min(far, 900), polar: 0.95, ms: animate ? 900 : 1 });
-    idleT = setTimeout(() => { if (mode === 'rond') controls.autoRotate = true; }, animate ? 1000 : 10);
-  } else H.flyTo(x, y, { dist: far, polar: animate ? 0.9 : undefined, ms: animate ? 700 : 1 });
-  redraw();
 }
-H.setMode = m => { if (!FOV[m]) return; mode = m; if (m !== 'iso') for (const c of H.chunks.values()) { c.growDefer = false; H.startGrow(c); } try { localStorage.setItem('h3d.mode', m); } catch {} applyMode(m); emit('mode', m); };
 H.getMode = () => mode;
 H.spin = on => { clearTimeout(idleT); controls.autoRotate = !!on; redraw(); }; // rondleiding
 H.target = () => toRD(controls.target);
@@ -195,10 +171,11 @@ H.isoQuarter = () => { const th = fly ? fly.sb.theta : controls.getAzimuthalAngl
 H.cameraDistance = () => camera.position.distanceTo(controls.target);
 
 const START = [196723, 322163]; // RD Pancratiuskerk (data/layers.js landmarks 'pancratius')
+const AT = QS.get('at')?.split(',').map(Number).filter(n => n > 0); // ?at=x,y[,halve hoogte m] = direct daar openen, zonder wolken-intro (ontwerppagina's: geen heel gebied laden)
 function restoreView() {
   let v = null;
   try { v = JSON.parse(localStorage.getItem('h3d.view') || 'null'); } catch {}
-  const [x, y] = START; // altijd bij de Pancratiuskerk (wens gebruiker); zoom/kijkhoek wel bewaard
+  const [x, y] = AT?.length >= 2 ? AT : START; // altijd bij de Pancratiuskerk (wens gebruiker); zoom/kijkhoek wel bewaard
   controls.target.copy(toWorld(x, y, 120));
   const sph = new THREE.Spherical(v?.d || 1400, v?.p ?? 0.9, v?.a ?? 0.35);
   savedZoom = v?.z;

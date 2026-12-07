@@ -82,7 +82,7 @@ function start() {
   ground.position.y = 60; ground.renderOrder = 2; // na het terrein tekenen: bedekt deel valt weg in de dieptetest (zelfde dure shader). Geen schaduw: ligt ver onder het terrein, schaduwen zouden verschoven vallen
   scene.add(ground);
   restoreView();
-  if (mode !== '3d') applyMode(mode, false);
+  applyMode(mode, false);
   for (const [i, j] of area.chunks) lsEntry(i, j);
   emit('progress', 0, 1);
   startIntro();
@@ -198,7 +198,7 @@ function dropChunk(e) {
   dropVakLayers(key);
   if (c.pRows) pandFreeRows(c.pRow, c.pRows);
   if (growing.delete(c)) {} if (c.growWait) { c.growWait = false; growWaitN--; }
-  c.texTok = (c.texTok || 0) + 1; for (let k = tileQ.length - 1; k >= 0; k--) if (tileQ[k].c === c) tileQ.splice(k, 1);
+  c.texTok = (c.texTok || 0) + 1;
   let mk = false; for (const m of marks.values()) if (m.best.c === c) { m.best = { d: Infinity }; mk = true; }
   if (mk) rebuildHighlights();
   vakDrop(key); c.vak = null;

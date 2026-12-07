@@ -75,7 +75,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.17.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.20.0'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -168,7 +168,6 @@ function init() {
   cdom.addEventListener('pointerdown', () => { glide = null; panS.length = 0; });
   cdom.addEventListener('wheel', () => { glide = null; }, { passive: true });
   controls.addEventListener('end', () => {
-    if (mode === 'rond') idleT = setTimeout(() => { controls.autoRotate = true; }, 4000);
     if (camera === ortho && !fly) { const h = isoHalf(), s = snapHalf(h); if (Math.abs(s - h) / h > 0.01) { const [x, y] = toRD(controls.target); H.flyTo(x, y, { half: s, ms: 300, arc: false }); } } // knijpen: naar dichtstbijzijnde zoomstand
   });
   renderer.domElement.addEventListener('wheel', isoWheel, { capture: true, passive: false }); // vóór OrbitControls

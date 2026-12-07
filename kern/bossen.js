@@ -1,5 +1,7 @@
 // Zuid-Limburg 3D — kern/bossen.js: bossen (bomen per vak), plekken (OSM).
 // Kern = kern/*.js (was app.js), geladen in volgorde (index.html). Gedeelde namen zijn globale const/let/function uit eerdere kern-bestanden (niet op window).
+// ontwerp 30 A (v0.18): bomen één salie-familie, geen herfsttinten. ?no30 = oud (ook iso/props.js treeCol)
+const NO30T = /[?&]no30\b/.test(location.search), TREE30 = (r, n) => n ? [0.36 + r() * 0.02, 0.45 + r() * 0.05, 0.24 + r() * 0.04] : [0.25 + r() * 0.03, 0.55 + r() * 0.08, 0.33 + r() * 0.05];
 // ---------- Bossen: bomen per vak als InstancedMesh; ver weg minder bomen (willekeurige volgorde → eerste n = gelijkmatige uitdunning) ----------
 const TREE_SP = 10; // m tussen bomen (raster met verspringing)
 const TREE_BLK = 3; // bomen per vak in 3×3 blokken (eigen InstancedMesh → culling per blok)
@@ -108,7 +110,7 @@ function treesFor(c) {
         const h = (kind ? 13 : 11) + rnd() * 9, w = 0.85 + rnd() * 0.35;
         ps.set(L[k * 4] - O[0], L[k * 4 + 2] - 0.4, -(L[k * 4 + 1] - O[1])); q.setFromAxisAngle(up, rnd() * 6.28); sc.set(h * w, h, h * w);
         ms.push(m4.compose(ps, q, sc).clone());
-        const t = rnd(); cs.push((kind ? col.setHSL(0.36 + rnd() * 0.04, 0.38, 0.22 + rnd() * 0.06) : t < 0.12 ? col.setHSL(0.06 + rnd() * 0.07, 0.6, 0.42 + rnd() * 0.08) : col.setHSL(0.22 + rnd() * 0.08, 0.46 + rnd() * 0.14, 0.3 + rnd() * 0.1)).clone()); // ±12% herfst
+        const t = rnd(); cs.push((!NO30T ? col.setHSL(...TREE30(rnd, kind)) : kind ? col.setHSL(0.36 + rnd() * 0.04, 0.38, 0.22 + rnd() * 0.06) : t < 0.12 ? col.setHSL(0.06 + rnd() * 0.07, 0.6, 0.42 + rnd() * 0.08) : col.setHSL(0.22 + rnd() * 0.08, 0.46 + rnd() * 0.14, 0.3 + rnd() * 0.1)).clone()); // ±12% herfst
         const bi = Math.min(TREE_BLK - 1, Math.max(0, Math.floor((L[k * 4] - c.x0) / area.km * TREE_BLK))), bj = Math.min(TREE_BLK - 1, Math.max(0, Math.floor((L[k * 4 + 1] - c.y0) / area.km * TREE_BLK)));
         blk.push(bj * TREE_BLK + bi);
       }

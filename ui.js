@@ -187,7 +187,7 @@
 
   // ---------- Infokaartje ----------
   let bagTok = 0; // elk nieuw kaartje ophogen → laat binnenkomende BAG-data overschrijft niets
-  function card(html) { bagTok++; $('card').innerHTML = `<button class="x" id="cardx" title="Sluiten">×</button>${html}`; $('card').hidden = false; }
+  function card(html) { bagTok++; $('card').innerHTML = `<button class="x" id="cardx" title="Sluiten">×</button>${html}`; $('card').hidden = false; H3D.wandel?.decorate($('card')); }
   function closeCard() { bagTok++; if (tour.on) setTour(false); $('card').hidden = true; state.sel = null; markSelected(); H3D.clearSelection(); rebuildPins(); }
   $('card').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (e.target.id === 'cardx') return closeCard();
@@ -266,6 +266,7 @@
   const bagLoad = (i, j) => Promise.all([BAG.dict || bagGet('dict', 'data/bag/bag-dict.js'), bagGet(i + '_' + j, `data/bag/b_${i}_${j}.js`)]).then(() => BAG.vak.get(i + '_' + j) || null);
   const bagOf = (v, b) => !v || !BAG.dict || v.h !== b.h ? null : v.p[b.b] || {}; // controlegetal anders = vakken nieuwer dan BAG-data → niets tonen
   H3D.on('pick', hit => {
+    if (H3D.wandel?.pick(hit)) return; // iso/wandel.js: beginpunt kiezen
     if (!hit) { if (!$('card').hidden && !document.getElementById('pinform')) closeCard(); return; }
     if (hit.type === 'halte') { state.sel = null; markSelected(); return openBoard(hit); }
     if (hit.type === 'pand' && hit.marks?.length) { // opgelicht pand: plek(ken) erin tonen
@@ -431,12 +432,12 @@
   showOpen();
   setInterval(() => { if (state.openOnly) rebuildPins(); }, 60000); // tijd loopt door
   // ---------- Lagen aan/uit ----------
-  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', paden: 'Wandelpaden', mijn: 'Mijnverleden', gebouwen: '◆ Bekende gebouwen' };
-  const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', paden: '🥾', mijn: '⛏', gebouwen: '◆' };
+  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', paden: 'Wandelpaden', routes: 'Wandel- en fietsroutes', mijn: 'Mijnverleden', gebouwen: '◆ Bekende gebouwen' };
+  const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', paden: '🥾', routes: '🧭', mijn: '⛏', gebouwen: '◆' };
   // lagen per doel (suggestie 6): 3 schakelaars; losse lagen (incl. Mijnverleden) onder "Losse lagen". Onderweg zet ook bussen en treinen (fx verkeer) mee
   const DOEL = { verkennen: ['🧭', 'Verkennen', 'namen, wijken, stations en bekende gebouwen', ['straten', 'wijken', 'gebouwen'], []],
     onderweg: ['🛣', 'Onderweg', 'wegen, spoor, bussen en treinen', ['wegen', 'spoor'], ['verkeer']],
-    natuur: ['🌲', 'Natuur', 'water, bossen en wandelpaden', ['water', 'bomen', 'paden'], []] };
+    natuur: ['🌲', 'Natuur', 'water, bossen, wandelpaden en routes', ['water', 'bomen', 'paden', 'routes'], []] };
   const layRow = k => `<label><span class="ic">${LIC[k] || ''}</span><span class="nm">${LAYERS[k].replace(/^◆ /, '')}</span><span class="cost"></span><input type="checkbox" class="sw" data-layer="${k}"${H3D.layerOn(k) ? ' checked' : ''}></label>`;
   const doelN = d => { const [, , , L, F] = DOEL[d]; return [L.filter(H3D.layerOn).length + F.filter(k => H3D.fxOn(k)).length, L.length + F.length]; };
   $('layers').innerHTML = Object.entries(DOEL).map(([d, [ic, n, t]]) => `<label title="${t}"><span class="ic">${ic}</span><span class="nm">${n}</span><span class="cost"></span><input type="checkbox" class="sw" data-doel="${d}"></label>`).join('')
@@ -464,7 +465,7 @@
   const fxRow = k => { const [n, ic, c, t] = FX[k]; return `<label title="${t}"><span class="ic">${ic}</span><span class="nm">${n}</span><span class="cost">${c ? [1, 2, 3].map(i => `<i class="${i <= c ? 'f' : ''}"></i>`).join('') : ''}</span><input type="checkbox" class="sw" data-fx="${k}"${H3D.fxOn(k) ? ' checked' : ''}></label>`; };
   // tooncurve-schuiven (H.setTone): con/bri in %, warm −100…100; dubbelklik = terug naar gewoon
   const TONE_UI = { con: [50, 150, 100, '%'], bri: [50, 150, 100, '%'], warm: [-100, 100, 0, ''], vib: [0, 150, 0, '%'] };
-  const LOOKS_UI = { lijn: '✏ Strakke lijn', zomer: '☀ Zomermiddag', prent: '📖 Prentenboek' };
+  const LOOKS_UI = { lijn: '✏ Strakke lijn', zomer: '☀ Zomermiddag', prent: '📖 Prentenboek', pen: '🖋 Pentekening' };
   const toneRow = (k, ic, n, t) => { const [lo, hi] = TONE_UI[k], v = Math.round((H3D.getTone?.(k) ?? TONE_UI[k][2] / 100) * 100);
     return `<label class="slrow" title="${t} (dubbelklik = terug)"><span class="ic">${ic}</span>${n}<input type="range" min="${lo}" max="${hi}" step="5" data-tone="${k}" value="${v}"><b>${v}${TONE_UI[k][3]}</b></label>`; };
   const LIGHTS = { dag: '☀ Dag', schemer: '🌇 Schemer', avond: '🌙 Nacht', nu: '🕒 Nu' };
@@ -687,7 +688,6 @@
     if (!on) return;
     tour.list = tourList(); tour.i = 0;
     if (!tour.list.length) { tour.on = false; tourBtn.classList.remove('on'); alert('Geen pins of plekken om langs te gaan. Bewaar een plek of zet een categorie aan.'); return; }
-    if (H3D.getMode() !== 'rond' && H3D.getMode() !== 'iso') { H3D.setMode('rond'); showMode(); }
     tourStep();
   }
   tourBtn.addEventListener('click', () => setTour(!tour.on));

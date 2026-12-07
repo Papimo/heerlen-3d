@@ -13,15 +13,15 @@ H.on = on; H.emit = emit; // iso/*.js: eigen gebeurtenissen (bv. 'ground' = gron
 // Zo is de omlijning-invoer er in dezelfde render (geen 2e scène-render met NRM). Bij gewone targets/scherm wordt uitvoer 1 genegeerd.
 // Doorzichtig → vec4(0): met blending blijft staan wat er lag (selectie, stippellijn, schaduwvlak). Eigen ShaderMaterials in de scène: zelf gNrm schrijven (zie POOL).
 // #ifdef gl_FragColor = alleen fragment shader in WebGL2 (daar is het een macro).
-// 84 (?no84 = oud): normaal/diepte-doel = RGBA8 (geen float → blenden mag overal → MRT ook in Safari; 4 B/px i.p.v. 8): 32 bit als geheel getal,
-// bovenste 12 = normaal octaëdrisch 2×6 bit (code ex·64+ey), onderste 20 = diepte in 1/32 m (tot 32 km; leeg = 0). Oud: RG32F, R = normaal 2×12 bit, G = diepte.
-// API (beide vormen): nrmCode(n) → code · gPack(code, d) / gOut(n, d) → waarde voor gNrm · gFetch(t, p) → vec4(code, diepte, 0, 0) · nrmUnpack(code) · gHas/gLeaf op ruwe gNrm.
-const G84 = !/[?&]no84\b/.test(location.search); H.G84 = G84;
+// 84: normaal/diepte-doel = RGBA8 (geen float → blenden mag overal → MRT ook in Safari; 4 B/px i.p.v. 8): 32 bit als geheel getal,
+// bovenste 12 = normaal octaëdrisch 2×6 bit (code ex·64+ey), onderste 20 = diepte in 1/32 m (tot 32 km; leeg = 0).
+// API: nrmCode(n) → code · gPack(code, d) / gOut(n, d) → waarde voor gNrm · gFetch(t, p) → vec4(code, diepte, 0, 0) · nrmUnpack(code) · gHas/gLeaf op ruwe gNrm.
+const G84 = true; H.G84 = G84; // ?no84 (RG32F) weg sinds 0.19
 const NRM_OCT = `vec2 nrmOct(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return clamp(e * 0.5 + 0.5, 0.0, 1.0); }
 vec3 nrmDec(vec2 e) { vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y)); float t = max(-n.z, 0.0); n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t); return normalize(n); }
 `;
-const NRM_GLSL = G84 ? NRM_OCT + `
+const NRM_GLSL = NRM_OCT + `
 const highp float LEAF = 2080.0; // code (32, 32); echte normalen die daarop vallen schuiven naar (32, 33)
 float nrmCode(vec3 n) { vec2 e = floor(nrmOct(n) * 63.0 + 0.5); if (e.x == 32.0 && e.y == 32.0) e.y = 33.0; return e.x * 64.0 + e.y; }
 vec3 nrmUnpack(float p) { float x = floor(p / 64.0); return nrmDec(vec2(x, p - x * 64.0) / 63.0 * 2.0 - 1.0); }
@@ -31,15 +31,6 @@ highp uint gU(vec4 g) { highp uvec4 b = uvec4(g * 255.0 + 0.5); return (b.r << 2
 vec4 gFetch(highp sampler2D t, ivec2 p) { highp uint u = gU(texelFetch(t, p, 0)); return vec4(float(u >> 20u), float(u & 1048575u) / 32.0, 0.0, 0.0); }
 bool gHas(vec4 g) { return g != vec4(0.0); }
 vec4 gLeaf(vec4 g) { return gPack(LEAF, float(gU(g) & 1048575u) / 32.0); }
-vec4 gOut(vec3 n, float d) { return gPack(nrmCode(n), d); }
-` : NRM_OCT + `
-const highp float LEAF = 8390656.0;
-float nrmCode(vec3 n) { vec2 e = floor(nrmOct(n) * 4095.0 + 0.5); return e.x * 4096.0 + e.y; }
-vec3 nrmUnpack(float p) { float x = floor(p / 4096.0); return nrmDec(vec2(x, p - x * 4096.0) / 4095.0 * 2.0 - 1.0); }
-vec4 gPack(highp float code, highp float d) { return vec4(code, d, 0.0, 1.0); }
-vec4 gFetch(highp sampler2D t, ivec2 p) { return texelFetch(t, p, 0); }
-bool gHas(vec4 g) { return g.y > 0.0; }
-vec4 gLeaf(vec4 g) { return vec4(LEAF, g.yzw); }
 vec4 gOut(vec3 n, float d) { return gPack(nrmCode(n), d); }
 `;
 H.NRM_GLSL = NRM_GLSL;
@@ -63,7 +54,7 @@ THREE.ShaderLib.shadow.fragmentShader = THREE.ShaderLib.shadow.fragmentShader.re
 // highp; pas opslaan in een gewone lokale variabele rondt af (half: ±3 cijfers, gehele getallen exact tot 2048, max 65504).
 // Regel voor shadercode in main() van een H.mp-materiaal: lokale wereldpositie/-coördinaat (ook u/cu/id van ramenrasters), uv in een grote
 // textuur, diepte (gFetch(tN…)) en tijd → 'highp' ervoor. Kleur, licht, normalen, maskers 0–1 mogen mediump.
-// Nu op: panden (MAT.roof/wall, kern/gevels.js), terrein (terrMat) en de iso-passes stijl/wolken/weer. Niet op: instanced/eigen materialen van
+// Nu op: panden (MAT.roof/wall, kern/gevels.js), terrein (terrMat), iso-passes stijl/wolken/weer, celify-sleutels prop*/tree/groen*/farm (kern/licht.js MP_KEYS), gloed + zoombeeld (kern/post.js). Niet op: instanced/eigen materialen van
 // andere bestanden (eerst hun main() nalopen), bake (offline), grond schilderen (GMAT: wereld-m in hulpfuncties, weinig winst).
 const P90 = !/[?&]no90\b/.test(location.search); H.P90 = P90;
 const MP_MAIN = /\bvoid\s+main\s*\(\s*(void)?\s*\)\s*\{/;

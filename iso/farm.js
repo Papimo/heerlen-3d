@@ -237,9 +237,8 @@
   }
 
   // ---------- uitdunnen naar afstand (zoals props.js) ----------
-  const NO105 = /[?&]no105\b/.test(location.search);
   function detail(v) {
-    const d = NO105 || !H.treeDist ? H.chunkDist(v.c) * H.lens() : H.treeDist(H.chunkDist(v.c) * H.lens()); // 105: iso = zoomstand voor alle vakken (zoals props.js) → schuiven wisselt niets
+    const d = !H.treeDist ? H.chunkDist(v.c) * H.lens() : H.treeDist(H.chunkDist(v.c) * H.lens()); // 105: iso = zoomstand voor alle vakken (zoals props.js) → schuiven wisselt niets
     const f = d < 1800 ? 1 : d < 4000 ? 1 / 3 : 0, cast = d < 1100, lo = !!H.treeLo?.(d); let ch = false;
     for (const im of v.trees) {
       const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; }

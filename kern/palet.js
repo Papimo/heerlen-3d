@@ -11,7 +11,7 @@ const PAL = { k: '0', P: PALETS['0'] };
   const sh = (c, k) => k >= 0 ? mx(c, '#ffffff', k) : mx(c, '#000000', -k); // lichter (k > 0) / donkerder (k < 0)
   H.pal = { k: PAL.k, P: PAL.P, mx, sh, all: PALETS }; }
 const { P: PP, mx: pmx, sh: psh } = H.pal;
-const U = { uNight: { value: 0 }, uIso: { value: 0 }, uLvl: { value: 1 }, uDim: { value: 0 }, uEye: { value: new THREE.Vector3() },
+const U = { uNight: { value: 0 }, uIso: { value: 1 }, uLvl: { value: 1 }, uDim: { value: 0 }, uEye: { value: new THREE.Vector3() },
   uPalR: { value: pal([PP.dakR, psh(PP.dakR, -0.08), PP.dakB, PP.dakO, psh(PP.dakR, -0.16), pmx(PP.bos, PP.dakB, 0.35), pmx(PP.dakR, PP.dakO, 0.25), psh(PP.dakB, 0.08)]) }, // iso-daken (uit het basispalet)
   uPalW: { value: pal([PP.gevel, psh(PP.gevel, 0.35), pmx(psh(PP.gevel, 0.5), PP.gras, 0.15), pmx(psh(PP.gevel, 0.55), PP.water, 0.15), pmx(psh(PP.gevel, 0.3), PP.dakR, 0.12), psh(PP.gevel, 0.55), pmx(psh(PP.gevel, 0.35), PP.dakR, 0.1), pmx(psh(PP.gevel, 0.4), PP.akker, 0.15)]) }, // iso-gevels
   // anime-look (design/15_anime.html): uAnime 1 = daken/gevels op bouwjaar (schakelaar Sfeer › Daken op bouwjaar), uLine 0 inkt / 1 licht randje,
@@ -117,7 +117,7 @@ H.seasonize = (s, kind) => {
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + SEASON_GLSL);
   if (!kind) return;
   // vlaknormaal uit vViewPosition (panden hebben geen normal-attribuut) → wereld-omhoog, ook ortho; snWP = wereldpositie
-  s.fragmentShader = s.fragmentShader.replace('#include <alphamap_fragment>', `{ mat3 snR = transpose(mat3(viewMatrix)); snWP = cameraPosition - snR * vViewPosition;
+  s.fragmentShader = s.fragmentShader.replace('#include <alphamap_fragment>', `{ highp mat3 snR = transpose(mat3(viewMatrix)); snWP = cameraPosition - snR * vViewPosition;
       float snUp = abs((snR * normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)))).y);
       diffuseColor.rgb = ${kind === 'roof' ? 'seasonRoof' : 'seasonLeaf'}(diffuseColor.rgb, snUp); }\n#include <alphamap_fragment>`);
 };

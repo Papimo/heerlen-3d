@@ -109,6 +109,7 @@
     done.delete(c); const v = VAK.get(c); if (!v) return; VAK.delete(c);
     v.mesh.parent?.remove(v.mesh); v.mesh.geometry.dispose(); H.redraw?.(); // eigen geometrie per vak, mat gedeeld
   });
-  H.on('detail', () => { let ch = false; for (const v of VAK.values()) ch = detail(v) || ch; if (ch) H.redraw?.(); });
+  const det = () => { let ch = false; for (const v of VAK.values()) ch = detail(v) || ch; if (ch) H.redraw?.(); };
+  H.on('detail', det); H.on('lodpre', det); // 105: zoomstap op de eindstand (kern/tegels.js H.lodPre) → wissel verstopt in de zoom
   H.on('mode', () => { if (group) { group.visible = H.getMode?.() === 'iso'; H.redraw?.(); } });
 })();

@@ -188,6 +188,19 @@
   // Mesh bewaart n (aC.x, vlag 2 in aK.y), GMAT leest de kleur uit uPal → kleur wijzigen = direct zichtbaar. ?grondoud = oud (kleur ingebakken).
   // GRONDPALET = standaard-afwijkingen (plak hier de tekst van 'Kopieer' uit het menu of de ontwerppagina).
   const GRONDPALET = {};
+  // ontwerp 30 A Zondagochtend (v0.18; ?no30 = oud): groen in 2 tinten (gras/bos), warme lichte bestrating, één parkeer- en één grondkleur.
+  // Groepering op sleutelnaam + oorspronkelijke kleur; water, wegdek, fietspad, spoor, heide en graanvelden blijven. GRONDPALET gaat voor.
+  const NO30 = new URLSearchParams(location.search).has('no30');
+  const G30 = { gras: '#86c95e', bos: '#4f9e4c', pave: '#e8dcc6', park: '#c9c6c0', grond: '#efe6d4' };
+  const rust30 = (k, orig) => {
+    if (NO30 || /water|zwembad|beek|^rib\.|asp|snelweg|autoweg|hoofd|bike|fiets|klinkers|baan|heide|spoor|rails|ballast|sleeper|tram|bridge|chalk|paint|graveBlots/.test(k)) return null;
+    const n = parseInt(orig.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, groen = g > r + 8 && g > b + 8;
+    if (k === 'base' || /wonen$/.test(k)) return G30.grond;
+    if (/parkeren/.test(k)) return G30.park;
+    if (/stoep|tegels|stenen|plein|walk|perron|grind|zand|speel|erf$|\.pad$|\.voet$|isle$/.test(k) && !groen) return G30.pave;
+    if (/^crop\.(1|5)\./.test(k)) return null; // graan/geel gewas
+    return groen ? (/bos|heesters|struik|kerkhof/.test(k) || 0.3 * r + 0.59 * g + 0.11 * b < 140 ? G30.bos : G30.gras) : null;
+  };
   const PALQ = !new URLSearchParams(location.search).has('grondoud');
   const GK = { keys: [], orig: [], def: [], cur: [], slot: new Map(), tex: null };
   const GK_LINK = { 'bgt.water': 'area.water', 'crop.13.0': 'area.water', 'line.beek': 'area.water' }; // water = één kleur (grWat herkent water aan uGrW1/uGrW2)
@@ -199,7 +212,7 @@
     walk(ST, '');
     for (const [o, k, key, v] of leaves) {
       if (GK_LINK[key] || GK.keys.length >= 256) continue;
-      const i = GK.keys.length, d = HEX6.test(GRONDPALET[key] || '') ? GRONDPALET[key].toLowerCase() : v, c = HEX6.test(saved[key] || '') ? saved[key].toLowerCase() : d;
+      const i = GK.keys.length, d = HEX6.test(GRONDPALET[key] || '') ? GRONDPALET[key].toLowerCase() : rust30(key, v) || v, c = HEX6.test(saved[key] || '') ? saved[key].toLowerCase() : d;
       GK.keys.push(key); GK.orig.push(v); GK.def.push(d); GK.cur.push(c); GK.slot.set(key, i); o[k] = c + '~' + i;
     }
     for (const [o, k, key] of leaves) { const i = GK.slot.get(GK_LINK[key]); if (i != null) { GK.slot.set(key, i); o[k] = GK.cur[i] + '~' + i; } }
@@ -794,11 +807,11 @@
   const BIKE1 = hex3(ST.road.bike), BIKE2 = hex3(ST.area.fietsvlak), BIKE3 = hex3(ST.road.bikeX);
   const W1 = hex3(ST.area.water), W2 = hex3(ST.area.zwembad), BASEV = hex3(ST.base);
   const SEAS = ['zomer', 'herfst', 'winter', 'lente'];
-  const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (kern/palet.js SEASONS)
+  const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uRgK: { value: 1 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (kern/palet.js SEASONS)
   if (PALQ) GT.uPal = { value: GK.tex }; // grondkleuren live
   if (H) H.brPaint = new URLSearchParams(location.search).has('brugverf'); // ?brugverf = oud: bruggen ook op de grond schilderen (lag in iso verschoven naast het 3D-dek, over de weg eronder)
   if (H) H.noMed = new URLSearchParams(location.search).has('nomed'); // ?nomed = gescheiden rijbanen niet dichtsmeren (zie medians)
-  const NOB2 = new URLSearchParams(location.search).has('no16b2'); // ?no16b2 = geen grondranden in Strakke lijn
+  const NOB2 = new URLSearchParams(location.search).has('no16b2') || !NO30; // geen grondranden in Strakke lijn sinds ontwerp 30 A (?no30 = weer aan, tenzij ?no16b2)
   const GMS = new URLSearchParams(location.search).has('nogmsaa') ? 4 : 0; // ?nogmsaa = oud gedrag (rtG MSAA 4× bij PR<1,5); standaard uit (terrein leest rtG bilineair)
   const NOGD = new URLSearchParams(location.search).has('nogdiscard'); // ?nogdiscard = oud gedrag (discard); anders alfa 0 (materiaal blendt zonder diepte → zelfde beeld, geen TBDR-straf)
   const OLDTRAM = new URLSearchParams(location.search).has('oudspoor'); // ?oudspoor = oud: in Strakke lijn geen spuitsporen (graan egaal)
@@ -814,7 +827,7 @@
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
         if (aK.x > 29.5 && (${NOB2 ? 'true' : 'uCl < 0.5'})) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // B2: grondrand alleen in Strakke lijn (anders buiten beeld = geen pixelwerk)
       }`,
-    fragmentShader: `uniform float uTpm, uSeason, uCl; uniform vec4 uClip; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
+    fragmentShader: `uniform float uTpm, uSeason, uCl, uRgK; uniform vec4 uClip; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
       float h12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }
       float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
@@ -872,7 +885,7 @@
         if (vFine > 0.5) c.a *= fk;
         ${PALQ ? '' : `{ vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
           if (min(dot(b1, b1), min(dot(b2, b2), dot(b3, b3))) < 0.004) c.rgb = dot(b3, b3) < 0.004 ? vec3(0.62, 0.2, 0.17) : vec3(0.71, 0.27, 0.22); }`}
-        if (k > 29.5) { // B2: grondrand (Strakke lijn), effen inkt
+        if (k > 29.5) { c.a *= uRgK; // B2: grondrand (Strakke lijn), effen inkt; uRgK = sterkte
         } else if (k > 22.5) { if (uCl < 0.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
           vec2 q = floor(vP / 0.3); float g = h12(q) * 0.6 + h12(floor(vP / 1.1) + 9.1) * 0.4;
           c.rgb *= 1.0 + fk * (g - 0.5) * 0.22; }

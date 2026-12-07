@@ -121,6 +121,7 @@
     for (const m of Object.values(v.m)) { m.parent?.remove(m); m.dispose(); } // GEO + MATS gedeeld: niet vrijgeven
     H.shadowDirty?.();
   });
-  H.on('detail', vis); H.on('mode', vis); H.on('fx', vis); H.on('gevstyle', vis);
+  H.on('detail', vis); H.on('lodpre', vis); // lodpre = 105 (kern/tegels.js H.lodPre)
+  H.on('mode', vis); H.on('fx', vis); H.on('gevstyle', vis);
   all();
 })();

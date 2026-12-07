@@ -1,7 +1,7 @@
 // Zuid-Limburg 3D — kern/lagen.js: lagen (water/spoor/wegen), grenslijn + lagen per vak (B2).
 // Kern = kern/*.js (was app.js), geladen in volgorde (index.html). Gedeelde namen zijn globale const/let/function uit eerdere kern-bestanden (niet op window).
 // ---------- Lagen (data/layers.js): water, spoor, snelwegen als linten op het terrein; labels/bekende gebouwen in labels.js/ui.js ----------
-const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, paden: 1, mijn: 0 }; // paden/mijn: iso/looks.js
+const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, paden: 1, routes: 1, mijn: 0 }; // paden/mijn: iso/looks.js, routes: iso/routes.js
 try { Object.assign(layerOn, JSON.parse(localStorage.getItem('h3d.layers') || '{}')); } catch {}
 layerOn.mijn = 0; // mijnlaag start altijd uit (aanzetten geldt alleen voor deze sessie)
 // effecten aan/uit (menu's Sfeer/Stad in ui.js); elk iso-bestand leest H.fxOn(k) en luistert naar 'fx'
@@ -9,7 +9,8 @@ layerOn.mijn = 0; // mijnlaag start altijd uit (aanzetten geldt alleen voor deze
 // inkt (zwarte omlijning i.p.v. licht randje) standaard uit, bouwjaar (daken/gevels op bouwjaar i.p.v. Mijnstreek-palet) standaard aan
 const FXK = ['wolken', 'lucht', 'verkeer', 'props', 'randen', 'ao', 'diorama', 'zuinig', 'inkt', 'bouwjaar', 'film', 'dik', 'weer', 'aquarel', 'kaart', 'foto', 'poster', 'mini']; // weer = echt weer (iso/weer.js), standaard aan; aquarel/kaart = iso/stijl.js, foto/poster/mini = iso/foto.js (standaard uit)
 // wolken (wolkschaduw) standaard uit (buggy): alleen aan als de gebruiker hem zelf aanzet (eigen sleutel h3d.wolken, oude h3d.fx-waarde telt niet)
-const fxOn = Object.fromEntries(FXK.map(k => [k, ['zuinig', 'wolken', 'randen', 'inkt', 'dik', 'film', 'kaart', 'foto', 'poster', 'mini'].includes(k) ? 0 : 1])); // sinds test13: Filmisch uit, aquarel aan // film (Filmisch licht) standaard aan sinds 0.9-test5
+const NO30 = /[?&]no30\b/.test(location.search); // ontwerp 30 A Zondagochtend (v0.18): rustiger Strakke lijn, AO standaard uit. ?no30 = oud
+const fxOn = Object.fromEntries(FXK.map(k => [k, (NO30 ? [] : ['ao']).concat(['zuinig', 'wolken', 'randen', 'inkt', 'dik', 'film', 'kaart', 'foto', 'poster', 'mini']).includes(k) ? 0 : 1])); // sinds test13: Filmisch uit, aquarel aan // film (Filmisch licht) standaard aan sinds 0.9-test5
 try { const t = localStorage.getItem('h3d.tilt'); if (t != null) fxOn.randen = t === '0' ? 0 : 1; Object.assign(fxOn, JSON.parse(localStorage.getItem('h3d.fx') || '{}')); fxOn.wolken = localStorage.getItem('h3d.wolken') === '1' ? 1 : 0;
   if (!localStorage.getItem('h3d.look2')) { fxOn.film = 0; fxOn.aquarel = 1; fxOn.kaart = 0; localStorage.setItem('h3d.look2', '1'); localStorage.removeItem('h3d.sat'); } } catch { fxOn.wolken = 0; } fxOn.foto = fxOn.poster = 0; // foto/poster (UI weg) nooit bewaard aan; eenmalig: bewaarde 'uit' van vóór de nieuwe standaard telt niet; daarna geldt de eigen keuze
 // uLine 0 = inkt (silhouet + vouwen) · 1 = dun (alleen dieptesprongen, 45%); film = licht E + nabewerking (gloed, ACES, waas)
@@ -24,6 +25,8 @@ const LOOKS = {
   prent: { fx: { film: 0, aquarel: 1, kaart: 0 }, sat: 1.3, con: 0.95, bri: 1.08, warm: 0.15, vib: 0.9, aq: [0.3, 0.5, 1.4] }, // aq: minder papierwas + zachtere randen dan gewone aquarel
   // Strakke lijn (design/26 c, standaard): vlakke kleuren (uCl) + één lijn uit iso/stijl.js; line = [verzadiging, schaduw oplichten, lijnsterkte, witwas], ink = lijnkleur
   lijn: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.25, con: 1.02, bri: 1.1, warm: 0.05, vib: 1, aq: [0.7, 1, 1.25], line: [1.2, 0.14, 0.85, 0], ink: PP.inkt } }; // aq: papier, randen, verzadiging; prent: minder papierwas + zachtere randen dan gewone aquarel
+if (!NO30) Object.assign(LOOKS.lijn, { sat: 1.35, con: 1.04, bri: 1.08, warm: 0.08, vib: 0.4, line: [1.25, 0.22, 0.7, 0], ink: '#3f3830' }); // ontwerp 30 A: vol maar niet neon (vib duwt groen extra, kern/post.js), dunne warmgrijze lijn
+LOOKS.pen = { ...LOOKS.lijn, line: [1, 0, 1, 0], ink: '#22201d' }; // Pentekening (design/32 optie 2): Strakke lijn-basis + iso/pen.js (papier, arcering, steunkleur)
 try { lookP = localStorage.getItem('h3d.lookp') || 'eigen'; } catch {}
 applyLook();
 if (LOOKS[lookP]) U.uAq.value.set(...LOOKS[lookP].aq);
@@ -46,6 +49,7 @@ if (IDLE && navigator.getBattery) navigator.getBattery().then(b => { // op accu 
 H.setFx = (k, on) => { fxOn[k] = on ? 1 : 0; try { localStorage.setItem('h3d.fx', JSON.stringify(fxOn)); if (k === 'wolken') localStorage.setItem('h3d.wolken', on ? '1' : '0'); } catch {} applyLook(); shadowDirty = true; emit('fx', k, !!on); redraw(); };
 try { if (!localStorage.getItem('h3d.look6')) { localStorage.setItem('h3d.look6', '1'); for (const f of ['wolken', 'randen']) if (fxOn[f]) H.setFx(f, 0); } } catch {} // eenmalig: zware effecten uit (design/27 § 6 f); daarna eigen keuze
 try { if (!localStorage.getItem('h3d.look5')) { localStorage.setItem('h3d.look5', '1'); localStorage.setItem('h3d.look4', '1'); H.setLookP('lijn'); } } catch {} // eenmalig: iedereen naar de standaard Strakke lijn (design/26 c; look2–4 = oudere omzettingen); ná H.setFx
+try { if (!NO30 && !localStorage.getItem('h3d.look7')) { localStorage.setItem('h3d.look7', '1'); if (fxOn.ao) H.setFx('ao', 0); H.setLookP('lijn'); } } catch {} // eenmalig: ontwerp 30 A (nieuwe Strakke lijn-waarden, AO uit)
 const layerObjs = {}; // laag → [meshes]
 H.layerOn = k => !!layerOn[k];
 H.setLayer = (k, on) => {

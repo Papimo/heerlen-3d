@@ -16,13 +16,14 @@
     if (MAT) return;
     MAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'kasteel');
     QUAY = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }), 'kade');
-    WATER = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide }), 'gracht');
+    WATER = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide });
     WATER.onBeforeCompile = s => { // plat, stil (water c, design/23): lichte glinstering op wereldpositie, geen tijd
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW;').replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW; float wH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
         .replace('#include <color_fragment>', `#include <color_fragment>
           { vec2 q = floor(vWW.xz * 0.7); float g = wH(q) * wH(q + 17.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 0.97), step(0.86, g) * 0.6); }`);
     };
+    H.celify(WATER, 'gracht'); // na de eigen patch (stond ervoor → overschreven, geen cel-look/bake)
     // gebouwen: vertexkleur + ramen in de shader. aWin.x: 0 geen · 1 ramen met mergelrand · 2 schietgaten · 3 ramen + speklagen; aWin.y = maaiveld
     BLD = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     BLD.onBeforeCompile = s => {

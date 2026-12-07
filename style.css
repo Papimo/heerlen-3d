@@ -323,3 +323,26 @@ body.drive #labels, body.drive #pins, body.drive #compass, body.drive #zoom, bod
 .grp .gkg label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grp .gkg label span.ch { font-weight: 700; }
 .grp .gkg input[type=color] { width: 22px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; flex: none; }
+
+/* Wandeling (iso/wandel.js) */
+#wbtn.on { background: #d9375a; color: #fff; }
+#wandel { position: fixed; right: 12px; bottom: 34px; width: 270px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 12px 14px; z-index: 19000; font-size: 14px; }
+#wandel h3 { margin: 0 0 8px; font-size: 16px; }
+#wandel .x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 20px; cursor: pointer; }
+#wandel .wrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+#wandel .wrow b { font-weight: 600; }
+#wandel button { font: inherit; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 4px 8px; cursor: pointer; }
+#wandel .wpick { color: #d9375a; font-weight: 600; }
+#wandel .wkm { display: flex; align-items: center; gap: 4px; }
+#wandel .wkm input { width: 52px; text-align: right; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 3px 5px; }
+#wandel .wseg { display: flex; margin: 8px 0; }
+#wandel .wseg button { flex: 1; border-radius: 0; }
+#wandel .wseg button:first-child { border-radius: 8px 0 0 8px; }
+#wandel .wseg button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+#wandel .wseg button.on { background: #d9375a; color: #fff; border-color: #d9375a; }
+#wandel .wgo { width: 100%; padding: 7px; font-weight: 600; background: #2b2620; color: #fff; border-color: #2b2620; }
+#wandel .wgo:disabled { opacity: .5; cursor: default; }
+#wres { margin-top: 8px; min-height: 1em; }
+#wflags { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+.wflag { position: absolute; left: 0; top: 0; font-size: 26px; line-height: 1; margin: -26px 0 0 -4px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+@media (max-width: 720px) { #wandel { left: 8px; right: 8px; width: auto; bottom: 26px; } }

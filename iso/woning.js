@@ -184,6 +184,6 @@
     for (const [k, v] of [...VAK]) if (v.c === c || k.startsWith(p)) { VAK.delete(k); for (const m of Object.values(v.m)) { m.parent?.remove(m); m.dispose(); } } // GEO + MATS gedeeld
     H.shadowDirty?.();
   });
-  for (const ev of ['detail', 'mode', 'fx', 'gevstyle', 'won']) H.on(ev, vis);
+  for (const ev of ['detail', 'lodpre', 'mode', 'fx', 'gevstyle', 'won']) H.on(ev, vis); // lodpre = 105 (kern/tegels.js H.lodPre)
   vis();
 })();

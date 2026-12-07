@@ -1,9 +1,7 @@
 // Zuid-Limburg 3D — kern/tegels.js: kaarttegels op het terrein, snelheid (LoD/schaduw rond doel), aanklikken.
 // Kern = kern/*.js (was app.js), geladen in volgorde (index.html). Gedeelde namen zijn globale const/let/function uit eerdere kern-bestanden (niet op window).
 // ---------- Kaarttegels op het terrein: detail naar afstand ----------
-const TS = 256, lon2px = (lon, z) => (lon + 180) / 360 * TS * 2 ** z;
-const lat2py = (lat, z) => { const f = lat * Math.PI / 180; return (1 - Math.log(Math.tan(f) + 1 / Math.cos(f)) / Math.PI) / 2 * TS * 2 ** z; };
-const tileQ = []; let tileBusy = 0;
+// PDOK-tegels (oude modi Plat/3D/Rondkijken) weg sinds 0.19: iso tekent eigen grond (iso/ground.js)
 function chunkDist(c, p, vert = 0.8) { // afstand van punt p tot het vak (vlak), hoogte telt voor `vert`
   const x0 = c.x0 - O[0], x1 = x0 + area.km, z1 = -(c.y0 - O[1]), z0 = z1 - area.km;
   const dx = Math.max(x0 - p.x, 0, p.x - x1), dz = Math.max(z0 - p.z, 0, p.z - z1), dy = Math.max(0, p.y - heightAt(c.x0 + 500, c.y0 + 500));
@@ -23,15 +21,6 @@ let shKeep = false;
 H.lens = lens;
 const treeDist = d => camera === ortho && !QS.has('treedist') ? isoHalf() / TAN21 : d; // gelijkwaardige afstand voor bomen/straatmeubilair (?treedist = oud: per vak)
 H.treeDist = treeDist;
-function wantLevel(c) {
-  if (camera === ortho) { // iso: overal dezelfde schaal → tegelniveau uit meters per schermpixel (incl. pixeldichtheid), niet uit afstand
-    const h = isoHalf(), mpp = 2 * h / (renderer.domElement.clientHeight * PR); // tegel z: ±98 730 / 2^z m per px op 50,9° NB
-    const z = Math.min(18, Math.max(15, Math.ceil(Math.log2(98730 / mpp) - 0.15))); // iso: geen z14 (A1)
-    return chunkDist(c, controls.target, 0) < Math.max(h * ortho.right / ISO_H0, h * 2.3) ? z : Math.max(15, z - 2); // buiten beeld grover
-  }
-  const d = chunkDist(c, camera.position) * lens();
-  return d < 650 ? 18 : d < 1700 ? 17 : d < 4500 ? 16 : d < 9000 ? 15 : 14;
-}
 // ---------- Snelheid: ver weg lichte gebouwen, schaduw alleen rond het doel ----------
 const LO_FAR = 2300, SHADOW_OFF = 3600;
 // iso: welke muurstukken naar de camera wijzen (bit 0 = altijd, bit 1+q = richting q); tijdens draaien/vliegen alles
@@ -46,11 +35,11 @@ function isoWallMask() {
 }
 function setWallMask(m) { let ch = false; for (const c of H.chunks.values()) { if (wallGroups(c, m)) ch = true; if (c.hc && wallGroups(c.hc, m)) ch = true; } return ch; } // c.hc = HLOD (kern/hlod.js)
 on('turn', () => { if (setWallMask(WALL_ALL)) redraw(); }); // meteen alles, updateDetail loopt maar elke 400 ms
-// ---------- 105: LoD-wissels zonder ploppen (?no105 = oud) ----------
+// ---------- 105: LoD-wissels zonder ploppen ----------
 // Aantal bomen: krimpen/groeien in de vertex shader (kern/bossen.js, aTA > 0 = groeit vanaf die tijd, < 0 = krimpt tot −aTA, 0,3 s) i.p.v. count ineens.
 // Vorm (geoHi ↔ geoLo): alleen bij stilstand of verstopt in een zoomstap. H.lodPre (vanuit kern/post.js zoomDraw, vóór het referentiebeeld)
 // zet alles meteen op de eindstand van de zoomstap: het geschaalde beeld verbergt de wissel, het scherpe eindbeeld toont al de nieuwe stand.
-const NO105 = QS.has('no105'), TREE_SHRINK = 0.3;
+const TREE_SHRINK = 0.3;
 const zoomNow = () => typeof zoomOn === 'function' && zoomOn();
 const pre105 = () => zoomNow() && !!fly && !!fly.lod105;
 const treeF = (c, dT) => driveCam ? (chunkDist(c, camera.position) < DRV_FAR + 100 ? 1 : 0) : dT < 1800 ? 1 : dT < 4000 ? 1 / 3 : dT < 8000 ? 1 / 8 : 0;
@@ -81,7 +70,7 @@ function treeTrim(im) { // krimpen klaar → count echt omlaag (minder werk); up
 }
 const lpP = new THREE.Vector3(), lpT = new THREE.Vector3();
 H.lodPre = f => { // nieuwe zoomstap (zoomfx): bomen/straatmeubilair meteen op de eindstand; kern/post.js roept dit aan vóór zoomRef
-  if (NO105 || !f || f.lod105 || camera !== ortho || driveCam || f.hb === undefined) return false;
+  if (!f || f.lod105 || camera !== ortho || driveCam || f.hb === undefined) return false;
   f.lod105 = true;
   const z0 = ortho.zoom; lpP.copy(camera.position); lpT.copy(controls.target);
   ortho.zoom = ISO_H0 / f.hb; const D = isoD(f.hb); // zelfde eindstand als zoomRef(f, true)
@@ -118,19 +107,12 @@ function updateDetail() {
     if (c.trees) { // bomen: dichtbij alles, verder weg uitgedund, heel ver weg geen
       const dT = treeDist(d); // iso: voor alle vakken gelijk (alleen de zoomstand telt) → schuiven wisselt geen bomen meer per vak
       const f = treeF(c, dT), lo = dbs.y / (2 * dT * TAN21) < TREE_LO_PPM; // d × lens → px/m zoals in iso
-      const skip = !NO105 && pre105(); // 105: zoomstap is al vooraf op de eindstand gezet (H.lodPre)
+      const skip = pre105(); // 105: zoomstap is al vooraf op de eindstand gezet (H.lodPre)
       for (const im of c.trees) {
         const cs = cast && f === 1 && !driveCam; // rijden: bomen werpen geen schaduw (scheelt schaduwpass)
-        if (NO105) {
-          const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (lo || !mv)) { im.geometry = g; ch = true; }
-          const n = Math.round(im.full * f);
-          if (n > im.count) { const t = nowS(); TREE_U.uTT.value = t; const A = im.aTA.array; for (let k = im.count; k < n; k++) A[k] = t + Math.random() * TREE_SPREAD; im.aTA.needsUpdate = true; treeFadeEnd = t + TREE_SPREAD + TREE_FADE; im.count = n; ch = true; }
-          else if (n < im.count) { im.count = n; ch = true; }
-        } else {
-          if (!skip) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (!mv || zoomNow())) { im.geometry = g; ch = true; } } // vorm alleen bij stilstand of verstopt in de zoomstap
-          if (!skip && treeCount(im, Math.round(im.full * f), false)) ch = true;
-          if (treeTrim(im)) ch = true;
-        }
+        if (!skip) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (!mv || zoomNow())) { im.geometry = g; ch = true; } } // vorm alleen bij stilstand of verstopt in de zoomstap
+        if (!skip && treeCount(im, Math.round(im.full * f), false)) ch = true;
+        if (treeTrim(im)) ch = true;
         if (im.castShadow !== cs && !mv) { im.castShadow = cs; ch = true; }
       }
     }
@@ -143,117 +125,16 @@ function updateDetail() {
 }
 H.viewDist = () => viewDist();
 H.chunkDist = (c, p = camera.position) => chunkDist(c, p);
-function texture(c, z) {
-  const tok = c.texTok = (c.texTok || 0) + 1, st = style;
-  const corners = [[c.x0, c.y0], [c.x0 + area.km, c.y0], [c.x0, c.y0 + area.km], [c.x0 + area.km, c.y0 + area.km]].map(([x, y]) => rd2wgs(x, y));
-  const pxs = corners.map(([la, lo]) => lon2px(lo, z)), pys = corners.map(([la]) => lat2py(la, z));
-  const tx0 = Math.floor(Math.min(...pxs) / TS), tx1 = Math.floor(Math.max(...pxs) / TS), ty0 = Math.floor(Math.min(...pys) / TS), ty1 = Math.floor(Math.max(...pys) / TS);
-  const cv = document.createElement('canvas'); cv.width = (tx1 - tx0 + 1) * TS; cv.height = (ty1 - ty0 + 1) * TS;
-  const ctx = cv.getContext('2d', { willReadFrequently: st === 'kaart' }); ctx.fillStyle = STYLES[st].bg; ctx.fillRect(0, 0, cv.width, cv.height);
-  let todo = (tx1 - tx0 + 1) * (ty1 - ty0 + 1), ok = 0;
-  const finish = () => {
-    if (tok !== c.texTok || st !== style) return;
-    if (moveNow) { setTimeout(finish, 150); return; } // omkleuren + uploaden niet midden in een beweging
-    if (!ok) { c.level = z; return; } // offline: kale kleur houden
-    if (st === 'kaart') recolor(ctx, landCanvas(c, z, tx0, ty0, cv.width, cv.height));
-    const N = c.demN, s = c.demStep, uv = c.terrain.geometry.attributes.uv;
-    for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
-      const [la, lo] = rd2wgs(c.x0 + q * s, c.y0 + area.km - r * s), k = r * N + q;
-      uv.setXY(k, (lon2px(lo, z) - tx0 * TS) / cv.width, 1 - (lat2py(la, z) - ty0 * TS) / cv.height);
-    }
-    uv.needsUpdate = true;
-    const tex = H.freeAfterUpload(new THREE.CanvasTexture(cv));
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const m = c.terrain.material;
-    m.map?.dispose(); m.map = tex; m.color.set('#ffffff'); m.needsUpdate = true;
-    c.level = z; redraw();
-  };
-  for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) tileQ.push({
-    c, tok, pri: () => -c.wantZ, run: done => {
-      const img = new Image(); img.crossOrigin = 'anonymous';
-      img.onload = () => { if (tok === c.texTok) { ctx.drawImage(img, (tx - tx0) * TS, (ty - ty0) * TS); ok++; } done(); };
-      img.onerror = () => done();
-      img.src = STYLES[st].url(z, tx, ty);
-    }, after: () => { if (--todo === 0) finish(); },
-  });
-  pumpTiles();
-}
-// PDOK pastel tekent wegen roze (#ffbfb3) en geel (#fff2b3) → grijs. Herkennen op tint: rood sterkst en (g−b)/(r−min)
-// ≈ 0,16 (roze) of ≈ 0,83 (geel); pand-perzik #ffe6cc = 0,51 en groen (g sterkst) blijven. Randpixels (wit + weg) gaan naar wit + grijs.
-// Daarna: (bijna) witte kaartgrond → kleur van het landgebruik (lappendeken), lichtblauw water → dieper blauw.
-const ROAD_GREY = [206, 203, 199], PINK = [255, 191, 179], YEL = [255, 242, 179], WATER = [126, 174, 211];
-function recolor(ctx, land) {
-  const W = ctx.canvas.width, Hh = ctx.canvas.height, im = ctx.getImageData(0, 0, W, Hh), d = im.data, ld = land.getContext('2d').getImageData(0, 0, W, Hh).data;
-  for (let k = 0; k < d.length; k += 4) {
-    let r = d[k], g = d[k + 1], b = d[k + 2];
-    const mn = Math.min(r, g, b), mx = Math.max(r, g, b), ch = mx - mn;
-    if (r >= g && r >= b && ch >= 6) {
-      const q = (g - b) / ch, src = q < 0.3 ? PINK : q > 0.72 ? YEL : null;
-      if (src) {
-        const a = Math.min(1, ch / 76);
-        d[k] = r = Math.max(0, Math.min(255, r + (ROAD_GREY[0] - src[0]) * a)); d[k + 1] = g = Math.max(0, Math.min(255, g + (ROAD_GREY[1] - src[1]) * a)); d[k + 2] = b = Math.max(0, Math.min(255, b + (ROAD_GREY[2] - src[2]) * a));
-        continue;
-      }
-    }
-    if (b > r + 12 && b >= g) { const a = Math.min(1, (b - r) / 40) * 0.8; d[k] = r + (WATER[0] - r) * a; d[k + 1] = g + (WATER[1] - g) * a; d[k + 2] = b + (WATER[2] - b) * a; continue; }
-    const w = Math.min(1, Math.max(0, (mn - 222) / 22)) * Math.min(1, Math.max(0, (24 - ch) / 14)); // hoe "kaartwit"
-    if (w > 0) for (let i = 0; i < 3; i++) d[k + i] += (ld[k + i] - d[k + i]) * w;
-  }
-  ctx.putImageData(im, 0, 0);
-}
-// landgebruik (data/layers.js `land` + bossen) op een canvas in tegelpixels; grote vlakken eerst, kleine erbovenop
-const LAND_C = { akker: ['#efe0a4', '#e6e7a8', '#f1d59e', '#dfe9a6'], erf: ['#ead9bf'], weide: ['#c9e4a4'], gras: ['#c4e2a0'], park: ['#b3d996'], boomgaard: ['#c2dc98'],
-  tuin: ['#d3e6ae'], sport: ['#b9df9c'], kerkhof: ['#bcd3a6'], wonen: ['#f1e2cf'], werk: ['#e9dcef'], winkel: ['#f5d8d0'], industrie: ['#ddd6e8'], bouw: ['#e8dcc0'],
-  heide: ['#dcc6dc'], struik: ['#c6dca4'], bos: ['#a3cc88'] };
-let landPolys = null; const landPer = new WeakMap(); // fase 2: per c.vak (land/woods die het vak raken; kleur via globaal volgnummer landN)
-function landList(land, woods, N) {
-  return [...(land || []).map(([k, a], q) => [k, a, N ? N[q] : q]), ...(woods || []).map(([, a]) => ['bos', a, 0])].map(([k, a, n]) => {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, A = 0;
-    for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); const j = (i + 2) % a.length; A += a[i] * a[j + 1] - a[j] * a[i + 1]; }
-    const pal = LAND_C[k] || LAND_C.gras;
-    return { a, x0, y0, x1, y1, A: Math.abs(A), col: pal[(n * 7919) % pal.length] };
-  }).sort((p, q) => q.A - p.A);
-}
-function landCanvas(c, z, tx0, ty0, W, Hh) {
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
-  const x = cv.getContext('2d'); x.fillStyle = STYLES.kaart.bg; x.fillRect(0, 0, W, Hh);
-  let polys;
-  if (H.VAK) { const L = c.vak?.layers; if (!L) return cv; polys = landPer.get(L); if (!polys) landPer.set(L, polys = landList(L.land, L.woods, L.landN)); }
-  else { const d = H.layerData; if (!d) return cv; polys = landPolys ||= landList(d.land, d.woods); }
-  const ox = tx0 * TS, oy = ty0 * TS, X0 = c.x0 - 50, Y0 = c.y0 - 50, X1 = c.x0 + area.km + 50, Y1 = c.y0 + area.km + 50;
-  for (const p of polys) {
-    if (p.x1 < X0 || p.x0 > X1 || p.y1 < Y0 || p.y0 > Y1) continue;
-    x.beginPath();
-    for (let i = 0; i < p.a.length; i += 2) { const [la, lo] = rd2wgs(p.a[i], p.a[i + 1]); const px = lon2px(lo, z) - ox, py = lat2py(la, z) - oy; i ? x.lineTo(px, py) : x.moveTo(px, py); }
-    x.fillStyle = p.col; x.fill();
-  }
-  return cv;
-}
-function pumpTiles() {
-  tileQ.sort((a, b) => a.pri() - b.pri());
-  while (tileBusy < 12 && tileQ.length) {
-    const t = tileQ.shift();
-    if (t.tok !== t.c.texTok) { t.after(); continue; }
-    tileBusy++;
-    t.run(() => { tileBusy--; t.after(); pumpTiles(); });
-  }
-}
 let lastLod = 0;
 function updateTextures(now) {
   if (now - lastLod < 400) return;
   lastLod = now;
   updateDetail();
-  if (camera === ortho || driveCam || moveNow) return; // iso: eigen grond (iso/ground.js) i.p.v. PDOK-tegels → niets laden; terug naar Oud laadt vanzelf bij. Bewegen: pas bij stilstand
-  for (const c of H.chunks.values()) {
-    const z = wantLevel(c); c.wantZ = z;
-    if (z !== c.level && z !== c.pendingZ) { c.pendingZ = z; texture(c, z); }
-  }
 }
 H.setStyle = s => {
   if (!STYLES[s] || s === style) return;
   style = s; try { localStorage.setItem('h3d.style', s); } catch {}
   ground?.material.color.set(STYLES[s].bg);
-  for (const c of H.chunks.values()) { c.level = 0; c.pendingZ = 0; }
   lastLod = 0; emit('style', s); redraw();
 };
 H.getStyle = () => style;

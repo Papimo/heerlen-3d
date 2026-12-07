@@ -154,6 +154,7 @@
         part(cyl(0.05, 0.05, 1.07), '#4a4d55', { p: [0, 0, -6.4] }), part(cyl(0.05, 0.05, 1.07), '#4a4d55', { p: [0, 0, 6.4] })]),
     ],
   };
+  const CAR30 = ['#eeece6', '#c8463a', '#2f63a8', '#e3b33a']; // ontwerp 30 A: 4 lichte/heldere kleuren
   const CARC = ['#e8e6e1', '#2e3036', '#8d9299', '#b8bcc2', '#a53a2e', '#2f4f78', '#55606b', '#d8cfb8', '#6b4a3a', '#c9a23a']; // geen groen: seizoen-shader zou dat als blad verkleuren
   // ---------- begraafplaats: kerkhof 2 Verwilderd · mist A Vlakke sluier (design/12_begraafplaats.html) ----------
   // kerkhofringen nu al vastpakken: iso/ground.js prep() leegt GD.land later
@@ -200,7 +201,8 @@
     }
     return out;
   }
-  const treeCol = (r, n) => n ? [0.36 + r() * 0.04, 0.38, 0.22 + r() * 0.06] : (r() < 0.12 ? [0.06 + r() * 0.07, 0.6, 0.42 + r() * 0.08] : [0.22 + r() * 0.08, 0.46 + r() * 0.14, 0.3 + r() * 0.1]);
+  const NO30 = /[?&]no30\b/.test(location.search); // ontwerp 30 A (v0.18): rustiger bomen + auto's. ?no30 = oud
+  const treeCol = !NO30 ? ((r, n) => n ? [0.36 + r() * 0.02, 0.45 + r() * 0.05, 0.24 + r() * 0.04] : [0.25 + r() * 0.03, 0.55 + r() * 0.08, 0.33 + r() * 0.05]) : ((r, n) => n ? [0.36 + r() * 0.04, 0.38, 0.22 + r() * 0.06] : (r() < 0.12 ? [0.06 + r() * 0.07, 0.6, 0.42 + r() * 0.08] : [0.22 + r() * 0.08, 0.46 + r() * 0.14, 0.3 + r() * 0.1])); // oud: ±12% herfst
 
   // ---------- materialen ----------
   // props: kleur per exemplaar alleen waar aTint = 1, aGlow gloeit 's avonds; daarna cel-look van de app (celify na de eigen patch)
@@ -486,19 +488,19 @@
       me.onAfterRender = (r, s, cam, geo) => geo.setDrawRange(0, Infinity);
       group.add(me); v.small.push(me);
     }
-    // auto's: ±60 % van de vakken bezet, kleur uit CARC, neus naar de rijbaan (−d)
+    // auto's: ±40 % van de vakken bezet (?no30: 60 %), kleur uit CARC, neus naar de rijbaan (−d)
     const cars = [];
     for (const g of b.park || []) {
       const c = Math.cos(g[2] / 1000), s = Math.sin(g[2] / 1000), cx = O[0] + g[0] * 0.5, cy = O[1] + g[1] * 0.5, R = g[3];
       for (let k = 0; k + 2 < R.length; k += 3) {
         const n = Math.abs(R[k + 2]), d = Math.sign(R[k + 2]), vm = R[k + 1] / 2 + d * 2.5;
         for (let i = 0; i < n; i++) {
-          if (rnd() > 0.6) continue;
+          if (rnd() > (NO30 ? 0.6 : 0.4)) continue; // ontwerp 30: minder auto's
           const u = R[k] / 2 + (i + 0.5) * 2.5; cars.push([cx + u * c - vm * s, cy + u * s + vm * c, g[2] / 1000 + Math.PI / 2 + (d > 0 ? Math.PI : 0)]);
         }
       }
     }
-    const cIm = inst(st.car, cars, t => { at(t[0], t[1], 0, t[2] + (rnd() - 0.5) * 0.06, 1); }, () => col.set(CARC[Math.floor(rnd() * CARC.length)]));
+    const cIm = inst(st.car, cars, t => { at(t[0], t[1], 0, t[2] + (rnd() - 0.5) * 0.06, 1); }, () => { const P = NO30 ? CARC : CAR30; return col.set(P[Math.floor(rnd() * P.length)]); });
     if (cIm) { cIm.name = 'auto'; cIm.geoHi = st.car; cIm.geoLo = st.carLo; v.small.push(cIm); }
     for (const [L, noShadow] of [[lampB, true], [restB, false]]) {
       if (!L.length) continue;

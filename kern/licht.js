@@ -50,7 +50,8 @@ try { const q = QS.get('sky'), st = localStorage.getItem('h3d.sky'), v = SKY_STY
 H.skyStyle = () => SKY_STYLES[U.uSkyS.value];
 H.setSky = (v, keep) => { if (SKY_STYLES.includes(v)) U.uSkyS.value = SKY_STYLES.indexOf(v); if (!keep) try { localStorage.setItem('h3d.sky', v); } catch {} redraw(); emit('skystyle', v); };
 const LIT_PARS = `
-  uniform float uIso, uLvl, uSoft, uGloss, uGlass, uMat, uPerM, uDR, uShT, uShO, uShOP, uShOD; uniform mat4 uShX; uniform sampler2D tShOld; uniform vec3 uShC, uL, uSunC, uSkyC, uGndC, uHor, uZen;
+  #define uIso 1.0 // 89: oude modi weg (0.19) → iso altijd aan, takken vallen bij het compileren weg (U.uIso blijft voor JS)
+  uniform float uLvl, uSoft, uGloss, uGlass, uMat, uPerM, uDR, uShT, uShO, uShOP, uShOD; uniform mat4 uShX; uniform sampler2D tShOld; uniform vec3 uShC, uL, uSunC, uSkyC, uGndC, uHor, uZen;
   float gGlass = 0.0, gGloss = 0.0, gWinR = 0.5;
   vec3 skyR(vec3 r) { return r.y >= 0.0 ? mix(uHor, uZen, smoothstep(0.0, 0.7, r.y)) : mix(uHor * 0.8, uGndC * 1.4, smoothstep(0.0, -0.35, r.y)); }
   // avondlicht (design/21, iso/nacht.js): lichtkaart in wereld-xz rond de camera. Grond krijgt de poel, gevels alleen de kant die naar de lamp kijkt
@@ -162,7 +163,8 @@ function addCel(s, key = '') {
   addLit(s, sky ? 'softSh()' : BK_SH(wall ? '1.0' : 'bkSun'));
   if (!sky) addBake(s, wall ? 'wall' : /^(prop|traffic|farm)/.test(key) ? 'low' : 'surf');
 }
-const celify = (m, key) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev.call(m, s, r); addCel(s, key || ''); }; if (key) m.customProgramCacheKey = () => key + (PATCH[key] ? pkey(key) : ''); return m; };
+const MP_KEYS = /^(prop|tree|groen|farm)/; // 90 halve precisie ook op straatmeubilair/bomen/groen/boerderij (main() nagelopen: geen lokale wereld-m)
+const celify = (m, key) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev.call(m, s, r); addCel(s, key || ''); if (MP_KEYS.test(key || '')) H.mp(s); }; if (key) m.customProgramCacheKey = () => key + (PATCH[key] ? pkey(key) : ''); return m; };
 H.celify = celify; // eigen materialen in iso/*.js dezelfde cel-look geven (key = unieke naam)
 // ---------- Aanhaakpunten voor iso/*.js: shader-stukjes aanrijgen ----------
 // H.patchTerrain/patchWall/patchRoof(naam, (shader, materiaal) => …): draait na de eigen aanpassingen en vóór de cel-shading.

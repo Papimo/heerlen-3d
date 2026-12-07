@@ -72,14 +72,14 @@ function makeGlow() {
     const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', K = [0, 1, 2, 3, 4].map(i => Math.exp(-i * i / (2 * 1.83 * 1.83)));
     const ks = K[0] + 2 * (K[1] + K[2] + K[3] + K[4]), wt = K.map(v => (v / ks).toFixed(5));
     glowDown = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uPx;
+      fragmentShader: H.mp(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uPx;
           void main() { vec3 s = vec3(0.0); for (int i = 0; i < 4; i++) s += max(texture2D(tSrc, vUv + vec2(i < 2 ? -1.0 : 1.0, (i & 1) == 0 ? -1.0 : 1.0) * uPx).rgb - 0.9, 0.0);
-            gl_FragColor = vec4(s * 0.25, 1.0); }` });
+            gl_FragColor = vec4(s * 0.25, 1.0); }`) });
     glowBlur = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: null }, uStep: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
-      fragmentShader: `varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uStep;
+      fragmentShader: H.mp(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uStep;
           void main() { vec3 s = texture2D(tSrc, vUv).rgb * ${wt[0]};
             ${[1, 2, 3, 4].map(i => `s += (texture2D(tSrc, vUv + uStep * ${i}.0).rgb + texture2D(tSrc, vUv - uStep * ${i}.0).rgb) * ${wt[i]};`).join(' ')}
-            gl_FragColor = vec4(s, 1.0); }` });
+            gl_FragColor = vec4(s, 1.0); }`) });
   }
   if (rtG1.width !== w || rtG1.height !== h) { rtG1.setSize(w, h); rtG2.setSize(w, h); }
   const src = post.uniforms.tC.value; mq('gloed');
@@ -168,7 +168,7 @@ function draw(fullDraw = true) {
   if (useMRT) { // één render: kleur (uitvoer 0, zonder lucht, leeg = alfa 0) + normaal/diepte (uitvoer 1)
     if (zoomDraw(fullDraw)) return;
     if (!fullDraw && scrollDraw()) { H.tk?.harvest(); runPosts(); return; }
-    if (H.tk?.draw(fullDraw, drawSoft)) { runPosts(); return; } // 81 (?tk): samengesteld uit tegels (iso/tegelkaart.js)
+    if (H.tk?.draw(fullDraw, drawSoft)) { runPosts(); return; } // 81 (standaard aan, ?notk = uit): samengesteld uit tegels (iso/tegelkaart.js)
     renderMRT(); H.tk?.harvest();
     runPosts(); return;
   }
@@ -293,7 +293,7 @@ function zoomDraw(fullDraw) { // true = dit beeld is een geschaalde kopie van he
         tZ2: { value: Z.rt2.texture }, uS2: { value: 1 }, uOff2: { value: new THREE.Vector2() }, uHas2: { value: 0 }, uK: { value: 0 } }, depthTest: false, depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       // inzoomen: scherp eindbeeld (tZ2) waar het in beeld valt, zachte rand 3%; uK → 1 vlak voor aankomst (rand ook scherp)
-      fragmentShader: 'varying vec2 vUv; uniform sampler2D tZ, tZ2; uniform float uS, uS2, uHas2, uK; uniform vec2 uOff, uOff2;\nvoid main() {\n vec3 c = texture2D(tZ, 0.5 + (vUv - 0.5) * uS + uOff).rgb;\n if (uHas2 > 0.5) {\n  vec2 v = 0.5 + (vUv - 0.5) * uS2 + uOff2, e = min(v, 1.0 - v); float d = min(e.x, e.y);\n  c = mix(c, texture2D(tZ2, v).rgb, step(0.0, d) * max(uK, smoothstep(0.0, 0.03, d)));\n }\n gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}' });
+      fragmentShader: H.mp('varying vec2 vUv; uniform sampler2D tZ, tZ2; uniform float uS, uS2, uHas2, uK; uniform vec2 uOff, uOff2;\nvoid main() {\n vec3 c = texture2D(tZ, 0.5 + (vUv - 0.5) * uS + uOff).rgb;\n if (uHas2 > 0.5) {\n  highp vec2 v = 0.5 + (vUv - 0.5) * uS2 + uOff2, e = min(v, 1.0 - v); highp float d = min(e.x, e.y);\n  c = mix(c, texture2D(tZ2, v).rgb, step(0.0, d) * max(uK, smoothstep(0.0, 0.03, d)));\n }\n gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}') });
   }
   if (Z.rt.width !== W || Z.rt.height !== Hh) { Z.rt.setSize(W, Hh); Z.rt2.setSize(W, Hh); Z.fly = null; }
   if (Z.fly !== f) { // nieuwe zoomstap: referentie kiezen

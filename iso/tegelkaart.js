@@ -1,10 +1,10 @@
-// iso/tegelkaart.js — 81: iso als tegelkaart (?tk = aan, standaard UIT tot de gebruiker getest heeft; ?tk=N = max N tegels). Ontwerp: stappenplan.md § 81.
+// iso/tegelkaart.js — 81: iso als tegelkaart (standaard aan sinds 0.19 na test gebruiker; ?notk = uit; ?tk=N = max N tegels). Ontwerp: stappenplan.md § 81.
 // Cache van de scène-G-buffer (kleur + normaal/diepte, zoals rtC) in tegels van 256×256 px op een vast raster in het camera-vlak. Nabewerking
 // (omlijning, wolken, stijl, bewegende laag) loopt daarna gewoon over het samengestelde rtC. Klassiek script: gebruikt de globale namen uit kern/*.js
 // (renderer, camera, ortho, driveCam, rtC, rtS, useMRT, SC, scAnchor, postScene, postCam, pq, post, mq, growing, G84, QS) en haakt in via H.tk:
 // kern/post.js draw() (tk.draw / tk.harvest), renderMRT (tk.snap / tk.unsnap), kern/scroll.js stroken (tk.strip), kern/toetsen.js (drawSoft = alleen camera/pixelratio).
 (() => {
-  if (!QS.has('tk')) return;
+  if (QS.has('notk')) return;
   const T = 256, MAX = Math.max(16, +QS.get('tk') || 160);
   const tiles = new Map(); // id (sleutel + i,j) → { rt, gen, pos } in LRU-volgorde (laatst gebruikt achteraan)
   const R = new THREE.Vector3(), Up = new THREE.Vector3(), F = new THREE.Vector3(), D = new THREE.Vector3(), keep = new THREE.Vector3();
