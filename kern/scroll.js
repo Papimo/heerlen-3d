@@ -72,6 +72,7 @@ function scrollDraw() { // true = rtC bijgewerkt door schuiven + stroken; false 
 // nabewerking los: ook zonder nieuwe scène-render (rtC/rtN hergebruiken) als alleen een post-animatie (wolken) verandert
 let dynScene = null;
 function runPosts(out = null) { // out = eindresultaat in een doel i.p.v. op het scherm (zoomDraw)
+  if (H.GPU) { gpuDraw(false); return; } // WebGPU: alleen de nabewerking opnieuw (scène-pass overgeslagen, kern/post.js gpuPipe); scroll-hergebruik vervallen
   const fresh = postFresh; postFresh = false; // true = net een scène-render/scroll (draw); false = losse tik (wolken e.d.) → gecachte stappen + gloed hergebruiken
   // bewegende laag (laag 1): klein, dus goedkoop; alleen als er iets zichtbaar is
   let dynOn = false; for (const o of dyn) if (o.visible) { dynOn = true; break; }

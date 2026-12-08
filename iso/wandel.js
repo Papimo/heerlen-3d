@@ -132,6 +132,9 @@
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4(mix(vec3(0.85, 0.13, 0.33), vec3(1.0), smoothstep(0.6, 0.7, abs(vSd))), opacity);');
   };
   MAT.customProgramCacheKey = () => 'wandel1';
+  if (H.GPU) { const L = H.gpuLib(), T = L.T, aW = T.attribute('aW', 'vec3'); // ?webgpu: zelfde lint als node-knopen (three neemt ze bij het omzetten over)
+    MAT.positionNode = T.positionGeometry.add(T.vec3(aW.x, 0, aW.y).mul(aW.z).mul(L.un(UHW)));
+    MAT.colorNode = T.mix(T.vec3(0.85, 0.13, 0.33), T.vec3(1), T.smoothstep(0.6, 0.7, T.varying(aW.z).abs())); }
   let mesh = null, route = null;
   function ribbon(pts) {
     const R = []; // herbemonsterd ≤ 8 m, volgt het terrein

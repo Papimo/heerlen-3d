@@ -86,7 +86,9 @@
       H.leafNrm?.(s, 'vLeaf > 1.5');
       H.seasonize?.(s, 'leaf'); // blad kleurt mee met het seizoen (alleen waar groen domineert)
     };
-    H.celify(FMAT, 'farm');
+    H.celify(FMAT, 'farm', L => { const T = L.T, tint = T.varying(T.attribute('aTint', 'float')); // ?webgpu: instancekleur waar aTint ≥ 1
+      L.leaf(FMAT, tint.greaterThan(1.5)); // kroon → alleen silhouet (= leafNrm)
+      return [{ color(F) { F.col.assign(T.mix(T.vertexColor().xyz.mul(T.materialColor), F.col, T.min(tint, 1))); } }, L.seasonLeaf]; });
   }
 
   // ---------- percelen: eenmalig uit G.crop decoderen ----------

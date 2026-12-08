@@ -29,7 +29,9 @@
         .replace('#include <color_fragment>', `#include <color_fragment>
           { highp vec2 q = floor(vWW.xz * 0.7); float g = wH(q) * wH(q + 17.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 0.97), step(0.86, g) * 0.6); }`);
     };
-    H.celify(WATER, 'groenwater'); // na de eigen patch: celify wikkelt hem (stond ervoor → overschreven, water had geen cel-look/bake)
+    H.celify(WATER, 'groenwater', L => { const T = L.T, wH = p => T.fract(T.sin(T.dot(p, T.vec2(12.9898, 78.233))).mul(43758.5453)); // ?webgpu: zelfde glinstering
+      return { color(F) { const q = F.W.xz.mul(0.7).floor(), g = wH(q).mul(wH(q.add(17)));
+        F.col.assign(T.mix(F.col, T.vec3(0.86, 0.94, 0.97), T.step(0.86, g).mul(0.6))); } }; }); // na de eigen patch: celify wikkelt hem (stond ervoor → overschreven, water had geen cel-look/bake)
   }
 
   // ---------- geometrie (vertexkleur, geen normals: flatShading) ----------

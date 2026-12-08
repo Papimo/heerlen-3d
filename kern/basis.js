@@ -123,3 +123,37 @@ const T0 = performance.now(), nowS = () => (performance.now() - T0) / 1000;
 const GU = { uGT: { value: 0 }, uGOn: { value: 0 }, uGDur: { value: GROW.dur }, uEra: { value: new THREE.Vector3(0, 0, 0) }, uPand: { value: null }, uEraC: { value: new THREE.Vector4(0, 0, 0, 0) }, uBiz: { value: new THREE.Vector2(0, 0) } }; // uBiz = (stijl bedrijfspand, kleur pas na groeien) — design/19_ontwerpronde.html // uEraC = kleur bouwjaar-filter + aan (87) // uEra = bouwjaar y0, y1, krimp 0…1 (H.setEra)
 const ERA_T = 0.9; let eraGoal = 0, eraT = 0; // s heen/terug
 const TREE_U = { uTT: { value: 1e4 } }; let treeFadeEnd = 0; // bomen groeien (treesFor/updateDetail)
+
+// ---------- ?webgpu (stap 7c): gebakken licht lezen in node-materialen = TSL-tegenhanger van BAKE_GLSL bake()/bkFade() (kern/palet.js) ----------
+// Gebruik (chat A): H.gpuBake(p, hi) → vec4(zon zichtbaar, contactschaduw (1 = open), 0, 1 als gebakken); p = wereldpositie (bv. THREE.TSL.positionWorld),
+// hi = JS-bool (true = bovenste oppervlak: daken/kronen = oude 'surf'). H.gpuBkFade(p) → infaden live schaduw 0…1 (1 = geen atlas/buiten).
+// Mengen zoals addBake: zon = uBaked ? x : 1; AO alleen bij uBkAO; live schaduw alleen als uBaked = 0 (zie kern/toetsen.js: sun.castShadow volgt dat onder ?webgpu).
+// Atlas onder TSL (iso/bake.js gpuMats): zelfde uv-formule als BAKE_GLSL (bake.js spiegelt de plek). Lezen met .level(0) (mag overal). A heeft eigen bake() in kern/shaders.js → dit is reserve.
+const GPU_BK = { at: [], ix: [] }; let gpuBkPh = null;
+H.gpuBakeTex = (atlas, idx) => { for (const n of GPU_BK.at) n.value = atlas; for (const n of GPU_BK.ix) n.value = idx; }; // iso/bake.js init
+function gpuBkNodes() {
+  const T = THREE.TSL, un = o => T.uniform(o.value).onRenderUpdate(() => o.value);
+  if (!gpuBkPh) { // zelfde soort textuur als de echte (filter/type bepalen de binding): atlas RGBA8 lineair, index RGBA8 nearest
+    const mk = filt => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 0, 0]), 1, 1); t.minFilter = t.magFilter = filt; t.needsUpdate = true; return t; };
+    gpuBkPh = { at: mk(THREE.LinearFilter), ix: mk(THREE.NearestFilter) };
+  }
+  const at = T.texture(U.uBk.value || gpuBkPh.at), ix = T.texture(U.uBkI.value || gpuBkPh.ix); GPU_BK.at.push(at); GPU_BK.ix.push(ix);
+  return { T, at, ix, R: un(U.uBkR), N: un(U.uBkN) };
+}
+function gpuBkCell(T, ix, N, v) { // index-texel van vak (rg = plek, b = gebakken, a = infaden); buiten het raster vec4(0)
+  const c = T.ivec2(T.floor(v)), n = T.ivec2(N), ok = c.x.greaterThanEqual(0).and(c.y.greaterThanEqual(0)).and(c.x.lessThan(n.x)).and(c.y.lessThan(n.y));
+  return T.select(ok, ix.load(T.clamp(c, T.ivec2(0), T.max(n.sub(1), T.ivec2(0)))), T.vec4(0));
+}
+H.gpuBake = (p, hi) => {
+  const { T, at, ix, R, N } = gpuBkNodes(), P = R.z;
+  const g = T.vec2(p.x.sub(R.x), p.z.negate().sub(R.y)).mul(P.div(1000)).toVar(), c = T.floor(g.div(P));
+  const s = gpuBkCell(T, ix, N, c).toVar(), l = T.clamp(g.sub(c.mul(P)), T.vec2(0.5), T.vec2(P.sub(0.5)));
+  const uv = T.floor(s.rg.mul(255).add(0.5)).mul(P).add(l).div(T.vec2(T.textureSize(at, T.int(0))));
+  const t = at.sample(uv).level(0), v = T.mix(T.vec2(1), hi ? t.ag : t.br, s.a); // s.a = infaden
+  return T.select(s.b.lessThan(0.5), T.vec4(1, 1, 0, 0), T.vec4(v, 0, 1));
+};
+H.gpuBkFade = p => {
+  const { T, ix, R, N } = gpuBkNodes(), v = T.vec2(p.x.sub(R.x), p.z.negate().sub(R.y)).div(1000), c = T.floor(v);
+  const out = N.x.lessThan(0.5).or(c.x.lessThan(0)).or(c.y.lessThan(0)).or(c.x.greaterThanEqual(N.x)).or(c.y.greaterThanEqual(N.y));
+  return T.select(out, T.float(1), gpuBkCell(T, ix, N, c).a);
+};

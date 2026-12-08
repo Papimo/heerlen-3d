@@ -127,7 +127,10 @@
         { float q = (vPa + 0.08) / ${K.seam.toFixed(2)}, fw = fwidth(q);
           float seam = 1.0 - step(0.073, fract(q)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.82), mix(seam, 0.073, smoothstep(0.2, 0.6, fw)) * 0.8); }`);
     };
-    H.celify?.(m, 'dak-' + k);
+    H.celify?.(m, 'dak-' + k, K.seam && (L => { const T = L.T, f = T.float; // ?webgpu: naden; lengte per exemplaar uit aLen (flush), instanceMatrix is daar niet los te lezen
+      const vPa = T.varying(T.positionGeometry.x.add(0.5).mul(T.attribute('aLen', 'float')));
+      return { color(F) { const q = vPa.add(0.08).div(K.seam), fw = T.fwidth(q), seam = f(1).sub(T.step(0.073, T.fract(q)));
+        F.col.assign(T.mix(F.col, T.vec3(0.78, 0.8, 0.82), T.mix(seam, f(0.073), T.smoothstep(0.2, 0.6, fw)).mul(0.8))); } }; }));
     return m;
   }
   function flush() {
@@ -138,11 +141,13 @@
         l.cap = Math.max(256, cnt * 1.5 | 0);
         l.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), l.mat ||= material(k), l.cap);
         if (KIND[k].colors) l.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.cap * 3), 3);
+        if (H.GPU && KIND[k].seam) l.mesh.geometry.setAttribute('aLen', new THREE.InstancedBufferAttribute(new Float32Array(l.cap), 1));
         l.mesh.name = 'dak-' + k; l.mesh.frustumCulled = false; l.mesh.castShadow = KIND[k].shadow; l.mesh.receiveShadow = true;
         H.scene.add(l.mesh);
       }
       l.mesh.instanceMatrix.array.set(l.m); l.mesh.instanceMatrix.needsUpdate = true;
       if (KIND[k].colors) { l.mesh.instanceColor.array.set(l.c); l.mesh.instanceColor.needsUpdate = true; }
+      const aL = l.mesh.geometry.attributes.aLen; if (aL) { for (let i = 0; i < cnt; i++) aL.array[i] = Math.hypot(l.m[i * 16], l.m[i * 16 + 1], l.m[i * 16 + 2]); aL.needsUpdate = true; } // = length(instanceMatrix[0].xyz)
       l.mesh.count = cnt; l.mesh.visible = on();
     }
     H.redraw?.();

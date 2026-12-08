@@ -118,7 +118,8 @@ function loop(now) {
     }
   }
   if (!dirty) {
-    if (postDirty && isoCam() && rtC) { postDirty = false; DRAWS.post++; mBegin(false); runPosts(); mEnd(false); } // ±1 schermvullende pass per stap i.p.v. 2 scène-renders
+    if (postDirty && isoCam() && (rtC || H.GPU)) { // verzoek B: onder WebGPU geen rtC; runPosts stuurt door naar gpuDraw(false)
+      postDirty = false; DRAWS.post++; mBegin(false); runPosts(); mEnd(false); } // ±1 schermvullende pass per stap i.p.v. 2 scène-renders
     return;
   }
   const fullDraw = full; drawSoft = full === 1; dirty = false; postDirty = false; full = false; DRAWS[fullDraw ? 'full' : 'part']++;
@@ -140,6 +141,7 @@ function loop(now) {
   // A2: iso op stand 700/2200 = gebakken zonschaduw (schaduwkaart niet bijwerken); dichterbij scherpe live schaduw. Contactschaduw in iso altijd (zodra gebakken)
   const bk = bakedFor(isoHalf()); // ?nobaked = A/B live schaduw; // rijden: altijd scherpe live schaduw
   if (bk !== U.uBaked.value) { U.uBaked.value = bk; if (!bk) shadowDirty = true; }
+  if (H.GPU) sun.shadow.intensity = bk ? 0 : 1; // ?webgpu: three-schaduw (PCF) zit in elk node-materiaal; gebakken → uit via intensity (uniform, geen hercompileren zoals castShadow)
   U.uBkAO.value = iso && U.uBk.value && fxOn.ao && !zuinigNow() ? 1 : 0; // Zuinig: geen contactschaduw (±6,5 ms GPU per beeld)
   // rijden: kader ligt vóór de auto; schaduwkaart (= hele stad nog eens tekenen) pas opnieuw als het zichtbare stuk (auto + DRV_SH m vooruit) er bijna uit valt
   // → rechtdoor rijden ±1× per 250–300 m, bocht van ±90° = 1×. Iso: per 20 m van het doel (zoals altijd)

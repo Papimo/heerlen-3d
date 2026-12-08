@@ -27,7 +27,7 @@
     tex = new THREE.DataTexture(data, W, Hh); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
     // texel-middens = vakmiddens: uv = (RD/km − i0 − 0,5 + 0,5) / W → (wereld-x/km + O/km − i0) / W
     pg.set(O[0] / km - i0, O[1] / km - j0, 1 / (W * km), 1 / (Hh * km)); pg.x *= km; pg.y *= km;
-    post = H.addPost({ material: makeMat(), order: 5, before, enabled: true });
+    post = H.addPost({ material: makeMat(), gpu: ladenG, order: 5, before, enabled: true });
     H.animate(tick, 'laden');
     return true;
   }
@@ -107,10 +107,44 @@
     });
   }
 
+  // WebGPU (H.GPU, stappenplan 7b): zelfde stap in TSL (kern/post.js gpuPipe); fw = kijkrichting (in before), i.p.v. -uCamW[2]
+  const fw = new THREE.Vector3();
+  function ladenG(c, G) {
+    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, max, min, smoothstep, dot, abs, clamp, select, fract, floor } = T, u = post.material.uniforms, n = o => H.tslU(o);
+    const camWU = T.uniform(camW), hvU = T.uniform(hv), pgU = T.uniform(pg), all = n(u.uAll), gy = n(u.uGY), cy = n(u.uCY), ink = T.uniform(u.uInk.value), F = T.uniform(fw), tP = T.texture(tex);
+    const fbm = p => { let s = float(0), a = 0.5; for (let i = 0; i < 5; i++) { s = s.add(G.vn(p).mul(a)); p = p.mul(2.03).add(vec2(1.7, 9.2)); a *= 0.5; } return s.div(0.97); };
+    const uv = G.uvGL, dep = G.d(), P0 = camWU.mul(vec4(uv.mul(2).sub(1).mul(hvU), 0, 1)).xyz;
+    const W = select(dep.greaterThan(0), P0.add(F.mul(dep)), P0.add(F.mul(gy.sub(P0.y).div(F.y))));
+    const p = tP.sample(vec2(W.x.add(pgU.x).mul(pgU.z), pgU.y.sub(W.z).mul(pgU.w))).r; // 0 = niet geladen … 1 = onthuld
+    let o = c.rgb;
+    { // papier → inktlijnen → aquarel
+      const nn = fbm(W.xz.div(160)), fill = smoothstep(nn.mul(0.55).add(0.2), nn.mul(0.55).add(0.3), p);
+      const gq = W.xz.div(100), g = abs(fract(gq.add(0.5)).sub(0.5)).div(T.fwidth(gq));
+      let paper = vec3(0.965, 0.94, 0.88).mul(G.h1(floor(T.screenCoordinate.xy.div(2))).mul(0.04).add(0.97));
+      paper = mix(paper, vec3(0.62, 0.66, 0.72), clamp(min(g.x, g.y), 0, 1).oneMinus().mul(0.35).mul(p.oneMinus()));
+      const lum = dot(o, vec3(0.3, 0.59, 0.11)), has = dep.greaterThan(0).and(p.greaterThan(0.01));
+      let sk = select(has, paper.mul(smoothstep(0.35, 0.8, lum).mul(0.14).add(0.86)), paper);
+      const n0 = G.n(), nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(q => [G.n(...q), G.d(...q)]);
+      const nd = nb.reduce((s, [m]) => s.sub(dot(n0, m)), float(4)), dd = abs(nb[0][1].add(nb[1][1]).sub(dep.mul(2))).add(abs(nb[2][1].add(nb[3][1]).sub(dep.mul(2))));
+      sk = select(has, mix(sk, ink, max(smoothstep(0.42, 0.52, nd), smoothstep(1.7, 2.1, dd)).mul(0.8).mul(smoothstep(0.01, 0.15, p))), sk);
+      o = select(p.lessThan(0.999), mix(sk, o, fill), o);
+    }
+    { // wolkendek: intro (uAll) of boven nog niet onthulde vakken
+      const C = P0.add(F.mul(cy.sub(P0.y).div(F.y))), pc = tP.sample(vec2(C.x.add(pgU.x).mul(pgU.z), pgU.y.sub(C.z).mul(pgU.w))).r;
+      const cov = max(all, smoothstep(0, 0.45, pc).oneMinus());
+      const q = C.xz.div(340).add(vec2(G.time.mul(0.018), G.time.mul(0.007)));
+      const nn = fbm(q), th = cov.mul(-1.18).add(1.02), aC = smoothstep(th, th.add(0.06), nn), n2 = fbm(q.add(vec2(-0.05, 0.05)));
+      let cc = mix(vec3(0.72, 0.77, 0.85), vec3(1.0, 0.993, 0.975), clamp(nn.sub(n2).mul(7).add(0.55), 0, 1));
+      cc = mix(cc, vec3(1), smoothstep(th.add(0.06), th.add(0.35), nn).mul(0.35));
+      const sh = smoothstep(th.sub(0.1), th.add(0.02), fbm(q.add(vec2(0.12, -0.1)))).mul(0.28).mul(aC.oneMinus());
+      o = select(cov.greaterThan(0), mix(o.mul(sh.oneMinus()), cc, aC), o);
+    }
+    return vec4(o, 1);
+  }
   function before() {
     const cam = H.camera(), u = post.material.uniforms;
     if (!cam?.isOrthographicCamera) return;
-    cam.updateMatrixWorld(); camW.copy(cam.matrixWorld);
+    cam.updateMatrixWorld(); camW.copy(cam.matrixWorld); fw.setFromMatrixColumn(camW, 2).normalize().negate();
     hv.set((cam.right - cam.left) / (2 * cam.zoom), (cam.top - cam.bottom) / (2 * cam.zoom));
     const t = H.controls?.target; if (t) { u.uGY.value = t.y; u.uCY.value = t.y + 320; }
     u.tP.value = tex; u.uAll.value = cover = H.introCover?.() || 0;

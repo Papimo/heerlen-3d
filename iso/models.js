@@ -19,7 +19,8 @@
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vG; uniform float uNight;')
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.78, 0.46), vG * uNight * 0.85);');
     };
-    H.celify(MODEL, 'model');
+    H.celify(MODEL, 'model', L => { const vG = L.T.varying(L.T.attribute('aGlow', 'float')); // ?webgpu: zelfde opgloeien in TSL
+      return { post: F => F.s.assign(L.T.mix(F.s, L.T.vec3(1.0, 0.78, 0.46), vG.mul(L.un(H.U.uNight)).mul(0.85))) }; });
     GLASS = new THREE.MeshLambertMaterial({ color: '#cfe6ea', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
     GLASS.onBeforeCompile = s => {
       s.uniforms.uNight = H.U.uNight;
@@ -27,6 +28,7 @@
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor = mix(gl_FragColor, vec4(1.0, 0.8, 0.5, 0.35), uNight * 0.7);');
     };
     GLASS.customProgramCacheKey = () => 'modelglass';
+    if (H.GPU) { const L = H.gpuLib(); L.plain(GLASS, s => s.assign(L.T.mix(s, L.T.vec4(1.0, 0.8, 0.5, 0.35), L.un(H.U.uNight).mul(0.7)))); }
   }
 
   // ---------- bouwstenen (lokaal: x = oost, z = −noord; veelhoeken in (e, n)) ----------

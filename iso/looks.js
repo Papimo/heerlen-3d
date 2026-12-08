@@ -1,6 +1,5 @@
 // iso/looks.js — gekozen looks uit design/23_looks.html (vast, alleen iso):
 //  · tik: U.uLkT (wolkenzee, padlichtjes), alleen nabewerking ('post')
-//  · mijnlaag (laag 'mijn', standaard uit): mijnterreinen/terrils/mijnspoor als arcering op het terrein (canvas-masker, terreinpatch 'looks-mijn') + namen (DOM)
 //  · wegen c: abri's bij bushaltes (data/transit.js stops, richting uit de dichtstbijzijnde busroute)
 //  · rand c: wolkenzee onder het diorama (bewegende laag, vlak op laagste terrein − 60 m)
 //  · wandelpaden buiten de stad (data/paden.js) als lichtlint met lichtjes die over het pad lopen; aan/uit = laag 'paden' (menu Lagen, H.layerOn)
@@ -9,7 +8,7 @@
   const H = H3D, U = H.U, D = window.H3D_DATA || {};
   const O = H.toRD(new THREE.Vector3(0, 0, 0)); // area.origin (RD)
   const iso = () => H.getMode?.() === 'iso';
-  const padOn = () => H.layerOn?.('paden') !== false, mijnOn = () => !!H.layerOn?.('mijn');
+  const padOn = () => H.layerOn?.('paden') !== false; // mijnlaag vervallen (gebruiker 2026-12-08; data/mijn blijft)
   const hRel = (x, y) => H.heightAt(x + O[0], y + O[1]); // hoogte op m t.o.v. origin (noord +y)
   const chunkOf = c => c.i + '_' + c.j;
 
@@ -20,66 +19,6 @@
     U.uLkT.value = (now - t0) / 1000;
     return 'post';
   }, 'looks');
-
-  // ---------- mijnlaag ----------
-  const M = D.mijn, MU = { tLkM: { value: null }, uLkMB: { value: new THREE.Vector4(0, 0, 1, 1) }, uLkMOn: { value: 0 } };
-  if (M) {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const ext = a => { for (let i = 0; i < a.length; i += 2) { x0 = Math.min(x0, a[i]); x1 = Math.max(x1, a[i]); y0 = Math.min(y0, a[i + 1]); y1 = Math.max(y1, a[i + 1]); } };
-    for (const a of M.areas) ext(a[1]); for (const h of M.heaps) ext(h[1]); for (const r of M.rail) ext(r);
-    if (x1 > x0) {
-      x0 -= 50; y0 -= 50; x1 += 50; y1 += 50;
-      const N = 2048, sc = N / Math.max(x1 - x0, y1 - y0), cv = document.createElement('canvas'); cv.width = cv.height = N;
-      const g = cv.getContext('2d'), P = (a, i) => [(a[i] - x0) * sc, N - (a[i + 1] - y0) * sc];
-      const path = (a, close) => { g.beginPath(); for (let i = 0; i < a.length; i += 2) { const [px, py] = P(a, i); i ? g.lineTo(px, py) : g.moveTo(px, py); } if (close) g.closePath(); };
-      g.fillStyle = 'rgb(140,0,0)'; for (const a of M.areas) { path(a[1], true); g.fill(); }   // terrein: r 0,55
-      g.fillStyle = 'rgb(255,0,0)'; for (const h of M.heaps) { path(h[1], true); g.fill(); }   // terril: r 1
-      g.strokeStyle = 'rgb(0,255,0)'; g.lineWidth = Math.max(1.5, 5 * sc); g.lineCap = 'round'; for (const r of M.rail) { path(r, false); g.stroke(); } // spoor: g
-      const tx = new THREE.CanvasTexture(cv); tx.flipY = true; tx.colorSpace = THREE.NoColorSpace;
-      MU.tLkM.value = tx; MU.uLkMB.value.set(x0, y0, N / sc, N / sc);
-      H.patchTerrain('looks-mijn', s => {
-        Object.assign(s.uniforms, MU);
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLkMW;')
-          .replace('#include <project_vertex>', '#include <project_vertex>\nvLkMW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tLkM; uniform vec4 uLkMB; uniform float uLkMOn; varying vec3 vLkMW;')
-          .replace('#include <alphamap_fragment>', `if (uLkMOn > 0.5) { // mijn c: koolzwarte arcering (terril dicht, terrein open), mijnspoor als donkere band
-            highp vec2 mu = (vec2(vLkMW.x, -vLkMW.z) - uLkMB.xy) / uLkMB.zw;
-            if (mu.x > 0.0 && mu.y > 0.0 && mu.x < 1.0 && mu.y < 1.0) {
-              vec4 m = texture2D(tLkM, mu); highp float h = (vLkMW.x + vLkMW.z) / 4.0, hl = abs(fract(h) - 0.5) / max(fwidth(h), 1e-4);
-              float hatch = 1.0 - smoothstep(0.6, 1.6, hl);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.12, 0.12), m.r * (0.18 + 0.55 * hatch * smoothstep(0.5, 1.0, m.r) + 0.3 * hatch));
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.17, 0.15), m.g * 0.7);
-            }
-          }
-          #include <alphamap_fragment>`);
-      });
-    }
-  }
-  // namen (DOM): schachten/monumenten klein met ⛏, mijnwerkerswijken groot cursief
-  const mWrap = document.createElement('div'); mWrap.className = 'lk-mijn'; mWrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;display:none';
-  const mLab = [];
-  if (M) {
-    const lab = (x, y, txt, big) => {
-      const el = document.createElement('div'); el.textContent = txt;
-      el.style.cssText = `position:absolute;left:0;top:0;white-space:nowrap;transform-origin:50% 100%;font:${big ? 'italic 600 15px' : '600 11px'} system-ui,sans-serif;` +
-        `color:${big ? '#2b2522' : '#1d1a18'};text-shadow:0 0 3px #f4efe6,0 0 3px #f4efe6,0 0 6px #f4efe6;letter-spacing:${big ? '0.06em' : '0'}`;
-      mWrap.appendChild(el); mLab.push({ el, x, y, big, v: new THREE.Vector3() });
-    };
-    for (const s of M.shafts) if (s[2]) lab(s[0], s[1], (s[3] === 1 ? '◆ ' : '⛏ ') + s[2], false);
-    for (const k of M.kol) lab(k[1], k[2], k[0], true);
-    document.body.appendChild(mWrap);
-  }
-  function placeMijn() {
-    const on = mijnOn() && iso() && mLab.length;
-    mWrap.style.display = on ? '' : 'none'; if (!on) return;
-    const cam = H.camera(), W = innerWidth, Hh = innerHeight, half = H.isoHalf?.() || 800;
-    for (const l of mLab) {
-      l.v.set(l.x, hRel(l.x, l.y) + 4, -l.y).project(cam);
-      const vis = Math.abs(l.v.x) < 1.05 && Math.abs(l.v.y) < 1.05 && (l.big ? half < 6000 : half < 1800);
-      l.el.style.display = vis ? '' : 'none';
-      if (vis) l.el.style.transform = `translate(${((l.v.x + 1) / 2 * W).toFixed(1)}px,${((1 - l.v.y) / 2 * Hh).toFixed(1)}px) translate(-50%,-100%)`;
-    }
-  }
 
   // ---------- abri's (wegen c) ----------
   const T = D.transit, abri = { im: null, list: [], byChunk: new Map() };
@@ -147,11 +86,19 @@
         #endif
         #include <colorspace_fragment>
       }` }));
+  if (H.GPU) { // WebGPU (stappenplan 7b): zelfde wolkenzee als node-materiaal (positionWorld i.p.v. vW)
+    const T = THREE.TSL, { vec2, vec3, mix, smoothstep, floor } = T, lt = H.tslU(U.uLkT), nt = H.tslU(U.uNight || { value: 0 }), G = { h1: p => { let q = T.fract(p.xyx.mul(0.1031)); q = q.add(T.dot(q, q.yzx.add(33.33))); return T.fract(q.x.add(q.y).mul(q.z)); } };
+    const n = p => { const i = floor(p), f0 = T.fract(p), f = f0.mul(f0).mul(f0.mul(-2).add(3)); return mix(mix(G.h1(i), G.h1(i.add(vec2(1, 0))), f.x), mix(G.h1(i.add(vec2(0, 1))), G.h1(i.add(vec2(1, 1))), f.x), f.y); };
+    const p = T.positionWorld.xz.div(420).add(vec2(lt.mul(0.012), lt.mul(0.007))), f = n(p).mul(0.5).add(n(p.mul(2.1).add(3.1)).mul(0.3)).add(n(p.mul(4.7).sub(1.7)).mul(0.2));
+    const c = mix(vec3(0.74, 0.8, 0.9), vec3(1.0, 0.99, 0.96), floor(smoothstep(0.35, 0.75, f).mul(3)).div(3));
+    const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = mix(c, c.mul(vec3(0.32, 0.36, 0.52)), nt); sea.material = m;
+  }
   sea.visible = false; sea.frustumCulled = false; sea.renderOrder = -1;
   H.addDynamic(sea);
   function minOf(c) { for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const h = H.heightAt(c.x0 + i * 124, c.y0 + j * 124); if (h < minH) minH = h; } sea.position.y = minH - 60; }
 
   // ---------- wandelpaden (laag 'paden') ----------
+  let PADMAT_GPU = null;
   const PD = D.paden?.byChunk, padMeshes = new Map(), PU = { uLkT: U.uLkT, uMpp: { value: 1 }, uNight: U.uNight || { value: 0 } };
   const padMat = new THREE.ShaderMaterial({
     uniforms: PU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -177,6 +124,17 @@
         #endif
         #include <colorspace_fragment>
       }` });
+  if (H.GPU) { // WebGPU (stappenplan 7b): padlint als node-materiaal; schrijft diepte (anders valt het buiten de bewegende-laag-samenvoeging, kern/post.js dynAt). 25 m-door-kruinen-truc vervallen
+    const T = THREE.TSL, { vec3, max, mix, smoothstep, abs, select, fract } = T, aN = T.attribute('aN', 'vec2'), aS = T.attribute('aS', 'vec3'), lt = H.tslU(PU.uLkT), mpp = H.tslU(PU.uMpp), nt = H.tslU(PU.uNight);
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, side: THREE.DoubleSide });
+    m.positionNode = T.positionLocal.add(vec3(aN.x, 0, aN.y).mul(aS.x).mul(max(select(aS.z.greaterThan(0.5), T.float(3.6), T.float(3.2)), mpp.mul(4))));
+    const a = abs(aS.x), core = smoothstep(0.14, 0.34, a).oneMinus(), glow = smoothstep(0.25, 1.0, a).oneMinus();
+    let c = select(aS.z.greaterThan(0.5), mix(vec3(0.95, 0.12, 0.02), vec3(1.0, 0.62, 0.3), core), mix(vec3(1.0, 0.3, 0.0), vec3(1.0, 0.78, 0.32), core));
+    const d = fract(aS.y.sub(lt.mul(4)).div(30)), b = smoothstep(0, 0.05, d).mul(smoothstep(0.05, 0.16, d).oneMinus()); // lichtjes lopen mee (4 m/s)
+    c = mix(c, vec3(1), b.mul(0.9));
+    m.colorNode = c.mul(nt.mul(0.6).add(1)); m.opacityNode = max(max(core, glow.mul(0.8)), b.mul(glow));
+    padMat.dispose(); PADMAT_GPU = m;
+  }
   function padChunk(c) {
     const k = chunkOf(c), L2 = H.VAK && c.vak !== undefined ? c.vak?.paden : (PD || window.H3D_DATA?.paden?.byChunk)?.[k]; if (!L2 || padMeshes.has(k)) return; // fase 2: paden van dit vak (c.vak.paden)
     const P = [], N = [], S = [], I = [];
@@ -198,18 +156,17 @@
     if (!I.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aN', new THREE.Float32BufferAttribute(N, 2)); g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 3)); g.setIndex(I);
-    const m = new THREE.Mesh(g, padMat); m.frustumCulled = false; m.visible = padOn() && iso();
+    const m = new THREE.Mesh(g, PADMAT_GPU || padMat); m.frustumCulled = false; m.visible = padOn() && iso();
     padMeshes.set(k, m); H.addDynamic(m);
   }
 
   // ---------- aan/uit ----------
   function apply() {
     const on = iso();
-    MU.uLkMOn.value = mijnOn() ? 1 : 0;
     if (abri.im) abri.im.visible = on;
     sea.visible = on && isFinite(minH);
     for (const m of padMeshes.values()) m.visible = on && padOn();
-    placeMijn(); H.shadowDirty?.(); H.redraw?.();
+    H.shadowDirty?.(); H.redraw?.();
   }
   H.on('unchunk', c => { // B3: vak ontladen
     const k = chunkOf(c), m = padMeshes.get(k); // let op: H.addDynamic houdt het object zelf nog vast in zijn Set (geen verwijder-API)
@@ -219,7 +176,7 @@
   });
   H.on('chunk', c => { if (!c.dem) return; abriChunk(c); minOf(c); padChunk(c); apply(); });
   if (H.chunks) for (const c of H.chunks.values()) if (c.dem) { abriChunk(c); minOf(c); padChunk(c); }
-  H.on('layer', k => { if (k === 'paden' || k === 'mijn') apply(); }); H.on('mode', apply);
-  H.on('frame', () => { placeMijn(); PU.uMpp.value = iso() ? 2 * (H.isoHalf?.() || 800) / Math.max(1, innerHeight) : 1; });
+  H.on('layer', k => { if (k === 'paden') apply(); }); H.on('mode', apply);
+  H.on('frame', () => { PU.uMpp.value = iso() ? 2 * (H.isoHalf?.() || 800) / Math.max(1, innerHeight) : 1; });
   apply();
 })();

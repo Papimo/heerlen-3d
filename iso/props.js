@@ -223,7 +223,10 @@
       H.leafNrm?.(s, 'vGlow < -0.5'); // boomkroon = glow -1 → alleen silhouet
       H.seasonize?.(s, 'leaf'); // groen (kronen, hagen) kleurt mee met het seizoen
     };
-    H.celify(PMAT, 'prop');
+    H.celify(PMAT, 'prop', L => { const T = L.T, tint = T.varying(T.attribute('aTint', 'float')), glow = T.varying(T.attribute('aGlow', 'float')); // ?webgpu: zelfde als de patch hierboven
+      L.leaf(PMAT, glow.lessThan(-0.5)); // boomkroon = glow -1 → alleen silhouet (= leafNrm)
+      return [{ color(F) { F.col.assign(T.mix(T.vertexColor().xyz.mul(T.materialColor), F.col, tint)); // instancekleur alleen waar aTint = 1
+        F.em.assign(F.em.add(F.col.mul(T.max(glow, 0)).mul(L.un(H.U.uNight)).mul(1.8))); } }, L.seasonLeaf]; });
     // mist A: één vlak 0,6 m boven het kerkhof, ruis vast in de ruimte (geen tik), aE = 0 aan de rand → 1 vanaf 8 m binnen
     MIST = new THREE.ShaderMaterial({
       uniforms: { uA: { value: KV.mist.a }, uCol: { value: new THREE.Color('#b9c4da') }, uNight: H.U.uNight },
@@ -245,6 +248,18 @@
         }`,
       transparent: true, depthWrite: false,
     });
+    if (H.GPU) MIST = mistGPU(MIST.uniforms); // ?webgpu: ShaderMaterial bestaat daar niet → node-materiaal, zelfde ruis
+  }
+  function mistGPU(u) {
+    const L = H.gpuLib(), T = L.T, f = T.float, v2 = T.vec2, v4 = T.vec4;
+    const vn = p => { const i = p.floor(), w = L.sm3(p.fract()), h = o => L.h21(i.add(v2(...o)));
+      return T.mix(T.mix(h([0, 0]), h([1, 0]), w.x), T.mix(h([0, 1]), h([1, 1]), w.x), w.y); };
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+    m.outputNode = T.Fn(() => { const p = T.varying(T.positionGeometry.xz).mul(0.045), aE = T.varying(T.attribute('aE', 'float'));
+      const n = vn(p).mul(0.55).add(vn(p.mul(2.3).add(7.1)).mul(0.3)).add(vn(p.mul(5.1).sub(3.7)).mul(0.15));
+      return v4(L.un(u.uCol).mul(T.mix(f(1), f(0.55), L.un(u.uNight))), L.un(u.uA).mul(aE).mul(T.smoothstep(0.32, 0.72, n))); })();
+    m.mrtNode = T.mrt({ output: T.output, normal: v4(0) }); // normaal/diepte blijven staan (alfa 0), zoals gNrm = 0 in GLSL
+    return m;
   }
 
   // ---------- data per vak indelen (één keer) ----------

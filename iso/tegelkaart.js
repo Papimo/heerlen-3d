@@ -4,7 +4,7 @@
 // (renderer, camera, ortho, driveCam, rtC, rtS, useMRT, SC, scAnchor, postScene, postCam, pq, post, mq, growing, G84, QS) en haakt in via H.tk:
 // kern/post.js draw() (tk.draw / tk.harvest), renderMRT (tk.snap / tk.unsnap), kern/scroll.js stroken (tk.strip), kern/toetsen.js (drawSoft = alleen camera/pixelratio).
 (() => {
-  if (QS.has('notk')) return;
+  if (QS.has('notk') || H.GPU) return; // ?webgpu: hangt aan rtC/G-buffer van kern/post.js (WebGL) → vervalt (stappenplan Vervallen)
   const T = 256, MAX = Math.max(16, +QS.get('tk') || 160);
   const tiles = new Map(); // id (sleutel + i,j) → { rt, gen, pos } in LRU-volgorde (laatst gebruikt achteraan)
   const R = new THREE.Vector3(), Up = new THREE.Vector3(), F = new THREE.Vector3(), D = new THREE.Vector3(), keep = new THREE.Vector3();

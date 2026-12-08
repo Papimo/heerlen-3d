@@ -45,6 +45,24 @@
     const cx = (cam.right + cam.left) / 2, cy = (cam.top + cam.bottom) / 2, dx = (cam.right - cam.left) / (2 * cam.zoom), dy = (cam.top - cam.bottom) / (2 * cam.zoom);
     lrbt.set(cx - dx, cx + dx, cy - dy, cy + dy); WU.uNight.value = H.night();
   }
+  // WebGPU (H.GPU, stappenplan 7b): zelfde stap in TSL (kern/post.js gpuPipe); normaal = kijknormaal uit de G-buffer → wereld via G.nW
+  function wG(c, G) {
+    const T = THREE.TSL, { vec2, vec3, vec4, mix, max, min, smoothstep, dot, step, select, normalize } = T, n = o => H.tslU(o);
+    const wet = n(WU.uWet), grey = n(WU.uGrey), night = n(WU.uNight), usat = n(WU.uSat), hor = T.uniform(WU.uHor.value), zen = T.uniform(WU.uZen.value), camWU = T.uniform(camW), lr = T.uniform(lrbt);
+    let o = c.rgb; const lum = dot(o, vec3(0.299, 0.587, 0.114));
+    o = mix(o, vec3(lum).mul(vec3(0.94, 0.97, 1.03)), grey.mul(0.42)).mul(grey.mul(-0.16).add(1)); // grijs weer
+    const d = G.d(), uv = G.uvGL, wp = camWU.mul(vec4(mix(lr.x, lr.y, uv.x), mix(lr.z, lr.w, uv.y), d.negate(), 1)).xyz;
+    const wn = normalize(G.nW(G.n()));
+    const mx = max(o.r, max(o.g, o.b)), mn = min(o.r, min(o.g, o.b)), sat = mx.sub(mn).div(max(mx, 1e-3)).div(max(usat, 0.05));
+    const fl = smoothstep(0.86, 0.96, wn.y), gr = smoothstep(0.1, 0.2, sat).oneMinus();
+    const red = smoothstep(0.25, 0.4, sat).mul(step(o.g.mul(1.25), o.r)).mul(step(o.b.mul(1.2), o.r)).mul(smoothstep(0.55, 0.7, mx).oneMinus());
+    const w = wet.mul(fl).mul(max(gr.mul(smoothstep(0.08, 0.18, lum)).mul(smoothstep(0.62, 0.8, lum).oneMinus()), red.mul(0.8)));
+    const pud = smoothstep(0.6, 0.68, G.vn(wp.xz.div(4)).mul(0.7).add(G.vn(wp.xz.div(1.3)).mul(0.3))).mul(smoothstep(0.3, 0.8, wet));
+    const sky = mix(hor, zen, G.vn(wp.xz.div(9)).mul(0.35).add(0.3)).mul(mix(1, 0.6, night));
+    let ow = o.mul(w.mul(-0.36).add(1));
+    ow = mix(ow, sky, w.mul(G.vn(vec2(wp.x.mul(0.12), wp.z.mul(0.5))).mul(0.12).add(0.14).add(pud.mul(0.62))));
+    return vec4(select(d.greaterThan(0).and(wet.greaterThan(0)), ow, o), 1);
+  }
   let post = null;
 
   // ---------- echt weer nu (Open-Meteo, EU) ----------
@@ -69,7 +87,7 @@
     const on = iso() && H.fxOn('weer');
     if (on) realWeather();
     const wet = on && RW ? RW.wet : 0, grey = on && RW ? RW.grey : 0, en = wet > 0 || grey > 0;
-    if (en && !post) post = H.addPost({ material: wm, order: 12, still: true, before: wCam, enabled: true });
+    if (en && !post) post = H.addPost({ material: wm, gpu: wG, order: 12, still: true, before: wCam, enabled: true });
     if (!post) return;
     if (post.enabled !== en || WU.uWet.value !== wet || WU.uGrey.value !== grey) { post.enabled = en; WU.uWet.value = wet; WU.uGrey.value = grey; H.redraw(); }
   }

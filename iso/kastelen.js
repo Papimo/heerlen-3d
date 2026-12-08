@@ -23,7 +23,9 @@
         .replace('#include <color_fragment>', `#include <color_fragment>
           { vec2 q = floor(vWW.xz * 0.7); float g = wH(q) * wH(q + 17.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 0.97), step(0.86, g) * 0.6); }`);
     };
-    H.celify(WATER, 'gracht'); // na de eigen patch (stond ervoor → overschreven, geen cel-look/bake)
+    H.celify(WATER, 'gracht', ({ T }) => ({ color: F => { // ?webgpu: zelfde glinstering in TSL
+      const q = F.W.xz.mul(0.7).floor(), wH = p => T.fract(T.sin(T.dot(p, T.vec2(12.9898, 78.233))).mul(43758.5453));
+      F.col.assign(T.mix(F.col, T.vec3(0.86, 0.94, 0.97), T.step(0.86, wH(q).mul(wH(q.add(17)))).mul(0.6))); } })); // na de eigen patch (stond ervoor → overschreven, geen cel-look/bake)
     // gebouwen: vertexkleur + ramen in de shader. aWin.x: 0 geen · 1 ramen met mergelrand · 2 schietgaten · 3 ramen + speklagen; aWin.y = maaiveld
     BLD = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     BLD.onBeforeCompile = s => {
@@ -48,7 +50,20 @@
           }`)
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.78, 0.46), bwGlow * uNight * 0.85);');
     };
-    H.celify(BLD, 'kasteelbld');
+    H.celify(BLD, 'kasteelbld', L => { const T = L.T, f = T.float, wv = T.varying(T.attribute('aWin', 'vec2')); let bw; // ?webgpu: ramen/schietgaten/speklagen in TSL
+      return { color(F) {
+        bw = f(0).toVar(); const n = F.Nf, MG = T.vec3(0.93, 0.89, 0.80);
+        T.If(wv.x.greaterThan(0.5).and(n.y.abs().lessThan(0.3)), () => {
+          const tg = T.normalize(T.vec2(n.z.negate(), n.x)), u = T.dot(F.W.xz, tg), y = F.W.y.sub(wv.y), k = wv.x, sch = k.greaterThan(1.5).and(k.lessThan(2.5));
+          T.If(k.greaterThan(2.5).and(y.div(1.5).fract().lessThan(0.22)).and(y.greaterThan(0.6)), () => { F.col.assign(T.mix(F.col, MG, 0.85)); }); // speklagen
+          const sp = T.select(sch, f(5.5), f(3.3)), fw = T.select(sch, f(0.22), f(0.62)), wh = T.select(sch, f(1.2), f(1.8));
+          const du = u.div(sp).fract().sub(0.5).abs().mul(sp), yy = y.sub(1.1).mod(3.5);
+          const inW = du.lessThan(fw).and(yy.lessThan(wh)).and(y.greaterThan(0.8)).and(y.lessThan(60));
+          const inF = du.lessThan(fw.add(0.2)).and(yy.lessThan(wh.add(0.2))).and(y.greaterThan(0.6)).and(inW.not()).and(k.lessThan(1.5));
+          T.If(inF, () => { F.col.assign(MG); });
+          T.If(inW, () => { F.col.assign(T.vec3(0.23, 0.25, 0.29)); bw.assign(T.step(0.5, T.fract(T.sin(T.dot(T.vec2(u.div(sp), y.div(3.5)).floor(), T.vec2(12.9898, 78.233))).mul(43758.5453)))); });
+        }); },
+        post: F => F.s.assign(T.mix(F.s, T.vec3(1.0, 0.78, 0.46), bw.mul(L.un(H.U.uNight)).mul(0.85))) }; });
   }
 
   // ---------- geometrie (vertexkleur, geen normals: flatShading) ----------

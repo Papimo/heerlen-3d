@@ -55,16 +55,26 @@ function meterShow(now) {
   M.el.textContent = [
     `fps scherm ${f(M.raf / sec)} · getekend ${f(M.full / sec)}/s + alleen-post ${f(M.post / sec)}/s${M.stress ? '  [continu]' : ''}`,
     `CPU beeld (incl. labels) ${n ? f(M.cpu / n) : '–'} ms (max ${f(M.cpuMax)}) · hele tik ${n ? f(M.tick / n) : '–'} ms`,
-    `GPU ${gpu == null ? (M.ext ? '–' : 'n.v.t. (geen timer-query)') : f(gpu) + ' ms/beeld: ' + ge.map(([k, v]) => k + ' ' + f(v / gn)).join(' · ')}`,
+    `GPU ${gpu == null ? (M.ext ? '–' : H.GPU ? '– (timestamps' + (renderer.backend?.isWebGPUBackend ? '' : ', WebGL2-terugval: alleen Chrome') + ')' : 'n.v.t. (geen timer-query)') : f(gpu) + ' ms/beeld: ' + ge.map(([k, v]) => k + ' ' + f(v / gn)).join(' · ')}`,
     `draw calls ${M.calls} · driehoeken ${(M.tris / 1e6).toFixed(2)} M · schaduwkaart ${M.shadow}× ververst`,
     `modus ${camera === ortho ? 'iso (' + (sz.y / (2 * isoHalf())).toFixed(2) + ' px/m)' : 'persp'} · ${sz.x}×${sz.y} px (pr ${renderer.getPixelRatio()}) · posts ${posts.filter(p => p.enabled !== false).length} · bewegend ${dn} · animaties ${anims.size}${Object.keys(M.af).length ? ' (hele beelden/s: ' + Object.entries(M.af).map(([k, v]) => k + ' ' + f(v / sec)).join(', ') + ')' : ''}`,
-    `shaders ${ri.programs.length} · geometrieën ${ri.memory.geometries} · texturen ${ri.memory.textures}`,
+    `${H.GPU ? 'renderer ' + (renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2-terugval') + ' · ' : ''}shaders ${ri.programs?.length ?? '?'} · geometrieën ${ri.memory.geometries} · texturen ${ri.memory.textures}`,
     H.benchInfo ? H.benchInfo() : '', // iso/bench.js: Hz · MRT · float_blend · browser
     'P = sluiten · Shift+P = continu tekenen aan/uit',
   ].join('\n');
   Object.assign(M, { af: {}, last: now, raf: 0, full: 0, post: 0, shadow: 0, cpu: 0, cpuMax: 0, tick: 0, gpu: {} }); M.gpuF.clear();
 }
 addEventListener('keydown', meterKey);
+// ?webgpu (stap 7c): GPU-tijd via timestamp-queries (trackTimestamp, kern/pand.js) i.p.v. EXT_disjoint_timer_query. Eén keer per beeld na de laatste
+// renderer.render(): H.gpuTs('naam') haalt alle render-tijden sinds de vorige keer op (incl. schaduw, grond-pass, bakken) → meter P (regel GPU, per naam)
+// + iso/bench.js (H.onGpuMs). Kost niets als meter en bench uit staan.
+const GTS = new Set(); H.onGpuMs = fn => { GTS.add(fn); return () => GTS.delete(fn); };
+H.gpuTs = (label = 'beeld') => {
+  if (!H.GPU || !H.gpuReady || (!M.on && !GTS.size)) return;
+  const fr = M.fr;
+  renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER).then(ms => { ms ??= renderer.info.render.timestamp; if (!(ms > 0)) return;
+    if (M.on) { M.gpu[label] = (M.gpu[label] || 0) + ms; M.gpuF.add(fr); } for (const fn of GTS) fn(ms, label); }).catch(() => {});
+};
 
 // ---------- Renderlus (alleen tekenen als er iets veranderde) ----------
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;

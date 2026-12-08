@@ -15,11 +15,11 @@
 
   function init() {
     const r = H.renderer, cs = H.areaInfo?.chunks || []; // alle vakken van de gemeente (plek in de atlas), ook als ze nog niet geladen zijn
-    if (!r || !r.capabilities.isWebGL2 || !cs.length) return false;
+    if (!r || !r.capabilities.isWebGL2 || !cs.length) return false; // ?webgpu: shim in kern/pand.js init
     const is = cs.map(c => c[0]), js = cs.map(c => c[1]);
     grid = { i0: Math.min(...is), j0: Math.min(...js) }; grid.ni = Math.max(...is) - grid.i0 + 1; grid.nj = Math.max(...js) - grid.j0 + 1;
     const sx = Math.ceil(Math.sqrt(cs.length)), sy = Math.ceil(cs.length / sx);
-    if (Math.max(sx, sy) * P > r.capabilities.maxTextureSize) return false;
+    if (Math.max(sx, sy) * P > (r.capabilities.maxTextureSize || 8192)) return false; // WebGPU: standaardlimiet 8192
     cs.forEach((c, n) => slot.set(c[0] + '_' + c[1], [n % sx, Math.floor(n / sx)]));
     const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false };
     atlas = new THREE.WebGLRenderTarget(sx * P, sy * P, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -29,6 +29,7 @@
     U.uBkI.value = idx; U.uBkR.value.set(grid.i0 * 1000 - O[0], grid.j0 * 1000 - O[1], P, 0); U.uBkN.value.set(grid.ni, grid.nj);
     lightCam = new THREE.OrthographicCamera(-LR, LR, LR, -LR, 3000, 5000);
     const hw = PM * TX / 2; topCam = new THREE.OrthographicCamera(-hw, hw, hw, -hw, 1, 6000); topCam.up.set(0, 0, -1); // beeld: x oost, y noord
+    if (GPU) gpuMats(); else {
     depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     const vs = `varying vec3 vW; void main() { vec4 p = vec4(position, 1.0);
       #ifdef USE_INSTANCING
@@ -101,15 +102,85 @@
         gl_FragColor = vec4(lo.x, hi.x, lo.y, hi.y);
       }`,
     });
-    aoScene = new THREE.Scene(); resScene = new THREE.Scene(); aoCam = new THREE.Camera();
+    }
+    aoScene = new THREE.Scene(); resScene = new THREE.Scene(); aoCam = GPU ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) : new THREE.Camera(); // WebGPURenderer roept updateProjectionMatrix aan
+    if (GPU) H.gpuBakeTex?.(atlas.texture, idx); // kern/basis.js H.gpuBake (lezen in node-materialen)
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), aoMat); q.frustumCulled = false; aoScene.add(q);
     const q2 = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), resMat); q2.frustumCulled = false; resScene.add(q2);
     return true;
   }
+  // ---------- ?webgpu (stap 7c): dezelfde 4 stappen als node-materialen (TSL, fragmentNode = ruwe uitvoer) ----------
+  // Conventie three/TSL (WebGPU én WebGL2-terugval): beeld boven = rij 0 → screenCoordinate/load()/uv lopen overal van boven naar onder.
+  // Atlas: vakplek begint op rij sy·P van boven; stap 4 spiegelt binnen de plek (zuid op rij 0) → uv = (plek·P + l) / grootte, net als BAKE_GLSL (A: kern/shaders.js bake()).
+  // .uniforms = dezelfde namen als de ShaderMaterials (uniform-/textuurknopen hebben ook .value) → stepJob/targets ongewijzigd.
+  const GPU = !!H.GPU;
+  function gpuMats() {
+    const T = THREE.TSL, ph = new THREE.DataTexture(new Uint8Array(4), 1, 1); ph.needsUpdate = true;
+    const tDep = T.texture(new THREE.DepthTexture(1, 1)), tTop = T.texture(ph), tMid = T.texture(ph.clone()); // echte doelen: targets()
+    const uLVP = T.uniform(new THREE.Matrix4()), uSun = T.uniform(new THREE.Vector3()), uZ = T.uniform(1), uOff = T.uniform(new THREE.Vector2());
+    const uFl = T.uniform(0).onRenderUpdate(() => FLAT.value), f = v => T.float(v);
+    const empty = t => t.dot(t).lessThan(1e-12); // texel = vec4(0) (niets getekend)
+    const hOf = t => t.b.mul(65280).add(t.a.mul(255)).div(65535).mul(1000).sub(100);
+    depthMat = new THREE.MeshBasicNodeMaterial({ colorWrite: false, side: THREE.DoubleSide });
+    // 2 · van bovenaf: zon zichtbaar (3×3, normaal-offset, B6-hellingsbias) + hoogte 16 bit
+    topMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); topMat.uniforms = { tDep, uLVP, uSun, uZ };
+    topMat.fragmentNode = T.Fn(() => {
+      const vW = T.positionWorld, n0 = T.normalize(T.cross(T.dFdx(vW), T.dFdy(vW))), n = T.select(n0.y.lessThan(0), n0.negate(), n0);
+      const l = uLVP.mul(T.vec4(vW.add(n.mul(0.6)).add(uSun.mul(0.3)), 1)), q = l.xyz.div(l.w);
+      const s = T.vec3(q.x.mul(0.5).add(0.5), q.y.mul(-0.5).add(0.5), T.select(uZ.greaterThan(0.5), q.z, q.z.mul(0.5).add(0.5))).toVar(); // v van boven
+      let sg = T.vec2(0);
+      if (!NO16B6) { const sx = T.dFdx(s), sy = T.dFdy(s), dt = sx.x.mul(sy.y).sub(sx.y.mul(sy.x));
+        sg = T.select(dt.abs().greaterThan(1e-16), T.vec2(sx.z.mul(sy.y).sub(sy.z.mul(sx.y)), sx.x.mul(sy.z).sub(sy.x.mul(sx.z))).div(dt), T.vec2(0)).toVar(); }
+      const z0 = s.z.sub(0.00025).sub(T.min(sg.x.abs().add(sg.y.abs()).mul(0.5 / DS), 0.001));
+      let vis = f(0);
+      for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) {
+        const o = T.vec2(x / DS, y / DS), c = T.clamp(T.ivec2(T.floor(s.xy.add(o).mul(DS))), T.ivec2(0), T.ivec2(DS - 1));
+        vis = vis.add(T.step(z0.add(T.clamp(sg.dot(o), -0.002, 0.002)), tDep.load(c).x));
+      }
+      vis = vis.div(9); vis = T.select(uFl.greaterThan(0.5), T.step(0.5, vis), vis); // B3: harde rand
+      vis = T.select(s.x.lessThan(0).or(s.y.lessThan(0)).or(s.x.greaterThan(1)).or(s.y.greaterThan(1)), f(1), vis);
+      const e = T.floor(T.clamp(vW.y.add(100).div(1000), 0, 1).mul(65535).add(0.5)), hi = T.floor(e.div(256));
+      return T.vec4(vis, 0, hi.div(255), e.sub(hi.mul(256)).div(255));
+    })();
+    const quad = m => { m.vertexNode = T.vec4(T.positionGeometry.xy, 0, 1); m.depthTest = m.depthWrite = false; return m; };
+    // 3 · contactschaduw (24 monsters 2–6 m), heel midRT
+    aoMat = quad(new THREE.MeshBasicNodeMaterial()); aoMat.uniforms = { tTop };
+    aoMat.fragmentNode = T.Fn(() => {
+      const g = T.ivec2(T.screenCoordinate.xy), t0 = tTop.load(g).toVar(), e0 = empty(t0), h0 = T.select(e0, f(0), hOf(t0)).toVar();
+      let occ = f(0);
+      for (let r = 0; r < 3; r++) { const rad = r + 1;
+        for (let a = 0; a < 8; a++) { const an = a * 0.7854 + r * 0.39;
+          const t = tTop.load(T.clamp(g.add(T.ivec2(Math.round(Math.cos(an) * rad), Math.round(Math.sin(an) * rad))), T.ivec2(0), T.ivec2(PM - 1)));
+          occ = occ.add(T.clamp(T.select(empty(t), h0, hOf(t)).sub(h0).sub(0.3).div(rad * TX), 0, 1));
+        } }
+      return T.select(e0, T.vec4(0), T.vec4(t0.r, T.select(uFl.greaterThan(0.5), f(1), f(1).sub(occ.mul(0.45 / 24))), t0.b, t0.a));
+    })();
+    // 4 · onder/boven oplossen → atlasplek (viewport + uOff = plek; rij van boven)
+    resMat = quad(new THREE.MeshBasicNodeMaterial()); resMat.uniforms = { tMid, uOff };
+    resMat.fragmentNode = T.Fn(() => {
+      const g0 = T.ivec2(T.screenCoordinate.xy.sub(uOff)), g = T.ivec2(g0.x, T.int(P - 1).sub(g0.y)).add(M), ts = []; // plek gespiegeld: zuid boven = zelfde uv-formule als WebGL (verzoek A)
+      let mn = f(1e9), mx = f(-1e9);
+      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+        const t = tMid.load(g.add(T.ivec2(x, y))).toVar(), e = empty(t), h = hOf(t).toVar(); ts.push([t, e, h]);
+        mn = T.min(mn, T.select(e, f(1e9), h)); mx = T.max(mx, T.select(e, f(-1e9), h));
+      }
+      mn = mn.toVar(); mx = mx.toVar();
+      let lo = T.vec2(0), hi = T.vec2(0), nl = f(0), nh = f(0);
+      for (const [t, e, h] of ts) {
+        const il = e.not().and(h.lessThan(mn.add(1.5))), ih = e.not().and(h.greaterThan(mx.sub(1.5)));
+        lo = lo.add(T.select(il, t.gr, T.vec2(0))); nl = nl.add(T.select(il, f(1), f(0)));
+        hi = hi.add(T.select(ih, t.gr, T.vec2(0))); nh = nh.add(T.select(ih, f(1), f(0)));
+      }
+      const [t0, e0] = ts[4], h0 = T.select(e0, f(1e9), hOf(t0));
+      lo = T.select(h0.lessThan(mn.add(1.5)), t0.gr, lo.div(T.max(nl, 1))); // eigen texel hoort bij de klasse → niet uitsmeren
+      hi = T.select(h0.abs().lessThan(1e8).and(h0.greaterThan(mx.sub(1.5))), t0.gr, hi.div(T.max(nh, 1)));
+      return T.select(mn.greaterThan(1e8), T.vec4(1), T.vec4(lo.x, hi.x, lo.y, hi.y));
+    })();
+  }
   function targets() {
     if (depthRT) return;
     depthRT = new THREE.WebGLRenderTarget(DS, DS, { depthBuffer: true, generateMipmaps: false });
-    depthRT.depthTexture = new THREE.DepthTexture(DS, DS); depthRT.depthTexture.type = THREE.UnsignedIntType;
+    depthRT.depthTexture = new THREE.DepthTexture(DS, DS); depthRT.depthTexture.type = GPU ? THREE.FloatType : THREE.UnsignedIntType; // WebGPU: depth32float (24plus is daar niet nauwkeuriger)
     const nb = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false };
     topRT = new THREE.WebGLRenderTarget(PM, PM, Object.assign({}, nb, { depthBuffer: true }));
     midRT = new THREE.WebGLRenderTarget(PM, PM, nb);
@@ -154,6 +225,7 @@
       }
       if (job.n === 2 && (all || !did)) { // 2 · van bovenaf: zon zichtbaar + hoogte
         topMat.uniforms.uLVP.value.multiplyMatrices(lightCam.projectionMatrix, lightCam.matrixWorldInverse); topMat.uniforms.uSun.value.copy(sun);
+        if (GPU) topMat.uniforms.uZ.value = r.coordinateSystem === THREE.WebGPUCoordinateSystem ? 1 : 0; // diepte 0…1 (WebGPU) of −1…1 (WebGL2-terugval)
         topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
         scene.overrideMaterial = topMat; r.setRenderTarget(topRT); r.render(scene, topCam); job.n = 3;
       }

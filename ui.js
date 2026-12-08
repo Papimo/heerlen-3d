@@ -432,7 +432,7 @@
   showOpen();
   setInterval(() => { if (state.openOnly) rebuildPins(); }, 60000); // tijd loopt door
   // ---------- Lagen aan/uit ----------
-  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', paden: 'Wandelpaden', routes: 'Wandel- en fietsroutes', mijn: 'Mijnverleden', gebouwen: '◆ Bekende gebouwen' };
+  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', paden: 'Wandelpaden', routes: 'Wandel- en fietsroutes', gebouwen: '◆ Bekende gebouwen' };
   const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', paden: '🥾', routes: '🧭', mijn: '⛏', gebouwen: '◆' };
   // lagen per doel (suggestie 6): 3 schakelaars; losse lagen (incl. Mijnverleden) onder "Losse lagen". Onderweg zet ook bussen en treinen (fx verkeer) mee
   const DOEL = { verkennen: ['🧭', 'Verkennen', 'namen, wijken, stations en bekende gebouwen', ['straten', 'wijken', 'gebouwen'], []],

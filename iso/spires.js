@@ -43,7 +43,7 @@
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.8, 0.42), uNight * 0.75);');
     };
-    H.celify(m, 'spits');
+    H.celify(m, 'spits', L => ({ post: F => F.s.assign(L.T.mix(F.s, L.T.vec3(1.0, 0.8, 0.42), L.un(H.U.uNight).mul(0.75))) })); // ?webgpu: zelfde opgloeien in TSL
     mesh = new THREE.InstancedMesh(geo(), m, CAP); mesh.name = 'spits'; mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;
     mesh.visible = H.getMode ? H.getMode() === 'iso' : true;
     H.scene.add(mesh);

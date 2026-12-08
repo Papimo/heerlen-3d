@@ -109,7 +109,11 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
   const nm = src => src.replace(/^data\/|\.js$/g, '');
   window.H3D_WAIT = new Set(); // namen van data die nog onderweg is (iso/ground.js wacht op 'bgt')
   // ?webgpu / ?proefwebgl: iso-modules met eigen GLSL (ShaderMaterial/onBeforeCompile) overslaan; deze mogen mee
-  const GPU_ISO = new Set(['iso/bridges.js', 'iso/rails.js', 'iso/drive.js']), gpuSkip = src => (window.H3D_GPU || window.H3D_PROEF) && src.startsWith('iso/') && !GPU_ISO.has(src);
+  // stappenplan.md: elke chat bewerkt alleen eigen regel (A/B/C); module erbij zodra hij WebGPU-klaar is (geen ShaderMaterial/onBeforeCompile meer)
+  const GPU_A = ['iso/spires.js', 'iso/kastelen.js', 'iso/models.js', 'iso/straat.js', 'iso/traffic.js', 'iso/woning.js', 'iso/nacht.js', 'iso/props.js', 'iso/farm.js', 'iso/groen.js', 'iso/daken.js', 'iso/dakdetail.js', 'iso/wandel.js', 'iso/routes.js'], // chat A (materialen)
+    GPU_B = ['iso/laden.js', 'iso/sky.js', 'iso/weer.js', 'iso/pen.js', 'iso/stijl.js', 'iso/foto.js', 'iso/looks.js', 'iso/diorama.js'], // chat B (nabewerking/lucht/lijn)
+    GPU_C = ['iso/bake.js', 'iso/ground.js', 'iso/bench.js']; // chat C (schaduw/bake/grond; tegelkaart vervalt onder WebGPU, zie stappenplan)
+  const GPU_ISO = new Set(['iso/bridges.js', 'iso/rails.js', 'iso/drive.js', ...GPU_A, ...GPU_B, ...GPU_C]), gpuSkip = src => (window.H3D_GPU || window.H3D_PROEF) && src.startsWith('iso/') && !GPU_ISO.has(src);
   window.H3Ds = src => { if (!gpuSkip(src)) document.write('<script src="' + src + '"><\/script>'); }; // = gewone <script src>, behalve bij ?webgpu
   window.H3Dw = (src, wait) => {
     if (gpuSkip(src)) return;

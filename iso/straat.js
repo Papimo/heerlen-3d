@@ -17,7 +17,8 @@
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uStN; varying float vSG;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vSG * (0.5 + 2.2 * uStN);');
     };
-    MAT = H.celify(m, 'prop-straat');
+    MAT = H.celify(m, 'prop-straat', L => { const vSG = L.T.varying(L.T.attribute('aSG', 'float')); // ?webgpu: lampen/borden gloeien
+      return { color: F => F.em.assign(F.em.add(F.col.mul(vSG).mul(L.un(H.U.uNight).mul(2.2).add(0.5)))) }; });
     const part = (g, c, glow = 0) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, C = new Float32Array(n * 3), k = new THREE.Color(c); for (let i = 0; i < n * 3; i += 3) { C[i] = k.r; C[i + 1] = k.g; C[i + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('aSG', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1)); g.deleteAttribute('uv'); g.deleteAttribute('normal'); return g; };
     const merge = list => { const n = list.reduce((t, g) => t + g.attributes.position.count, 0), P = new Float32Array(n * 3), C = new Float32Array(n * 3), G = new Float32Array(n); let o = 0;
       for (const g of list) { P.set(g.attributes.position.array, o * 3); C.set(g.attributes.color.array, o * 3); G.set(g.attributes.aSG.array, o); o += g.attributes.position.count; }

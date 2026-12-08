@@ -76,7 +76,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.20.6'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.21.0'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -139,8 +139,17 @@ function init() {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.6;
-  if (H.GPU) sun.shadow.autoUpdate = false; // zelfde als WebGL (alleen bij stilstand): gpuDraw zet needsUpdate
+  if (H.GPU) { sun.shadow.autoUpdate = false; sun.shadow.radius = 2; } // zelfde als WebGL (alleen bij stilstand): gpuDraw zet needsUpdate. Stap 7c: three-PCF (radius 2 ≈ zachte rand) vervangt softSh/SHD
   scene.add(sun, sun.target);
+  // ?webgpu (stap 7c, verzoek A): live zonschaduw als TSL-knoop voor A's eigen cel-licht (kern/shaders.js lit()) → H.gpuSunSh(F) = float 0–1 (1 = zon).
+  // Eén ShadowNode (three: T.shadow(light)) gedeeld via sun.shadow.shadowNode → three's eigen lichtketen (Lambert/Phong-node) gebruikt dezelfde kaart,
+  // dus geen tweede schaduwkaart. Kaart tekenen = updateBefore van die knoop (sun.shadow.needsUpdate, gpuDraw). Gebakken stand: intensity = 0 (kern/toetsen.js) → 1.
+  // Let op: sun.shadow niet meer verwisselen (SHSPREAD staat onder H.LITE uit); de knoop houdt het schaduw-object van nu vast.
+  if (H.GPU) {
+    const T = THREE.TSL, SN = T.shadow(sun); sun.shadow.shadowNode = SN;
+    const on = T.uniform(1).onRenderUpdate(() => sun.castShadow && sun.visible ? 1 : 0), rcv = T.uniform(1).onObjectUpdate(({ object }) => object.receiveShadow ? 1 : 0);
+    H.gpuSunSh = () => T.mix(T.float(1), T.float(SN), on.mul(rcv)); // F (wereldpositie) niet nodig: ShadowNode leest positionWorld/normalWorld zelf
+  }
 
   controls = new THREE.OrbitControls(camera, renderer.domElement);
   H.controls = controls;

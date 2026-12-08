@@ -54,7 +54,7 @@ H.setWon = (o, keep) => {
   wonApply(); shadowDirty = true; redraw(); emit('won', { ...won });
 };
 // ---------- looks (design/23_looks.html, gekozen 2026-11-15; vast): winter a + herfst b hier in SEASON_GLSL, water c/helling a/fietsasfalt in iso/ground.js,
-// mijnlaag, abri's, wolkenzee en wandelpaden (laag 'paden') in iso/looks.js. uLkT = klok voor wolkenzee en padlichtjes
+// abri's, wolkenzee en wandelpaden (laag 'paden') in iso/looks.js. uLkT = klok voor wolkenzee en padlichtjes
 Object.assign(U, { uLkT: { value: 0 } });
 const SEASON_GLSL = `uniform float uSeason;
     const vec3 SN_COL = vec3(0.80, 0.84, 0.90);

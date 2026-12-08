@@ -98,6 +98,35 @@
       }`,
     depthTest: false, depthWrite: false,
   });
+  // WebGPU (H.GPU, stappenplan 7b): wolken + randen als TSL-stappen (kern/post.js gpuPipe). Ruis altijd uit cloudNoise-textuur; dither vervallen.
+  let cloudNoiseG = null;
+  function cloudG(c, G) {
+    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, max, smoothstep, clamp, select, length, step } = T, U = cloudM.uniforms, n = o => H.tslU(o);
+    const camWU = T.uniform(camW), lr = T.uniform(lrbt), sun = T.uniform(SUN), wind = T.uniform(U.uWind.value), balU = T.uniform(bal);
+    const sc = n(U.uScale), cov = n(U.uCov), soft = n(U.uSoft), dark = n(U.uDark), sunB = n(U.uSunB), night = n(U.uNight), cy = n(U.uCloudY);
+    const tx = T.texture(cloudNoiseG ||= cloudNoise || (() => { const t = new THREE.DataTexture(new Uint8Array([128]), 1, 1, THREE.RedFormat); t.needsUpdate = true; return t; })());
+    const d = G.d(), uv = G.uvGL, wp = camWU.mul(vec4(mix(lr.x, lr.y, uv.x), mix(lr.z, lr.w, uv.y), d.negate(), 1)).xyz;
+    const k = night.mul(-0.75).add(1), sl = sun.xz.div(sun.y);
+    const q = wp.xz.add(sl.mul(cy.sub(wp.y))).sub(wind.mul(G.time)).div(sc);
+    const r3 = vec2(q.x.mul(-0.352).add(q.y.mul(0.936)), q.x.mul(-0.936).sub(q.y.mul(0.352))); // (0,8 −0,6; 0,6 0,8)³ zoals cn() in GLSL
+    const cn = tx.sample(q.div(8)).r.mul(0.875).add(select(G.moving.greaterThan(0.5), float(0.047), tx.sample(r3.mul(1.0456).add(0.37)).r.mul(0.875 * 0.107)));
+    const f = clamp(cn.sub(0.48).mul(5).add(0.5), 0, 1), t = cov.oneMinus(), sh = smoothstep(t.sub(soft), t.add(soft).add(0.002), f);
+    let o = c.rgb.mul(mix(vec3(1), vec3(0.86, 0.9, 1.06).mul(dark.oneMinus()), sh.mul(k)));
+    o = o.mul(mix(vec3(1), vec3(sunB.add(1), sunB.mul(0.7).add(1), sunB.mul(0.2).add(1)), sh.oneMinus().mul(k)));
+    const bd = length(wp.xz.add(sl.mul(balU.y.sub(wp.y))).sub(balU.xz)).div(max(balU.w, 1e-3)); // ballon: vlek langs de zonnestraal
+    o = select(balU.w.greaterThan(0), o.mul(float(0.22).mul(smoothstep(0.6, 1, bd).oneMinus()).mul(step(wp.y, balU.y)).oneMinus()), o);
+    return vec4(select(d.greaterThan(0), o, c.rgb), 1);
+  }
+  function tiltG(c, G) {
+    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, smoothstep, select, dot, length, abs } = T, U = tiltM.uniforms, n = o => H.tslU(o);
+    const amt = n(U.uAmt), w0 = n(U.uW0), w1 = n(U.uW1), sat = n(U.uSat), vig = n(U.uVig), tx = G.tex(c), uv = G.uvGL;
+    const r = smoothstep(w0, w1, abs(uv.y.sub(0.5))).mul(amt).mul(G.res.y).div(100); // straal in px
+    let a = vec3(0); for (let i = 0; i < 16; i++) { const t = i * 2.39996, q = Math.sqrt(i + 0.5) / 4; a = a.add(tx.sample(G.uv.add(vec2(Math.cos(t) * q, Math.sin(t) * q).mul(r).div(G.res))).rgb); } // vast 16 monsters (WebGL: 6–24)
+    let o = select(r.greaterThan(0.4), a.div(16), c.rgb);
+    o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, sat);
+    o = o.mul(mix(vec3(1), vec3(0.72, 0.62, 0.52), smoothstep(0.25, 0.75, length(uv.sub(0.5).mul(vec2(1, 1.25)))).mul(vig).mul(2)));
+    return vec4(o, 1);
+  }
   let tiltPost = null;
   let cloudPost = null;
   const setTilt = on => H.setFx('randen', on);
@@ -251,8 +280,8 @@
   H.on('terrain', () => { // eerste vak (niet pas bij 'loaded': laden gebeurt alleen in beeld)
     if (started) return; started = true;
     if (!o0) o0 = O();
-    cloudPost = H.addPost({ material: cloudM, order: 10, timed: true, before: cloudCam, enabled: H.fxOn('wolken') });
-    tiltPost = H.addPost({ material: tiltM, order: 20, still: true, enabled: tiltOn });
+    cloudPost = H.addPost({ material: cloudM, gpu: cloudG, order: 10, timed: true, before: cloudCam, enabled: H.fxOn('wolken') });
+    tiltPost = H.addPost({ material: tiltM, gpu: tiltG, order: 20, still: true, enabled: tiltOn });
     makeEvents();
     nextAt = performance.now() / 1000 + 12; // eerste keer snel, daarna af en toe
     H.animate(tick, 'lucht'); // wolken: alleen nabewerking opnieuw (scène-render hergebruikt), zie tick

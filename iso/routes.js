@@ -68,7 +68,48 @@
         #endif
         #include <colorspace_fragment>
       }` });
-  const MAT = { r: mkMat(0, 0), rs: mkMat(0, 1), ab: mkMat(1, 0), abs: mkMat(1, 1) };
+  // ?webgpu: zelfde lint als node-materiaal (ShaderMaterial bestaat daar niet); uAB/uSh zijn per materiaal vast → JS-takken
+  const mkMatG = (ab, sh) => {
+    const L = H.gpuLib(), T = L.T, f = T.float, v3 = T.vec3, St = L.un(SU.uSt), Mpp = L.un(SU.uMpp), Ni = L.un(SU.uNight), LkT = L.un(SU.uLkT);
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const aN = T.attribute('aN', 'vec2'), aS = T.attribute('aS', 'vec3');
+    let w = T.select(St.lessThan(0.5), T.max(f(3.4), Mpp.mul(4)), T.select(St.lessThan(3.5), T.max(f(2.2), Mpp.mul(2.6)), T.max(f(1.6), Mpp.mul(2.2))));
+    if (ab) w = w.mul(T.select(St.lessThan(3.5), f(1.9), f(2.4)));
+    if (sh) w = w.mul(1.25);
+    const lift = sh ? f(0) : T.select(St.greaterThan(3.5), T.max(f(ab ? 9 : 3.5), Mpp.mul(ab ? 26 : 9)), f(0));
+    m.positionNode = T.positionGeometry.add(v3(aN.x, 0, aN.y).mul(aS.x).mul(w)).add(v3(0, lift, 0));
+    m.outputNode = T.Fn(() => {
+      const vS = T.varying(aS), a = vS.x.abs(), bike = T.select(vS.z.greaterThan(1.5).and(vS.z.lessThan(2.5)), f(1), f(0)), both = T.select(vS.z.greaterThan(2.5), f(1), f(0));
+      const c = v3(0).toVar(), al = f(0).toVar();
+      if (sh) { c.assign(v3(0.05, 0.06, 0.12)); al.assign(f(1).sub(T.smoothstep(0.3, 1, a)).mul(ab ? 0.42 : 0.26)); } // schaduw onder het zwevende lint
+      else T.If(St.lessThan(0.5), () => { // 0 · paden-lint
+        const core = f(1).sub(T.smoothstep(0.14, 0.34, a)), glow = f(1).sub(T.smoothstep(0.25, 1, a));
+        c.assign(T.select(bike.greaterThan(0.5), T.mix(v3(0, 0.45, 1), v3(0.55, 0.85, 1), core), T.mix(v3(1, 0.3, 0), v3(1, 0.78, 0.32), core)));
+        al.assign(T.max(core, glow.mul(0.8)));
+        const d = T.fract(vS.y.sub(LkT.mul(4)).div(30)), b = T.smoothstep(0, 0.05, d).mul(f(1).sub(T.smoothstep(0.05, 0.16, d)));
+        c.assign(T.mix(c, v3(1), b.mul(0.9))); al.assign(T.max(al, b.mul(glow)));
+        c.mulAssign(Ni.mul(0.6).add(1));
+      }).ElseIf(St.lessThan(3.5), () => { // 3 · Lichtspoor
+        const core = f(1).sub(T.smoothstep(0.08, 0.26, a)), glow = T.pow(f(1).sub(T.smoothstep(0, 1, a)), 1.6);
+        if (ab) { const d = T.fract(vS.y.sub(LkT.mul(22)).div(70)), pulse = T.smoothstep(0, 0.03, d).mul(f(1).sub(T.smoothstep(0.03, 0.35, d)));
+          c.assign(T.mix(v3(1, 0.22, 0.42), v3(1, 0.85, 0.9), core.mul(0.8).add(pulse.mul(0.6)))); al.assign(T.max(core, glow.mul(pulse.mul(0.25).add(0.75)))); }
+        else { const tint = T.mix(T.mix(v3(1, 0.62, 0.22), v3(0.25, 0.9, 0.75), bike), v3(1, 0.9, 0.55), both);
+          c.assign(T.mix(tint, v3(1, 0.95, 0.85), core.mul(0.6))); al.assign(T.max(core.mul(0.55), glow.mul(0.38))); }
+        c.mulAssign(Ni.mul(ab ? 1.2 : 0.8).add(1));
+      }).Else(() => { // 4 · Lint in de lucht
+        const edge = T.smoothstep(0.62, 0.8, a);
+        let tint;
+        if (ab) { const d = T.fract(vS.y.sub(LkT.mul(6)).div(24)), q = a.mul(0.35), ch = T.step(q.add(d.sub(0.5).abs().mul(2)), 0.42).mul(f(1).sub(T.step(q.add(d.sub(0.38).abs().mul(2)), 0.42))); // chevron
+          tint = T.mix(v3(0.95, 0.2, 0.38), v3(1), ch.mul(0.85)); }
+        else tint = T.mix(T.mix(v3(0.93, 0.36, 0.16), v3(0.12, 0.6, 0.45), bike), v3(0.9, 0.62, 0.12), both);
+        c.assign(T.mix(tint, tint.mul(0.35), edge)); al.assign(f(1).sub(T.smoothstep(0.9, 1, a)).mul(ab ? 1 : 0.85));
+        c.mulAssign(Ni.mul(0.5).add(1));
+      });
+      return T.vec4(c, al);
+    })();
+    return m;
+  };
+  const MAT = H.GPU ? { r: mkMatG(0, 0), rs: mkMatG(0, 1), ab: mkMatG(1, 0), abs: mkMatG(1, 1) } : { r: mkMat(0, 0), rs: mkMat(0, 1), ab: mkMat(1, 0), abs: mkMat(1, 1) };
 
   // ---------- lint-geometrie uit lijnen [masker, x, y, …] (halve m t.o.v. origin) ----------
   function ribbon(lines, yOff) {
