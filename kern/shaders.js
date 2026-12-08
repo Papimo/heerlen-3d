@@ -82,6 +82,8 @@ function mkGpuLib() {
   const lin = h => { const c = new THREE.Color(h); return v3(c.r, c.g, c.b); };
   const pick = (list, x) => { let r = lin(list.at(-1)); for (let k = list.length - 2; k >= 0; k--) r = T.select(x.lessThan((k + 1) / list.length), lin(list[k]), r); return r; };
   const gBox = (q, a, b, c, d) => T.step(a, q.x).mul(T.step(q.x, b)).mul(T.step(c, q.y)).mul(T.step(q.y, d));
+  // gBoxA: zelfde met zachte rand van ±1 pixel (w = pixelmaat in q-eenheden); v0.21.11: kozijnen/roedes (8 cm) korrelden tijdens rijden
+  const gBoxA = (q, a, b, c, d, w) => T.smoothstep(T.float(a).sub(w.x), T.float(a).add(w.x), q.x).mul(T.smoothstep(T.float(b).add(w.x), T.float(b).sub(w.x), q.x)).mul(T.smoothstep(T.float(c).sub(w.y), T.float(c).add(w.y), q.y)).mul(T.smoothstep(T.float(d).add(w.y), T.float(d).sub(w.y), q.y));
   const bzH = q => T.fract(T.sin(T.dot(q, v2(127.1, 311.7))).mul(43758.5453));
   const sm3 = x => x.mul(x).mul(f(3).sub(x.mul(2)));
   const bzN = q => { const i = q.floor(), w = sm3(q.fract());
@@ -206,7 +208,7 @@ function mkGpuLib() {
         p.assign(p.mul(f(1).sub(T.step(ht, 0.35).mul(T.step(4, vHt)).mul(0.16))));
         T.If(vBz.y.greaterThan(0.6).and(T.fract(vS.mul(3.1)).lessThan(0.34)), () => { p.assign(T.mix(p, lin('#cdd1d4'), T.step(ht, 0.35))); });
       });
-      T.If(uGev.greaterThan(0.5).and(hal.not()), () => { gevB(F, d, p, u, fwU, yr, hb, ht); // GEV_WALL B (A/D vervallen → B)
+      T.If(uGev.greaterThan(0.5).and(hal.not()), () => { gevB(F, d, p, u, fwU, yr, hb, ht, fwY); // GEV_WALL B (A/D vervallen → B)
         T.If(un(U.uDak).greaterThan(0.5).and(vBz.y.greaterThan(0.6)).and(vHt.greaterThan(3)), () => { // C: dakrand op platte daken
           p.assign(T.mix(p, lin('#d9d6cf'), T.step(ht, 0.22))); p.assign(p.mul(f(1).sub(T.step(0.22, ht).mul(T.step(ht, 0.34)).mul(0.35))));
         });
@@ -223,7 +225,7 @@ function mkGpuLib() {
       });
     F.glass.assign(F.glass.mul(f(1).sub(F.hlIn))); F.gloss.assign(F.gloss.mul(f(1).sub(F.hlIn))); pdbg(F, d, 'wall', p);
   } });
-  function gevB(F, d, p, u, fwU, yr, hb, ht) { // B echte gevels: raam/kozijn/deur per bouwjaar
+  function gevB(F, d, p, u, fwU, yr, hb, ht, fwY) { // B echte gevels: raam/kozijn/deur per bouwjaar
     const { vS, vI, vHt, vBz } = d, W = F.W, wonA = un(U.uWonA);
     const old = yr.lessThan(1940), mid = yr.greaterThanEqual(1940).and(yr.lessThan(1975)), strip = mid.and(vHt.greaterThan(9));
     const inW = T.step(4, vHt).mul(T.step(1, ht)).mul(T.step(0.3, hb));
@@ -235,8 +237,9 @@ function mkGpuLib() {
     T.If(ground.and(old.not()).and(mid.not()).and(vHt.greaterThan(8)), () => { R.assign(v4(0.05, 0.95, 0.05, 0.9)); }); // nieuwbouw: glazen plint
     const kx = f(0.08).div(cw), ky = f(0.08).div(fh);
     const frame = T.select(old, lin('#f4f1ea'), T.select(mid, lin('#c9ccd0'), lin('#3b3f45'))), glass = lin('#3f5f80').mul(q.y.mul(0.5).add(0.8));
-    const outer = gBox(q, R.x, R.y, R.z, R.w).mul(inW).toVar(), inner = gBox(q, R.x.add(kx), R.y.sub(kx), R.z.add(ky), R.w.sub(ky)).mul(inW).toVar();
-    T.If(old, () => { inner.assign(inner.mul(f(1).sub(gBox(q, f(0.5).sub(kx.mul(0.5)), f(0.5).add(kx.mul(0.5)), 0, 1))).mul(f(1).sub(gBox(q, 0, 1, 0.66, ky.add(0.66))))); }); // roedes
+    const aw = v2(fwU.div(cw), fwY.div(fh)).mul(0.6).toVar(); // ±0,6 pixel
+    const outer = gBoxA(q, R.x, R.y, R.z, R.w, aw).mul(inW).toVar(), inner = gBoxA(q, R.x.add(kx), R.y.sub(kx), R.z.add(ky), R.w.sub(ky), aw).mul(inW).toVar();
+    T.If(old, () => { inner.assign(inner.mul(f(1).sub(gBoxA(q, f(0.5).sub(kx.mul(0.5)), f(0.5).add(kx.mul(0.5)), -1, 2, aw))).mul(f(1).sub(gBoxA(q, -1, 2, 0.66, ky.add(0.66), aw)))); }); // roedes
     const dOpt = wonA.x.greaterThan(0.5);
     const hasD = ground.and(rnd.lessThan(T.select(dOpt, f(0.3), f(0.45)))).and(old.or(mid).or(dOpt.and(vHt.lessThanEqual(8)))).and(vHt.greaterThanEqual(4));
     const door = T.select(hasD, gBox(q, 0.3, 0.7, 0, 0.78), f(0)).toVar();

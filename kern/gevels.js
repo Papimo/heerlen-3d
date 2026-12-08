@@ -4,6 +4,7 @@
 // gWin = glasmasker van de dagramen (≥ 0 = stijl actief) → avondramen in MAT.wall gebruiken hetzelfde raster (gWinR = toeval per raam).
 const GEV_COMMON = `uniform float uGev, uDak; uniform vec4 uWonA; float gWin = -1.0;
 float gBox(vec2 f, vec4 r) { return step(r.x, f.x) * step(f.x, r.y) * step(r.z, f.y) * step(f.y, r.w); }
+float gBoxA(vec2 f, vec4 r, vec2 w) { return smoothstep(r.x - w.x, r.x + w.x, f.x) * smoothstep(r.y + w.x, r.y - w.x, f.x) * smoothstep(r.z - w.y, r.z + w.y, f.y) * smoothstep(r.w + w.y, r.w - w.y, f.y); } // zachte rand ±w (v0.21.11)
 vec3 gSat(vec3 c, float k) { return max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, k), 0.0); }`;
 const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
           vec3 wn = normalize(cross(dFdx(vRW), dFdy(vRW)));
@@ -26,8 +27,9 @@ const GEV_WALL = `if (uAnime > 0.5 && !bzHal(vI, vHt)) {
             vec3 frame = old ? ${lin('#f4f1ea')} : mid ? ${lin('#c9ccd0')} : ${lin('#3b3f45')}, glass = ${lin(/[?&]no30\b/.test(location.search) ? '#3f5262' : '#3f5f80')} * (0.8 + 0.5 * f.y);
             bool ground = id.y < 0.5;
             if (ground && !old && !mid && vHt > 8.0) R = vec4(0.05, 0.95, 0.05, 0.9); // nieuwbouw: glazen plint
-            float outer = gBox(f, R) * inW, inner = gBox(f, vec4(R.x + kx, R.y - kx, R.z + ky, R.w - ky)) * inW;
-            if (old) inner *= (1.0 - gBox(f, vec4(0.5 - kx * 0.5, 0.5 + kx * 0.5, 0.0, 1.0))) * (1.0 - gBox(f, vec4(0.0, 1.0, 0.66, 0.66 + ky))); // roedes
+            vec2 aw = vec2(fwidth(cu), fwidth(fy)) * 0.6; // ±0,6 pixel: kozijnen/roedes korrelden tijdens rijden
+            float outer = gBoxA(f, R, aw) * inW, inner = gBoxA(f, vec4(R.x + kx, R.y - kx, R.z + ky, R.w - ky), aw) * inW;
+            if (old) inner *= (1.0 - gBoxA(f, vec4(0.5 - kx * 0.5, 0.5 + kx * 0.5, -1.0, 2.0), aw)) * (1.0 - gBoxA(f, vec4(-1.0, 2.0, 0.66, 0.66 + ky), aw)); // roedes
             float dOpt = uWonA.x; // deur: 0 huidig · 1 (a) deur per pand (kleur, bovenlicht, dorpel, luifel)
             bool hasD = ground && rnd < (dOpt > 0.5 ? 0.3 : 0.45) && (old || mid || (dOpt > 0.5 && vHt <= 8.0)) && vHt >= 4.0;
             float door = hasD ? gBox(f, vec4(0.3, 0.7, 0.0, 0.78)) : 0.0;

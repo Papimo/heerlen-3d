@@ -120,7 +120,8 @@ H.getEra = () => era;
 // bekende gebouwen (plek-sleutel 'l…'): niet meer goud verven. design/18_bekende-gebouwen.html — ?lm= of h3d.lm:
 // 0 = goud (oud) · w3 = banier (DOM, ui.js/style.css; pand ongemoeid). Varianten w1/w2/r/g/u weg in 0.9.1.
 const LM_STYLES = ['0', 'w3'];
-let lmStyle = 'w3'; // keuze 2026-11-12 (design/19): 1c banier try { const q = new URLSearchParams(location.search).get('lm'), st = localStorage.getItem('h3d.lm'); lmStyle = LM_STYLES.includes(q) ? q : LM_STYLES.includes(st) ? st : lmStyle; } catch {}
+let lmStyle = 'w3'; // keuze 2026-11-12 (design/19): 1c banier
+try { const q = new URLSearchParams(location.search).get('lm'), st = localStorage.getItem('h3d.lm'); lmStyle = LM_STYLES.includes(q) ? q : LM_STYLES.includes(st) ? st : lmStyle; } catch {}
 H.lmStyle = () => lmStyle;
 H.setLmStyle = (v, keep) => { if (!LM_STYLES.includes(v)) return; lmStyle = v; if (!keep) try { localStorage.setItem('h3d.lm', v); } catch {} document.body.dataset.lm = v; rebuildHighlights(); emit('lmstyle', v); };
 // bedrijfspanden (panden van een plek), design/19_ontwerpronde.html — ?biz= of h3d.biz (+ ?bizfade / h3d.bizfade = kleur pas na groeien):
