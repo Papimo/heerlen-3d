@@ -42,7 +42,7 @@ function scrollDraw() { // true = rtC bijgewerkt door schuiven + stroken; false 
   });
   if (!rtC2) rtC2 = makeTargets().c;
   if (rtC2.width !== W || rtC2.height !== Hh) rtC2.setSize(W, Hh);
-  const u = scMat.uniforms; u.tA.value = rtC.texture[0]; u.tB.value = rtC.texture[1]; u.uOff.value.set(sx, sy); u.uDz.value = dz;
+  const u = scMat.uniforms; u.tA.value = rtC.textures[0]; u.tB.value = rtC.textures[1]; u.uOff.value.set(sx, sy); u.uDz.value = dz;
   pq.material = scMat; renderer.setRenderTarget(rtC2); renderer.render(postScene, postCam); pq.material = post;
   // onthulde stroken (GL-coördinaten, y omhoog): camera naar rechts (sx > 0) → rechts nieuw; omhoog (sy > 0) → boven nieuw
   const strips = [];
@@ -64,8 +64,8 @@ function scrollDraw() { // true = rtC bijgewerkt door schuiven + stroken; false 
   }
   renderer.setRenderTarget(null);
   const t = rtC; rtC = rtC2; rtC2 = t;
-  RTS.f = { c: rtC, n: rtN = { texture: rtC.texture[1], setSize() {} } };
-  post.uniforms.tC.value = rtC.texture[0]; post.uniforms.tN.value = rtN.texture;
+  RTS.f = { c: rtC, n: rtN = { texture: rtC.textures[1], setSize() {} } };
+  post.uniforms.tC.value = rtC.textures[0]; post.uniforms.tN.value = rtN.texture;
   SC.pos.copy(scP);
   return true;
 }
@@ -94,7 +94,7 @@ function runPosts(out = null) { // out = eindresultaat in een doel i.p.v. op het
     } finally { ds.children = []; }
     camera.layers.set(0); renderer.setClearColor(clr, ca); scene.background = bg; renderer.shadowMap.needsUpdate = sm;
     renderer.setRenderTarget(null);
-    post.uniforms.tD.value = useMRT ? rtD.texture[0] : rtD.texture; post.uniforms.tDN.value = rtDN.texture;
+    post.uniforms.tD.value = useMRT ? rtD.textures[0] : rtD.texture; post.uniforms.tDN.value = rtDN.texture;
   }
   post.uniforms.uDyn.value = dynOn ? 1 : 0;
   // lijndikte/-sterkte naar zoom (pixels per meter): ver uit dun en zachter (kleine panden verdrinken anders in inkt), middenin 2 px, dichtbij weer fijn

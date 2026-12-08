@@ -25,7 +25,7 @@ function pandAlloc(n) { // n pand-rijen reserveren → eerste pand-rij; te klein
 function pandPush(r0, n) { // pand-rijen r0…r0+n naar de GPU (alleen dat stuk; een nieuwe textuur gaat vanzelf in zijn geheel)
   if (PAND.fresh || !renderer) { PAND.fresh = false; return; }
   const src = new THREE.DataTexture(PAND.data.subarray(r0 * 3 * PW * 4, (r0 + n) * 3 * PW * 4), PW, n * 3, THREE.RGBAFormat, THREE.FloatType);
-  renderer.copyTextureToTexture(new THREE.Vector2(0, r0 * 3), src, PAND.tex); src.dispose();
+  if (+THREE.REVISION > 160) renderer.copyTextureToTexture(src, PAND.tex, null, new THREE.Vector2(0, r0 * 3)); else renderer.copyTextureToTexture(new THREE.Vector2(0, r0 * 3), src, PAND.tex); src.dispose();
 }
 const PAND_GLSL = PANDTEX ? `
 uniform highp sampler2D uPand; attribute vec2 aPand; vec4 pdA, pdB;
@@ -75,7 +75,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.20.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.20.1'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -87,7 +87,8 @@ function init() {
   H.renderer = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = +THREE.REVISION > 160 ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap; // r187: Basic = ruwe dieptetextuur die softSh (kern/licht.js SHD) zelf filtert; PCF zou een vergelijk-sampler geven
+  if (renderer.capabilities.isWebGL2 === undefined) renderer.capabilities.isWebGL2 = true; // r187: alleen nog WebGL2, vlag bestaat niet meer
   renderer.shadowMap.autoUpdate = false; // zie renderlus: alleen bij stilstand + verandering
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   el.appendChild(renderer.domElement);

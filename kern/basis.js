@@ -4,6 +4,10 @@
 // Data komt uit data/*.js (gebouwd met tools/build-data.cjs) en roept H3D.area/chunk/pois aan.
 const H = { chunks: new Map(), listeners: {} };
 const H3D = H; // ui.js, labels.js, iso/*.js en data/*.js lezen H3D
+// three r187 (vendor/three.js) ↔ r160 (?three160, vendor/three-r160.js): MRT-doel met n texturen, altijd via .textures[i]
+H.threeSrc = window.H3D_THREE; // iso/ground.js worker laadt dezelfde three
+H.mrt = (w, h, n, o) => THREE.WebGLMultipleRenderTargets ? new THREE.WebGLMultipleRenderTargets(w, h, n, o) : new THREE.WebGLRenderTarget(w, h, Object.assign({}, o, { count: n }));
+if (THREE.WebGLMultipleRenderTargets && !('textures' in THREE.WebGLMultipleRenderTargets.prototype)) Object.defineProperty(THREE.WebGLMultipleRenderTargets.prototype, 'textures', { get() { return this.texture; } });
 const on = (ev, fn) => (H.listeners[ev] ||= []).push(fn);
 const TL = {}; H.timeline = () => TL; // B0 (iso/bench.js): ms sinds paginastart van de 1e keer per gebeurtenis; 'inview' = alle vakken in het eerste beeld klaar
 const emit = (ev, ...a) => { if (!(ev in TL)) TL[ev] = performance.now(); if (ev === 'progress' && a[1] && a[0] >= a[1] && !TL.inview) TL.inview = performance.now(); (H.listeners[ev] || []).forEach(fn => fn(...a)); };

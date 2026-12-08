@@ -1085,7 +1085,7 @@
     return new Promise((ok, no) => {
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://');
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
-      const src = `importScripts(${JSON.stringify(new URL('vendor/three.js', document.baseURI).href)});
+      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc || 'vendor/three.js', document.baseURI).href)});
         const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null, F = null, IX = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
@@ -1185,7 +1185,7 @@
     return new Promise((ok, no) => {
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://'); // importScripts van file:// mag niet vanuit een blob-worker
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
-      const src = `importScripts(${JSON.stringify(new URL('vendor/three.js', document.baseURI).href)});
+      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc || 'vendor/three.js', document.baseURI).href)});
         const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}

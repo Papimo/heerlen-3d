@@ -50,6 +50,7 @@ try { const q = QS.get('sky'), st = localStorage.getItem('h3d.sky'), v = SKY_STY
 H.skyStyle = () => SKY_STYLES[U.uSkyS.value];
 H.setSky = (v, keep) => { if (SKY_STYLES.includes(v)) U.uSkyS.value = SKY_STYLES.indexOf(v); if (!keep) try { localStorage.setItem('h3d.sky', v); } catch {} redraw(); emit('skystyle', v); };
 const LIT_PARS = `
+  #define SHD(t) ${+THREE.REVISION > 160 ? '(t).r' : 'unpackRGBAToDepth(t)'} // schaduwdiepte: r187 = dieptetextuur (BasicShadowMap), r160 = RGBA-gepakt
   #define uIso 1.0 // 89: oude modi weg (0.19) → iso altijd aan, takken vallen bij het compileren weg (U.uIso blijft voor JS)
   uniform float uLvl, uSoft, uGloss, uGlass, uMat, uPerM, uDR, uShT, uShO, uShOP, uShOD; uniform mat4 uShX; uniform sampler2D tShOld; uniform vec3 uShC, uL, uSunC, uSkyC, uGndC, uHor, uZen;
   float gGlass = 0.0, gGloss = 0.0, gWinR = 0.5;
@@ -87,24 +88,24 @@ const LIT_PARS = `
     c.z -= min(0.5 * (abs(g.x) + abs(g.y)) / float(textureSize(sm, 0).x), 2.0 / dr); // texel-afronding × helling
 ${QS.has('noshfast') ? `
     for (int i = 0; i < 8; i++) { float a = float(i) * 2.39996 + rot, r = sqrt((float(i) + 0.5) / 8.0);
-      vec2 o = vec2(cos(a), sin(a)) * r * sr; float d = unpackRGBAToDepth(texture2D(sm, c.xy + o));
+      vec2 o = vec2(cos(a), sin(a)) * r * sr; float d = SHD(texture2D(sm, c.xy + o));
       if (d < shZ(c, g, o, lim)) { bs += d; bn += 1.0; } }
     if (bn < 0.5) return 1.0;
     float pr = clamp((c.z - bs / bn) * dr * uSoft, 0.3, 6.0) * pm, s = 0.0;
     for (int i = 0; i < 12; i++) { float a = float(i) * 2.39996 + rot, r = sqrt((float(i) + 0.5) / 12.0);
-      vec2 o = vec2(cos(a), sin(a)) * r * pr; s += step(shZ(c, g, o, lim), unpackRGBAToDepth(texture2D(sm, c.xy + o))); }
+      vec2 o = vec2(cos(a), sin(a)) * r * pr; s += step(shZ(c, g, o, lim), SHD(texture2D(sm, c.xy + o))); }
     s /= 12.0;` : `
     // perf (?noshfast = oud): zelfde gouden-hoek-spiraal, maar richting per lezing doordraaien met een vaste matrix (2 i.p.v. 40 sin/cos per pixel);
     // alle 8 zoeklezingen in de schaduw én halfschaduw-straal ≤ zoekstraal → vol in de schaduw, de 12 PCF-lezingen overslaan
     const mat2 GA = mat2(-0.73736888, 0.67549029, -0.67549029, -0.73736888); vec2 d0 = vec2(cos(rot), sin(rot)), dv = d0;
     for (int i = 0; i < 8; i++) { float r = sqrt((float(i) + 0.5) / 8.0);
-      vec2 o = dv * (r * sr); float d = unpackRGBAToDepth(texture2D(sm, c.xy + o)); dv = GA * dv;
+      vec2 o = dv * (r * sr); float d = SHD(texture2D(sm, c.xy + o)); dv = GA * dv;
       if (d < shZ(c, g, o, lim)) { bs += d; bn += 1.0; } }
     if (bn < 0.5) return 1.0;
     float pr = clamp((c.z - bs / bn) * dr * uSoft, 0.3, 6.0) * pm, s = 0.0;
     if (bn < 7.5 || pr > sr) { dv = d0;
       for (int i = 0; i < 12; i++) { float r = sqrt((float(i) + 0.5) / 12.0);
-        vec2 o = dv * (r * pr); s += step(shZ(c, g, o, lim), unpackRGBAToDepth(texture2D(sm, c.xy + o))); dv = GA * dv; }
+        vec2 o = dv * (r * pr); s += step(shZ(c, g, o, lim), SHD(texture2D(sm, c.xy + o))); dv = GA * dv; }
       s /= 12.0; }`}
     return s;
   }

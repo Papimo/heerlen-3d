@@ -234,7 +234,8 @@ function buildVak(key) {
   }
   const d = H.layerData; if (!d || vakDone.has('l' + key)) { redraw(); return; }
   vakDone.add('l' + key);
-  LI ||= layerIndex(H.VAK ? { roads: d.roads, rounds: d.rounds } : d); // fase 2: globaal alleen layers-g (roads/rounds), de rest per vak (vakV) LM ||= layerMats();
+  LI ||= layerIndex(H.VAK ? { roads: d.roads, rounds: d.rounds } : d); // fase 2: globaal alleen layers-g (roads/rounds), de rest per vak (vakV)
+  LM ||= layerMats();
   const add = (k, mesh, ribbon, own = true) => { mesh.receiveShadow = true; mesh.userData.ribbon = !!ribbon; if (own) mesh.userData.vak = key; mesh.visible = layerVis(k, mesh); scene.add(H.freeze(mesh)); (layerObjs[k] ||= []).push(mesh); };
   const addR = (k, geos, mat, own = true) => { for (const g of geos) add(k, new THREE.Mesh(g, mat), true, own); };
   const V = vakV(key);

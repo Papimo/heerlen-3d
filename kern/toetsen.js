@@ -109,7 +109,7 @@ function loop(now) {
     if (moving || !sun.castShadow || driveCam) { SP = null; shadowDirty = true; }
     else if (shStep()) {
       const old = sun.shadow; sun.shadow = SP.sh; shSpare = old;
-      if (SH_XF && old.map) { U.tShOld.value = old.map.texture; U.uShOP.value = U.uPerM.value; U.uShOD.value = U.uDR.value; U.uShO.value = 0; shXfT = now; } // kruisvervagen: oude kaart blijft tot de volgende ronde in shSpare staan
+      if (SH_XF && old.map) { U.tShOld.value = old.map.depthTexture || old.map.texture; U.uShOP.value = U.uPerM.value; U.uShOD.value = U.uDR.value; U.uShO.value = 0; shXfT = now; } // kruisvervagen: oude kaart blijft tot de volgende ronde in shSpare staan
       U.uPerM.value = SP.perM; U.uDR.value = SP.dr; SP = null;
       // omrekening nieuw → oud kader + infaden nieuw gebied meteen (vóór dit beeld), niet pas in het shFadeGo-blok ná draw: anders las het eerste beeld
       // de oude kaart met de omrekening van de vorige ronde (= verschoven schaduw op volle sterkte → flits na elke stop, 0.9.2-test2)

@@ -63,9 +63,12 @@
 <footer id="attr"></footer>
 <div id="nowebgl">Deze browser kan geen 3D (WebGL) tonen.</div>
 
-<script src="vendor/three.js"></script>
-<script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"><\/script>')</script>
-<script src="vendor/OrbitControls.js"></script>
+<script>
+// three.js r187 = eigen bouw incl. OrbitControls (tools/build-three.cjs); ?three160 = oude r160 + losse OrbitControls (terugschakelen/vergelijken)
+window.H3D_THREE = /[?&]three160\b/.test(location.search) ? 'vendor/three-r160.js' : 'vendor/three.js';
+document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.includes('r160') ? '<script src="vendor/OrbitControls.js"><\/script>' : ''));
+</script>
+<script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"><\/script><script src="vendor/OrbitControls.js"><\/script>')</script>
 <script src="kern/basis.js"></script>
 <script src="kern/pand.js"></script>
 <script src="kern/vakken.js"></script>

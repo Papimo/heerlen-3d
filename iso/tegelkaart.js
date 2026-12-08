@@ -12,8 +12,8 @@
   let ppx = 1, mat = null, snapped = false;
   const NOPT = () => ({ type: G84 ? THREE.UnsignedByteType : THREE.FloatType, format: G84 ? THREE.RGBAFormat : THREE.RGFormat, colorSpace: THREE.NoColorSpace, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   function newRT() {
-    const c = new THREE.WebGLMultipleRenderTargets(T, T, 2, { type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, depthBuffer: false });
-    Object.assign(c.texture[1], NOPT()); return c;
+    const c = H.mrt(T, T, 2, { type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, depthBuffer: false });
+    Object.assign(c.textures[1], NOPT()); return c;
   }
   function copyMat() { // texel-kopie kleur + G (diepte − uDz, opnieuw ingepakt); buiten de bron = leeg (zoals scroll.js scMat)
     return mat ||= new THREE.ShaderMaterial({
@@ -49,7 +49,7 @@
     tiles.set(id, t); return t;
   }
   function blit(to, src, offX, offY, dz) {
-    const m = copyMat(), u = m.uniforms; u.tA.value = src.texture[0]; u.tB.value = src.texture[1]; u.uOff.value.set(offX, offY); u.uDz.value = dz;
+    const m = copyMat(), u = m.uniforms; u.tA.value = src.textures[0]; u.tB.value = src.textures[1]; u.uOff.value.set(offX, offY); u.uDz.value = dz;
     pq.material = m; renderer.setRenderTarget(to); renderer.render(postScene, postCam); pq.material = post;
   }
   // tegels (i0..i1, j0..j1) in doel 'to' zetten, alleen binnen [x,y,w,h] (doel-px); camera-anker cam (hele vlak-pixel). false = niet alles geldig → niets gedaan
