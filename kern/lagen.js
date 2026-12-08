@@ -3,6 +3,7 @@
 // ---------- Lagen (data/layers.js): water, spoor, snelwegen als linten op het terrein; labels/bekende gebouwen in labels.js/ui.js ----------
 const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, paden: 1, routes: 1, mijn: 0 }; // paden/mijn: iso/looks.js, routes: iso/routes.js
 try { Object.assign(layerOn, JSON.parse(localStorage.getItem('h3d.layers') || '{}')); } catch {}
+if (!QS.has('routes')) layerOn.routes = 0; // 2026-12-08 tijdelijk uit: routes-linten (iso/routes.js) geven strepen over wegen (Bekkerweg, Weltervijver); ?routes = aan
 layerOn.mijn = 0; // mijnlaag start altijd uit (aanzetten geldt alleen voor deze sessie)
 // effecten aan/uit (menu's Sfeer/Stad in ui.js); elk iso-bestand leest H.fxOn(k) en luistert naar 'fx'
 // zuinig = geen effect maar een stand: gedeelde animatietik 10/s i.p.v. 20/s, water stil, geen contactschaduw (standaard uit)

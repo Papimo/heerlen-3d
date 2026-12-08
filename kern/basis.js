@@ -60,7 +60,7 @@ THREE.ShaderLib.shadow.fragmentShader = THREE.ShaderLib.shadow.fragmentShader.re
 // textuur, diepte (gFetch(tN…)) en tijd → 'highp' ervoor. Kleur, licht, normalen, maskers 0–1 mogen mediump.
 // Nu op: panden (MAT.roof/wall, kern/gevels.js), terrein (terrMat), iso-passes stijl/wolken/weer, celify-sleutels prop*/tree/groen*/farm (kern/licht.js MP_KEYS), gloed + zoombeeld (kern/post.js). Niet op: instanced/eigen materialen van
 // andere bestanden (eerst hun main() nalopen), bake (offline), grond schilderen (GMAT: wereld-m in hulpfuncties, weinig winst).
-const P90 = /[?&]mp90\b/.test(location.search); H.P90 = P90; // 2026-12-08 standaard UIT (strepen o.a. Pancratiusplein op M3); ?mp90 = weer aan
+const P90 = !/[?&]no90\b/.test(location.search); H.P90 = P90;
 const MP_MAIN = /\bvoid\s+main\s*\(\s*(void)?\s*\)\s*\{/;
 H.mp = s => {
   if (typeof s === 'string') return !P90 || s.includes('// mp90') ? s : s.replace(MP_MAIN, m => 'precision mediump float; // mp90\n' + m);
