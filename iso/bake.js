@@ -11,6 +11,9 @@
   // B3 (v0.16): look Strakke lijn → schaduw één egale tint: geen contactschaduw (AO) en harde zonrand (geen PCF-verloop). ?no16b3 = oud
   const NO16B3 = /[?&]no16b3\b/.test(location.search), FLAT = { value: 0 };
   const NO16B6 = /[?&]no16b6\b/.test(location.search); // B6 (v0.16.1): steile hellingen beschaduwden zichzelf (acne). ?no16b6 = oud
+  // B7 (v0.21.8): ver uitgezoomd banden langs de hoogtelijnen op heuvels = schaduw-acne in de bake (diepte-texel 0,76 m, offset 0,6 m te klein).
+  // Normaal-/zon-offset groter; ?bkoff=normaal,zon (m) om te proberen, ?bkoff=0.6,0.3 = oud.
+  const BKOFF = (new URLSearchParams(location.search).get('bkoff') || '1.5,1.0').split(',').map(Number), BKN = (BKOFF[0] >= 0 ? BKOFF[0] : 1.5).toFixed(3), BKS = (BKOFF[1] >= 0 ? BKOFF[1] : 1.0).toFixed(3);
   const flatNow = () => NO16B3 ? 0 : (H.U?.uCl?.value > 0.5 || H.getLook?.()?.line ? 1 : 0);
 
   function init() {
@@ -42,7 +45,7 @@
       fragmentShader: `varying vec3 vW; uniform highp sampler2D tDep; uniform mat4 uLVP; uniform vec3 uSun; uniform float uFlat;
       void main() {
         vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (n.y < 0.0) n = -n;
-        vec4 l = uLVP * vec4(vW + n * 0.6 + uSun * 0.3, 1.0); vec3 s = l.xyz / l.w * 0.5 + 0.5;
+        vec4 l = uLVP * vec4(vW + n * ${BKN} + uSun * ${BKS}, 1.0); vec3 s = l.xyz / l.w * 0.5 + 0.5;
         float vis = 0.0; vec2 sg = vec2(0.0);
         ${NO16B6 ? '' : `{ vec3 sx = dFdx(s), sy = dFdy(s); float dt = sx.x * sy.y - sx.y * sy.x; // B6: dieptevlak van de ontvanger (zie kern/licht.js shG)
           if (abs(dt) > 1e-16) sg = vec2(sx.z * sy.y - sy.z * sx.y, sx.x * sy.z - sy.x * sx.z) / dt; }`}
@@ -126,7 +129,7 @@
     topMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); topMat.uniforms = { tDep, uLVP, uSun, uZ };
     topMat.fragmentNode = T.Fn(() => {
       const vW = T.positionWorld, n0 = T.normalize(T.cross(T.dFdx(vW), T.dFdy(vW))), n = T.select(n0.y.lessThan(0), n0.negate(), n0);
-      const l = uLVP.mul(T.vec4(vW.add(n.mul(0.6)).add(uSun.mul(0.3)), 1)), q = l.xyz.div(l.w);
+      const l = uLVP.mul(T.vec4(vW.add(n.mul(+BKN)).add(uSun.mul(+BKS)), 1)), q = l.xyz.div(l.w);
       const s = T.vec3(q.x.mul(0.5).add(0.5), q.y.mul(-0.5).add(0.5), T.select(uZ.greaterThan(0.5), q.z, q.z.mul(0.5).add(0.5))).toVar(); // v van boven
       let sg = T.vec2(0);
       if (!NO16B6) { const sx = T.dFdx(s), sy = T.dFdy(s), dt = sx.x.mul(sy.y).sub(sx.y.mul(sy.x));
