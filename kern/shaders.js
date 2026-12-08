@@ -57,6 +57,7 @@ H.SH_RECIPE = RECIPE;
 // F (fragment, alleen binnen color/post): col/em/glass/gloss/winR/win (vars, = diffuseColor/totalEmissiveRadiance/gGlass/gGloss/gWinR/gWin),
 // W = wereldpositie, V = naar de camera, Nf = vlaknormaal (naar de camera), N = normaal voor het licht, s = sRGB-kleur (alleen in post), L = lib.
 // Vervallen onder WebGPU (stappenplan.md): gevelstijl A/D (→ B), H.mp. leafNrm → GL.leaf (m.mrtNode, vaste kijknormaal).
+let GPU_KEY = 0; // gpuSet: teller voor unieke programmasleutels
 const GPU_MATS = new Set(); // materialen met gpuSet (opnieuw opbouwen bij H.gpuPatch)
 const GPATCH = { terrain: [], wall: [], roof: [] }; // TSL-tegenhanger van PATCH (H.patchTerrain/Wall/Roof), via H.gpuPatch
 H.gpuPatch = (kind, name, stage) => {
@@ -428,6 +429,9 @@ function mkGpuLib() {
       const pre = st.filter(s => s.pre);
       if (pre.length) m.setupPosition = function (b) { let p = T.positionLocal; for (const s of pre) p = s.pre(p); T.positionLocal.assign(p); return Object.getPrototypeOf(this).setupPosition.call(this, b); };
       else delete m.setupPosition;
+      // eigen programmasleutel per materiaal + per opbouw: three r187 neemt outputNode niet op in de cachesleutel (object → '{}') en een
+      // gewoon Lambert-materiaal geeft onBeforeCompile.toString() → dak, muur en alle cel-materialen deelden één shader (muren in dakrood)
+      const key = 'h3d-' + o.kind + '-' + (++GPU_KEY); m.customProgramCacheKey = () => key;
       m.needsUpdate = true;
     };
     m.userData.gpuKind = o.kind; m.userData.gpuRe = () => build(); GPU_MATS.add(m);
@@ -448,7 +452,7 @@ function mkGpuLib() {
     return gpuSet(m, { kind: 'cel', bake: bakeKind(opt.key || ''), stages: [g] });
   }
   // gewoon (niet-cel) materiaal met alleen een nabewerking in sRGB (= oude gl_FragColor-patch): post(s) met s = vec4-var
-  function plain(m, post) { m.outputNode = T.Fn(() => { const c = T.output, s = v4(T.pow(T.max(c.xyz, 0), v3(1 / 2.2)), c.w).toVar(); post(s); return v4(T.pow(T.max(s.xyz, 0), v3(2.2)), s.w); })(); m.needsUpdate = true; return m; }
+  function plain(m, post) { const key = 'h3d-plain-' + (++GPU_KEY); m.customProgramCacheKey = () => key; m.outputNode = T.Fn(() => { const c = T.output, s = v4(T.pow(T.max(c.xyz, 0), v3(1 / 2.2)), c.w).toVar(); post(s); return v4(T.pow(T.max(s.xyz, 0), v3(2.2)), s.w); })(); m.needsUpdate = true; return m; }
   GL = { T, un, plain, tex, tld, lin, pick, gBox, bzH, bzN, h21, snHash, snN, sm3, seasonLeaf, seasonRoof, seasonGround, seasonGround2, bake, bkFade, lampL, skyR, lit, gpuSet, mat, leaf };
   return GL;
 }
