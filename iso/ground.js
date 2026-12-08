@@ -1063,7 +1063,7 @@
     Object.assign(top, { left: L, right: R, bottom: B, top: T }); top.updateProjectionMatrix();
     // doel: breedte = scherm, hoogte 1,5× (grond loopt naar achter langer door dan het scherm hoog is). Alleen groeien (bewegen tekent op pixelratio 1 →
     // anders bij elk begin/einde opnieuw aanmaken). MSAA 4× alleen bij pixelratio < 1,5 (bij 1600×900 × 1,5: zonder ±20 MB, met ±100 MB).
-    const mx = Math.min(4096, r.capabilities.maxTextureSize);
+    const mx = Math.min(4096, (r.capabilities.maxTextureSize || 8192));
     let w = Math.min(mx, W), h = Math.min(mx, Math.ceil(Hh * 1.5 / 16) * 16);
     if (!rtG) { rtG = new THREE.WebGLRenderTarget(w, h, { samples: r.capabilities.isWebGL2 && GMS && r.getPixelRatio() < 1.5 ? 4 : 0, depthBuffer: false }); GU.tGr.value = rtG.texture; }
     else if (w > rtG.width || h > rtG.height) rtG.setSize(Math.max(w, rtG.width), Math.max(h, rtG.height));
@@ -1087,7 +1087,7 @@
     const f = new THREE.Vector3(Math.sin(qa * D.ang), 0, Math.cos(qa * D.ang)), c = D.size / 2 - D.back, cx = qx + f.x * c, cz = qz + f.z * c, hs = D.size / 2, tc = D.cam;
     tc.position.set(cx, 10000, cz); tc.up.copy(f); tc.lookAt(cx, 0, cz);
     Object.assign(tc, { left: -hs, right: hs, bottom: -hs, top: hs }); tc.updateProjectionMatrix(); tc.updateMatrixWorld();
-    const r = H.renderer, mx = Math.min(D.px, r.capabilities.maxTextureSize);
+    const r = H.renderer, mx = Math.min(D.px, (r.capabilities.maxTextureSize || 8192));
     if (!D.rt) { D.rt = new THREE.WebGLRenderTarget(mx, mx, { samples: r.capabilities.isWebGL2 ? D.ms : 0, depthBuffer: false }); GU['tGr' + D.u].value = D.rt.texture; }
     r.getClearColor(clr); const ca = r.getClearAlpha(), at = r.getRenderTarget();
     GT.uTpm.value = mx / D.size;
@@ -1110,7 +1110,7 @@
     const hs = DRV.size / 2;
     Object.assign(top, { left: -hs, right: hs, bottom: -hs, top: hs }); top.updateProjectionMatrix();
     // doel van de iso-camera hergebruiken als het groot genoeg is; anders 2048² (MSAA ×4 op 4096² zou ±270 MB kosten)
-    const r = H.renderer, mx = Math.min(2048, r.capabilities.maxTextureSize);
+    const r = H.renderer, mx = Math.min(2048, (r.capabilities.maxTextureSize || 8192));
     if (!rtG) { rtG = new THREE.WebGLRenderTarget(mx, mx, { samples: r.capabilities.isWebGL2 && GMS && r.getPixelRatio() < 1.5 ? 4 : 0, depthBuffer: false }); GU.tGr.value = rtG.texture; }
     else if (rtG.width < 1600 || rtG.height < 1600) rtG.setSize(Math.max(mx, rtG.width), Math.max(mx, rtG.height));
     paint(-hs, hs, -hs, hs, rtG.width, rtG.height);
