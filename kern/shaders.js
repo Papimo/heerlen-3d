@@ -395,8 +395,8 @@ function mkGpuLib() {
 
   // ---- bladnormaal (= oude leafNrm): boomkronen schrijven een vaste kijknormaal in de MRT-normaal (kern/post.js gpuInit, naam 'normal')
   // → geen facetlijnen binnen de kroon, alleen het silhouet (diepte). cond = TSL-bool (alleen daar), zonder = heel het materiaal.
-  const leaf = (m, cond) => { const fix = v4(T.directionToColor(v3(0, 0, 1)), 1);
-    m.mrtNode = T.mrt({ normal: cond ? T.select(cond, fix, v4(T.directionToColor(T.normalView), 1)) : fix }); };
+  const leaf = (m, cond) => { const fix = v4(T.packNormalToRGB(v3(0, 0, 1)), 1);
+    m.mrtNode = T.mrt({ normal: cond ? T.select(cond, fix, v4(T.packNormalToRGB(T.normalView), 1)) : fix }); };
   // ---- materiaal samenstellen ----
   function gpuSet(m, o) { // o = { stages, bake, kind }
     const build = () => {

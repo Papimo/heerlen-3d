@@ -107,8 +107,8 @@ H.tslU = o => { const T = THREE.TSL; return typeof o.value === 'number' ? T.unif
 function gpuInit() {
   const T = THREE.TSL, sp = T.pass(scene, camera), dp = T.pass(scene, camera), L0 = new THREE.Layers(), L1 = new THREE.Layers(); L1.set(1);
   sp.setLayers(L0); dp.setLayers(L1);
-  sp.setMRT(T.mrt({ output: T.output, normal: T.directionToColor(T.normalView) }));
-  dp.setMRT(T.mrt({ output: T.output, normal: T.vec4(T.directionToColor(T.normalView), 1) }));
+  sp.setMRT(T.mrt({ output: T.output, normal: T.packNormalToRGB(T.normalView) }));
+  dp.setMRT(T.mrt({ output: T.output, normal: T.vec4(T.packNormalToRGB(T.normalView), 1) }));
   for (const t of [sp.getTexture('normal'), dp.getTexture('normal')]) t.minFilter = t.magFilter = THREE.NearestFilter;
   const ub = sp.updateBefore.bind(sp); sp.updateBefore = f => GP.skip ? undefined : ub(f); // alleen-nabewerking-tik: scène niet opnieuw (doel houdt vorige beeld)
   const db = dp.updateBefore.bind(dp); dp.updateBefore = f => { if (!GP.dynOn) return; // bewegende laag: zonder lucht, leeg = alfa 0
@@ -122,7 +122,7 @@ function gpuInit() {
   const zOf = (t, q) => { const d = t.sample(q), vz = T.select(u.ortho.greaterThan(0.5), T.orthographicDepthToViewZ(d, u.near, u.far), T.perspectiveDepthToViewZ(d, u.near, u.far));
     return T.select(d.lessThan(0.99999), vz.negate(), T.float(0)); };
   const dynAt = q => { const s = zOf(dT, q), d = zOf(ddT, q); return u.dyn.greaterThan(0.5).and(d.greaterThan(0)).and(s.lessThanEqual(0).or(d.lessThan(s.add(0.5)))); }; // bewegend object vóór de scène (0,5 m speling: padlinten liggen 0,45 m boven de grond)
-  const depAt = q => T.select(dynAt(q), zOf(ddT, q), zOf(dT, q)), nAt = q => T.colorToDirection(T.select(dynAt(q), dnT.sample(q).rgb, nT.sample(q).rgb));
+  const depAt = q => T.select(dynAt(q), zOf(ddT, q), zOf(dT, q)), nAt = q => T.unpackRGBToNormal(T.select(dynAt(q), dnT.sample(q).rgb, nT.sample(q).rgb));
   GP.G = { u, sp, uv: T.screenUV, uvGL: T.vec2(T.screenUV.x, T.screenUV.y.oneMinus()), at: uvOf,
     n: (ox = 0, oy = 0) => nAt(uvOf(ox, oy)), d: (ox = 0, oy = 0) => depAt(uvOf(ox, oy)), nAt, dAt: depAt, scene: q => oT.sample(q),
     dynOver: (c, q) => { const dc = dcT.sample(q); return T.select(dynAt(q), c.mul(dc.a.oneMinus()).add(dc.rgb), c); }, // kleur dp is voorvermenigvuldigd (geblend op alfa 0) sky: q => T.texture(skyTex, T.vec2(q.x, q.y.oneMinus())).rgb,
@@ -194,7 +194,7 @@ function gpuDraw(full = true) {
   H.gpuTs?.('beeld'); // meter P + iso/bench.js: alle render-tijden van dit beeld (kern/lus.js)
 }
 function draw(fullDraw = true) {
-  if (H.GPU) { gpuDraw(fullDraw); return; }
+  if (H.GPU) { gpuDraw(true); return; } // fullDraw = false betekent hier 'alleen camera geschoven' (WebGL: scrollDraw) → onder WebGPU scène wél opnieuw; alleen-nabewerking loopt via runPosts
   if (H.PROEF) { camera.layers.enable(1); renderer.render(scene, camera); camera.layers.set(0); return; } // = gpuDraw in WebGL: direct naar canvas (MSAA), geen MRT/blit; GPU-ms via mq in mBegin
   if (isoCam() && preScene.length && !zoomOn()) { mq('voor-scène'); for (const fn of preScene) fn(camera); mq(renderer.shadowMap.needsUpdate ? 'kleur+schaduw' : 'kleur'); } // meter: grond-pass e.d. apart
   if (!isoCam() || !canPost() || !useMRT) SC.ok = false;
