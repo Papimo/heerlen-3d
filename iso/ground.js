@@ -1437,7 +1437,8 @@
     for (const k of ['tGr', 'tGrN', 'tGrX']) { let v = GU[k].value; v.minFilter = v.magFilter = THREE.LinearFilter; const ns = GTX[k] = [];
       Object.defineProperty(GU[k], 'value', { get: () => v, set: t => { v = t; for (const n of ns) n.value = t; } }); }
     const un = o => T.uniform(o.value).onRenderUpdate(() => o.value), f = v => T.float(v);
-    const tex = k => { const n = T.texture(GU[k].value); GTX[k].push(n); return n; };
+    const tex = k => { const n = T.texture(GU[k].value); n.mergeable = false; GTX[k].push(n); return n; }; // niet samenvoegen (zie kern/shaders.js nm)
+    H.grU = GU; // console: H.grU.uGrOn.value, H.grU.tGr.value (grond-doel)
     const hex = h => T.vec3(...hex3(h).split(',').map(Number));
     const grH = q0 => { const q = T.fract(T.vec3(q0.x, q0.y, q0.x).mul(0.1031)); const r = q.add(T.dot(q, q.yzx.add(33.33))); return T.fract(r.x.add(r.y).mul(r.z)); };
     const grN = q => { const i = T.floor(q), f0 = T.fract(q), w = f0.mul(f0).mul(T.vec2(3).sub(f0.mul(2)));

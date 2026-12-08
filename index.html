@@ -66,7 +66,8 @@
 <script>
 // three.js r187 = eigen bouw incl. OrbitControls (tools/build-three.cjs); ?three160 = oude r160 + losse OrbitControls (terugschakelen/vergelijken)
 // ?webgpu = proef WebGPURenderer (notes/webgpu.md stap 5): eigen bouw three/webgpu + TSL (tools/build-three-webgpu.cjs); alleen kern + iso-lijst GPU_ISO
-window.H3D_GPU = /[?&]webgpu\b/.test(location.search);
+// keuze onthouden (wens gebruiker): ?webgpu zet aan, ?webgl zet uit; daarna geen URL-toevoeging meer nodig (localStorage h3d-gpu)
+window.H3D_GPU = (() => { const q = location.search; try { if (/[?&]webgpu\b/.test(q)) localStorage.setItem('h3d-gpu', '1'); else if (/[?&]webgl\b/.test(q)) localStorage.removeItem('h3d-gpu'); return localStorage.getItem('h3d-gpu') === '1' && !!navigator.gpu; } catch (e) { return /[?&]webgpu\b/.test(q); } })();
 // ?proefwebgl = eerlijke tegenhanger (stap 5b): gewone WebGLRenderer met precies dezelfde lagen uit als ?webgpu (zelfde GPU_ISO, geen nabewerking, daken/muren alleen groei + basiskleur)
 window.H3D_PROEF = !window.H3D_GPU && /[?&]proefwebgl\b/.test(location.search);
 window.H3D_THREE = H3D_GPU ? 'vendor/three.webgpu.js' : /[?&]three160\b/.test(location.search) ? 'vendor/three-r160.js' : 'vendor/three.js';

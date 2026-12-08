@@ -73,8 +73,11 @@ function mkGpuLib() {
   const BL = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); BL.needsUpdate = true;
   const PB = new THREE.DataTexture(new Float32Array(4 * 3), 1, 3, THREE.RGBAFormat, THREE.FloatType); PB.needsUpdate = true;
   const tsrc = (o, b = BL) => () => o.value || b;
-  const tex = (o, uv) => T.texture(o.value || BL, uv, f(0)).onRenderUpdate(tsrc(o)); // level 0: mag binnen If (WGSL: geen afgeleiden nodig)
-  const tld = (o, c, b = BL) => T.textureLoad(o.value || b, c).onRenderUpdate(tsrc(o, b));
+  // nm: niet samenvoegen. three r187 geeft textuur-knopen met dezelfde textuur bij het bouwen één binding (hash = uuid) → uBk/uBkI/tLmp/tLmpH
+  // (allemaal nog BL) lazen daarna samen één textuur. Met mergeable = false eigen binding per knoop, ook na de wissel via onRenderUpdate.
+  const nm = n => { n.mergeable = false; return n; };
+  const tex = (o, uv) => nm(T.texture(o.value || BL, uv, f(0))).onRenderUpdate(tsrc(o)); // level 0: mag binnen If (WGSL: geen afgeleiden nodig)
+  const tld = (o, c, b = BL) => nm(T.textureLoad(o.value || b, c)).onRenderUpdate(tsrc(o, b));
   const lin = h => { const c = new THREE.Color(h); return v3(c.r, c.g, c.b); };
   const pick = (list, x) => { let r = lin(list.at(-1)); for (let k = list.length - 2; k >= 0; k--) r = T.select(x.lessThan((k + 1) / list.length), lin(list[k]), r); return r; };
   const gBox = (q, a, b, c, d) => T.step(a, q.x).mul(T.step(q.x, b)).mul(T.step(c, q.y)).mul(T.step(q.y, d));
