@@ -116,6 +116,14 @@ function mkGpuLib() {
   const isHal = d => d.vBz.y.greaterThan(0.6).and(d.vI.y.greaterThan(2500)).and(d.vHt.lessThan(16));
   const dimmen = (F, p) => { const dm = un(U.uDim); F.col.assign(T.mix(p, gray(p).mul(1.1), dm.mul(0.7))); F.glass.assign(F.glass.mul(f(1).sub(dm))); F.gloss.assign(F.gloss.mul(f(1).sub(dm))); };
   const hlGlow = d => d.vHl.xyz.mul(0.18).mul(un(U.uNight).mul(1.6).add(1));
+  // ?pdbg=1|2|3 (WebGPU-zoektocht effen panden): 1 = pand-data via vertex-varyings (seed, bouwjaar, hoogte), 2 = pand-textuur direct in fragment, 3 = alleen aPand-texel
+  const PDBG = +(new URLSearchParams(location.search).get('pdbg') || 0);
+  const pdbg = (F, d) => { if (!PDBG) return;
+    const aP = T.ivec2(T.attribute('aPand', 'vec2').add(0.5)), fx = T.fract(T.float(aP.x).div(16)), fy = T.fract(T.float(aP.y).div(48));
+    if (PDBG === 1) F.col.assign(v3(T.fract(d.vS.mul(7)), T.fract(d.vI.x.div(10)), T.fract(d.vHt.div(12))));
+    else if (PDBG === 2) { const A = tld(GU.uPand, aP, PB); F.col.assign(v3(T.fract(A.z.mul(7)), T.fract(A.w.div(10)), fx)); }
+    else F.col.assign(v3(fx, fy, 0.5));
+    F.glass.assign(0); F.gloss.assign(0); };
 
   // ---- isoPal daken (ROOF_MIJN + ANIME_ROOF + GEV_ROOF B + CLEAN_ROOF + oplichten) ----
   const palRoof = d => ({ color(F) {
@@ -156,7 +164,7 @@ function mkGpuLib() {
       T.If(plat, () => { p.assign(T.select(hal, lin('#d2cfc7'), T.select(ck.lessThan(0.34), lin('#8d8a86'), T.select(ck.lessThan(0.67), lin('#bab4a8'), lin('#a8a298'))))); F.gloss.assign(0); })
         .Else(() => { F.gloss.assign(F.gloss.mul(0.4)); });
     });
-    dimmen(F, p);
+    dimmen(F, p); pdbg(F, d);
     T.If(vHl.w.greaterThan(0.5), () => {
       const hlIn = T.select(vHl.w.greaterThan(1.5), f(1), T.select(un(GU.uBiz).x.greaterThan(0.5), f(0.3), f(1)).mul(vHk));
       F.col.assign(T.mix(F.col, vHl.xyz, hlIn)); F.glass.assign(F.glass.mul(f(1).sub(hlIn))); F.gloss.assign(F.gloss.mul(f(1).sub(hlIn)));
@@ -210,7 +218,7 @@ function mkGpuLib() {
         F.col.assign(T.mix(F.col, vHl.xyz.mul(f(1).sub(l0.mul(0.45))), i0.mul(ba))); F.hlIn.assign(i0.mul(ba)); F.hlLip.assign(l0.mul(ba));
         F.em.assign(T.mix(F.em, vHl.xyz.mul(f(1).sub(F.hlLip)).mul(0.32).mul(un(U.uNight).mul(1.6).add(1)), F.hlIn));
       });
-    F.glass.assign(F.glass.mul(f(1).sub(F.hlIn))); F.gloss.assign(F.gloss.mul(f(1).sub(F.hlIn)));
+    F.glass.assign(F.glass.mul(f(1).sub(F.hlIn))); F.gloss.assign(F.gloss.mul(f(1).sub(F.hlIn))); pdbg(F, d);
   } });
   function gevB(F, d, p, u, fwU, yr, hb, ht) { // B echte gevels: raam/kozijn/deur per bouwjaar
     const { vS, vI, vHt, vBz } = d, W = F.W, wonA = un(U.uWonA);
