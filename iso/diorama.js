@@ -10,7 +10,9 @@
   function plain(m) {
     let c = plainOf.get(m); if (c) return c;
     c = m.clone(); const d = m.userData.dioPrev;
-    if (H.GPU) { c.maskNode = m.userData.dioMask0 ?? null; c.maskShadowNode = m.userData.dioMaskSh0 ?? null; c.userData.dioOrig = m; uncut.add(c); plainOf.set(m, c); return c; } // WebGPU: kopie zonder uitsnede-masker
+    if (H.GPU) { if (!m.isNodeMaterial) { for (const k of ['outputNode', 'setupPosition', 'mrtNode', 'colorNode', 'emissiveNode', 'positionNode', 'normalNode', 'onBeforeCompile']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; // clone() neemt eigen velden van gewone materialen niet mee
+        const key = m.userData.dioKey0 || m.customProgramCacheKey.bind(m); c.customProgramCacheKey = () => key() + '|plain'; }
+      c.maskNode = m.userData.dioMask0 ?? null; c.maskShadowNode = m.userData.dioMaskSh0 ?? null; c.userData.dioOrig = m; uncut.add(c); plainOf.set(m, c); return c; } // WebGPU: kopie zonder uitsnede-masker
     c.onBeforeCompile = d ? d.prev : m.onBeforeCompile; c.customProgramCacheKey = d ? d.key : m.customProgramCacheKey.bind(m);
     c.userData.dioOrig = m; uncut.add(c); plainOf.set(m, c); return c;
   }
@@ -66,9 +68,11 @@
   }
   function cutMaterial(m) { // bestaand app-materiaal afknippen; cachekey meeverlengen (anders deelt het een programma met de ongepatchte versie)
     if (!m || patched.has(m) || m.isShaderMaterial || uncut.has(m)) return; patched.add(m);
-    if (H.GPU) { if (!m.isNodeMaterial) return; // WebGPU: maskNode (+ schaduw maskShadowNode) i.p.v. discard-patch; gewone materialen (door three omgezet) niet afgeknipt
+    if (H.GPU) { // WebGPU: maskNode (+ schaduw maskShadowNode) i.p.v. discard-patch; ook gewone materialen (three neemt de velden over bij omzetten; v0.21.9: bomen/straatspul stonden buiten de kaart)
       const k = H.dioCut(0); m.userData.dioMask0 = m.maskNode; m.userData.dioMaskSh0 = m.maskShadowNode;
-      m.maskNode = m.maskNode ? m.maskNode.and(k) : k; m.maskShadowNode = m.maskShadowNode ? m.maskShadowNode.and(k) : k; m.needsUpdate = true; return; }
+      m.maskNode = m.maskNode ? m.maskNode.and(k) : k; m.maskShadowNode = m.maskShadowNode ? m.maskShadowNode.and(k) : k;
+      if (!m.isNodeMaterial) { const key = m.customProgramCacheKey.bind(m); m.userData.dioKey0 = key; m.customProgramCacheKey = () => key() + '|dio'; } // sleutel negeert maskNode (zie wiki Valkuilen WebGPU)
+      m.needsUpdate = true; return; }
     const prev = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m); m.userData.dioPrev = { prev, key };
     m.onBeforeCompile = function (s, r) { prev.call(this, s, r); addCut(s); };
     m.customProgramCacheKey = () => key() + '|dio';

@@ -125,7 +125,8 @@ function gpuInit() {
   const depAt = q => T.select(dynAt(q), zOf(ddT, q), zOf(dT, q)), nAt = q => T.unpackRGBToNormal(T.select(dynAt(q), dnT.sample(q).rgb, nT.sample(q).rgb));
   GP.G = { u, sp, uv: T.screenUV, uvGL: T.vec2(T.screenUV.x, T.screenUV.y.oneMinus()), at: uvOf,
     n: (ox = 0, oy = 0) => nAt(uvOf(ox, oy)), d: (ox = 0, oy = 0) => depAt(uvOf(ox, oy)), nAt, dAt: depAt, scene: q => oT.sample(q),
-    dynOver: (c, q) => { const dc = dcT.sample(q); return T.select(dynAt(q), c.mul(dc.a.oneMinus()).add(dc.rgb), c); }, // kleur dp is voorvermenigvuldigd (geblend op alfa 0) sky: q => T.texture(skyTex, T.vec2(q.x, q.y.oneMinus())).rgb,
+    dynOver: (c, q) => { const dc = dcT.sample(q); return T.select(dynAt(q), c.mul(dc.a.oneMinus()).add(dc.rgb), c); }, // kleur dp is voorvermenigvuldigd (geblend op alfa 0)
+    sky: q => T.texture(skyTex, T.vec2(q.x, q.y.oneMinus())).rgb,
     tex: c => T.convertToTexture(c), res: u.res, time: u.time, half: u.half, moving: u.move, fl: {},
     h1: p => { let q = T.fract(p.xyx.mul(0.1031)); q = q.add(T.dot(q, q.yzx.add(33.33))); return T.fract(q.x.add(q.y).mul(q.z)); }, // hash (zelfde als GLSL h1/sH)
     vn: p => { const i = T.floor(p), f0 = T.fract(p), f = f0.mul(f0).mul(f0.mul(-2).add(3)), h = GP.G.h1; // waardenruis (GLSL vn/sN)
