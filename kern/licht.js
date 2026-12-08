@@ -164,9 +164,7 @@ function addCel(s, key = '') {
   addLit(s, sky ? 'softSh()' : BK_SH(wall ? '1.0' : 'bkSun'));
   if (!sky) addBake(s, wall ? 'wall' : /^(prop|traffic|farm)/.test(key) ? 'low' : 'surf');
 }
-const MP_KEYS = /^(prop|tree|groen|farm)/; // 90 halve precisie ook op straatmeubilair/bomen/groen/boerderij (main() nagelopen: geen lokale wereld-m)
-const celify = (m, key) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev.call(m, s, r); addCel(s, key || ''); if (MP_KEYS.test(key || '')) H.mp(s); }; if (key) m.customProgramCacheKey = () => key + (PATCH[key] ? pkey(key) : ''); return m; };
-H.celify = celify; // eigen materialen in iso/*.js dezelfde cel-look geven (key = unieke naam)
+// celify / MP_KEYS / shaderrecepten: kern/shaders.js
 // ---------- Aanhaakpunten voor iso/*.js: shader-stukjes aanrijgen ----------
 // H.patchTerrain/patchWall/patchRoof(naam, (shader, materiaal) => …): draait na de eigen aanpassingen en vóór de cel-shading.
 // Laat de #include-regels die je vervangt staan (andere stukjes haken er ook op in). Zelfde naam opnieuw = vervangen.

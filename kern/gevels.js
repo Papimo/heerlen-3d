@@ -131,60 +131,10 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
         gGlass *= 1.0 - hlIn; gGloss *= 1.0 - hlIn;
       }`);
 };
-// kaart op het terrein (+ ondergrond): in iso iets voller/zachter (= canvasfilter saturate 1.25 · contrast 0.85 · brightness 1.06 uit het ontwerp)
-function terrMat(m) {
-  m.customProgramCacheKey = () => 'terr' + pkey('terrain');
-  m.onBeforeCompile = s => {
-    s.uniforms.uIso = U.uIso; // uIso declareert addLit
-    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        if (uIso > 0.5 && ${PATCH.terrain.some(p => p.name === 'ground') ? 'false' : 'true'}) { // eigen grond (iso/ground.js) overschrijft de kleur toch → filter overslaan
-          vec3 c = pow(max(diffuseColor.rgb, 0.0), vec3(1.0 / 2.2));
-          c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.25);
-          c = ((c - 0.5) * 0.85 + 0.5) * 1.06;
-          diffuseColor.rgb = pow(clamp(c, 0.0, 1.0), vec3(2.2));
-        }`);
-    runPatch('terrain', s, m);
-    addLit(s, BK_SH('bkSun'));
-    addBake(s, 'terr');
-    H.mp(s); // 90 halve precisie (kern/basis.js)
-  };
-  return m;
-}
-MAT.roof.onBeforeCompile = s => { isoPal(s, true); runPatch('roof', s, MAT.roof); H.seasonize(s, 'roof'); };
-celify(MAT.roof, 'roof');
-MAT.wall.onBeforeCompile = s => { // ramen: raster per verdieping (3,1 m) op de muur, ±20% brandt; ver weg vervaagd tot gemiddelde gloed
-  s.uniforms.uNight = U.uNight; s.uniforms.uEye = U.uEye;
-  isoPal(s, false);
-  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
-    .replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform float uNight; uniform vec3 uEye;\nfloat h21(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }')
-    .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-      if (uNight > 0.0) {
-        vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
-        highp float u = abs(n.x) > abs(n.z) ? vW.z : vW.x, fy = (vW.y - 1.0) / 3.1; // 90: wereld-m → highp
-        vec2 f = vec2(fract(u / 3.2), fract(fy));
-        float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.8);
-        float lit = step(0.8, h21(vec2(floor(u / 3.2), floor(fy)) + floor(vW.xz / 40.0)));
-        float wr = h21(vec2(floor(u / 3.2), floor(fy)) + floor(vW.xz / 40.0) + 17.3);
-        if (gWin >= 0.0) { win = gWin; lit = step(0.8, gWinR); wr = fract(gWinR * 13.7); } // gevelstijl (design/20): avondramen op het dagraster
-        float fade = smoothstep(700.0, 2200.0, length(vW - uEye));
-        // design/21: gemengd = warm gloeilamp, gebroken wit (LED), tv-blauw, enkele rode/groene gordijnen; helderheid per raam, onderin iets lichter (gordijn)
-        vec3 wc = wr < 0.55 ? vec3(1.0, 0.66, 0.3) : wr < 0.78 ? vec3(1.0, 0.9, 0.72) : wr < 0.9 ? vec3(0.45, 0.62, 1.0) : wr < 0.95 ? vec3(1.0, 0.45, 0.3) : vec3(0.7, 0.95, 0.55);
-        wc *= (0.6 + 0.8 * fract(wr * 7.7)) * mix(1.15, 0.8, gWin >= 0.0 ? 0.5 : f.y); lit = gWin >= 0.0 ? step(0.74, gWinR) : step(0.74, h21(vec2(floor(u / 3.2), floor(fy)) + floor(vW.xz / 40.0)));
-        if (vHl.a < 0.5) gl_FragColor.rgb += wc * mix(win * lit, 0.05, fade) * step(abs(n.y), 0.5) * uNight * 0.6;
-        else if (vHl.a < 1.5) { // pand van een plek (87, was matWall): etalage in de band + avondramen in categoriekleur
-          float fx = fract(u / 4.0), fy2 = (hlHb - 4.0) / 3.1; vec2 g2 = vec2(fract(u / 3.2), fract(fy2));
-          float shop = hlIn * (1.0 - hlLip) * step(0.06, fx) * step(fx, 0.94) * step(0.35, hlHb) * step(hlHb, 3.45);
-          float win2 = (1.0 - hlIn) * step(0.22, g2.x) * step(g2.x, 0.78) * step(0.28, g2.y) * step(g2.y, 0.82);
-          float lit2 = step(0.25, h21(vec2(floor(u / 3.2), floor(fy2)) + floor(vW.xz / 40.0)));
-          vec3 glowC = mix(pow(max(vHl.rgb, 0.0), vec3(1.0 / 2.2)) * 1.9, vec3(1.0, 0.86, 0.62), 0.3);
-          gl_FragColor.rgb += step(abs(n.y), 0.5) * uNight * glowC * (mix(shop, 0.15 * hlIn, fade) * 0.9 + mix(win2 * lit2, 0.12 * (1.0 - hlIn), fade) * 0.85);
-        }
-      }`);
-  runPatch('wall', s, MAT.wall);
-};
-celify(MAT.wall, 'wall');
-for (const m of [MAT.roof, MAT.wall]) { const prev = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { prev.call(m, s, r); addGrow(s); H.mp(s); }; } // 90 halve precisie (kern/basis.js)
+// terrein (+ ondergrond), daken, muren: shaderrecept + stukken in kern/shaders.js (RECIPE terrain/roof/wall)
+function terrMat(m) { return shadeMat(m, 'terrain'); }
+shadeMat(MAT.roof, 'roof');
+shadeMat(MAT.wall, 'wall');
 const C = (...a) => a.map(h => new THREE.Color(h));
 const SKYC = C('#d3e6f2', '#e2b79a', '#1c2640'), SUNC = C('#ffecc8', '#ffb27a', '#aebfff');
 const ZEN = C('#5b9ee6', '#6a6aa8', '#070d22'), ZEN_ISO = C('#78b4ea', '#6a6aa8', '#070d22'); // lucht bovenin (verloop naar de horizon = mistkleur)

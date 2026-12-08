@@ -173,7 +173,7 @@
         c *= 1.0 + uNight * 0.6;
         gl_FragColor = vec4(c, al);
         #ifdef gl_FragColor
-        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z - 25.0); // 25 m naar voren: schijnt door boomkruinen heen // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
+        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z - ${/[?&]pad25\b/.test(location.search) ? '25.0' : '1.0'}); // 1 m naar voren (strepen Bekkerweg: 25 m gaf vegen boven de lijn, zoals routes eerder; ?pad25 = oud, schijnt door boomkruinen) // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
         #endif
         #include <colorspace_fragment>
       }` });

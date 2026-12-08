@@ -87,14 +87,7 @@ function treesFor(c) {
   const L = []; for (let k = 0; k < P.length; k += 3) L.push(P[k], P[k + 1], heightAt(P[k], P[k + 1]), P[k + 2]);
   if (!treeRes) {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    m.onBeforeCompile = sh => { // bijkomende bomen groeien zacht uit de grond (aTA = starttijd per boom) i.p.v. ineens te verschijnen
-      sh.uniforms.uTT = TREE_U.uTT;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTT; attribute float aTA;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          { float k = aTA < 0.0 ? clamp((-aTA - uTT) / 0.30, 0.0, 1.0) : clamp((uTT - aTA) / ${TREE_FADE.toFixed(2)}, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k); transformed *= k; }`); // 105: aTA < 0 = krimpt tot −aTA (kern/tegels.js treeCount, TREE_SHRINK)
-      H.seasonize(sh, 'leaf'); H.leafNrm(sh);
-    };
-    treeRes = { geo: [treeGeo(false), treeGeo(true)], geoLo: [treeGeo(false, true), treeGeo(true, true)], mat: celify(m, 'tree') };
+    treeRes = { geo: [treeGeo(false), treeGeo(true)], geoLo: [treeGeo(false, true), treeGeo(true, true)], mat: shadeMat(m, 'tree') } // RECIPE tree in kern/shaders.js;
   }
   const { geo, geoLo, mat } = treeRes;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
