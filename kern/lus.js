@@ -82,7 +82,7 @@ const shCv = new THREE.Vector3(), shCd = new THREE.Vector3(), SH_SKIP = !QS.has(
 // A3 (v0.16, ?noa3 = oud): ook de schaduw-dieptevariant van elk schaduwwerpend object (zoals WebGLShadowMap.getDepthMaterial hem kiest:
 // customDepthMaterial, anders MeshDepthMaterial met side/map/alphaTest van het materiaal; doel = de schaduwkaart, zelfde kleurruimte) en per
 // nieuw vak meteen zijn eigen objecten (ook tijdens pannen: het vak staat er nog niet/groeit pas), niet pas bij stilstand.
-const PRECOMP = !QS.has('noprecomp') && !H.GPU, A3 = !QS.has('noa3'), pcSeen = new Set(), pcHold = new THREE.Object3D(); let pcBusy = false;
+const PRECOMP = !QS.has('noprecomp') && !H.LITE, A3 = !QS.has('noa3'), pcSeen = new Set(), pcHold = new THREE.Object3D(); let pcBusy = false;
 const pcFlip = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide }, pcDM = new Map();
 function pcDepth(o, m, out) { // proxy met de dieptevariant van o (één per programma-soort)
   const c = o.customDepthMaterial, side = m.shadowSide ?? pcFlip[m.side];
@@ -120,7 +120,7 @@ if (A3) on('chunk', c => setTimeout(() => precompile([c.mesh, c.lo, c.terrain, .
 // Na stilstand tekende three alle werpers in het kader (tot ±16 km² panden + bomen) in één beeld, samen met de scène → de piek bij stoppen.
 // Nu: werpers in ≤ 8 groepen (±0,5 mln driehoeken), één groep per beeld in een tweede schaduw-object (three's eigen schaduwpass via een hulpscène
 // waarvan `children` de groep is; kaart niet wissen tussen de stappen). Klaar → wisselen + bestaande infade. Eerste kaart, rijden, 3D ver weg: oude pad.
-const SHSPREAD = !QS.has('noshspread') && !H.GPU; let SP = null, shSpare = null, shScene = null, shCam = null, shRT = null;
+const SHSPREAD = !QS.has('noshspread') && !H.LITE; let SP = null, shSpare = null, shScene = null, shCam = null, shRT = null;
 function shStep() { // één groep tekenen; true = kaart compleet
   const sp = SP, live = sun.shadow;
   if (!shScene) {

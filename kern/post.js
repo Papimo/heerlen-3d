@@ -33,7 +33,7 @@ function makeTargets() {
 let postOk = null;
 function canPost() {
   if (postOk !== null) return postOk;
-  if (H.GPU) return postOk = false; // proef: nog geen nabewerking
+  if (H.LITE) return postOk = false; // proef (?webgpu/?proefwebgl): nog geen nabewerking
   const gl = renderer.getContext(), hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
   // 84: G-buffer is RGBA8 (geheel getal, exact) → alleen nog half-float voor gloed/MSAA nodig
   postOk = !QS.has('nopost') && renderer.capabilities.isWebGL2 && (G84 ? !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')) : !!gl.getExtension('EXT_color_buffer_float')) && !!hp && hp.precision >= 23;
@@ -102,6 +102,7 @@ function gpuDraw() {
 }
 function draw(fullDraw = true) {
   if (H.GPU) { gpuDraw(); return; }
+  if (H.PROEF) { camera.layers.enable(1); renderer.render(scene, camera); camera.layers.set(0); return; } // = gpuDraw in WebGL: direct naar canvas (MSAA), geen MRT/blit; GPU-ms via mq in mBegin
   if (isoCam() && preScene.length && !zoomOn()) { mq('voor-scène'); for (const fn of preScene) fn(camera); mq(renderer.shadowMap.needsUpdate ? 'kleur+schaduw' : 'kleur'); } // meter: grond-pass e.d. apart
   if (!isoCam() || !canPost() || !useMRT) SC.ok = false;
   if (isoCam() && !canPost()) { camera.layers.enable(1); renderMsaa(); camera.layers.set(0); return; } // bewegende laag (verkeer) direct mee

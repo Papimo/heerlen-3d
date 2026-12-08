@@ -67,6 +67,8 @@
 // three.js r187 = eigen bouw incl. OrbitControls (tools/build-three.cjs); ?three160 = oude r160 + losse OrbitControls (terugschakelen/vergelijken)
 // ?webgpu = proef WebGPURenderer (notes/webgpu.md stap 5): eigen bouw three/webgpu + TSL (tools/build-three-webgpu.cjs); alleen kern + iso-lijst GPU_ISO
 window.H3D_GPU = /[?&]webgpu\b/.test(location.search);
+// ?proefwebgl = eerlijke tegenhanger (stap 5b): gewone WebGLRenderer met precies dezelfde lagen uit als ?webgpu (zelfde GPU_ISO, geen nabewerking, daken/muren alleen groei + basiskleur)
+window.H3D_PROEF = !window.H3D_GPU && /[?&]proefwebgl\b/.test(location.search);
 window.H3D_THREE = H3D_GPU ? 'vendor/three.webgpu.js' : /[?&]three160\b/.test(location.search) ? 'vendor/three-r160.js' : 'vendor/three.js';
 document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.includes('r160') ? '<script src="vendor/OrbitControls.js"><\/script>' : ''));
 </script>
@@ -106,8 +108,8 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
   const bin = !nodefer && /^https?:$/.test(location.protocol) && !/[?&]nobin\b/.test(location.search), PACK = { traffic: 1, transit: 1, spires: 1 }, P = {};
   const nm = src => src.replace(/^data\/|\.js$/g, '');
   window.H3D_WAIT = new Set(); // namen van data die nog onderweg is (iso/ground.js wacht op 'bgt')
-  // ?webgpu: iso-modules met eigen GLSL (ShaderMaterial/onBeforeCompile) overslaan; deze mogen mee
-  const GPU_ISO = new Set(['iso/bridges.js', 'iso/rails.js', 'iso/drive.js']), gpuSkip = src => window.H3D_GPU && src.startsWith('iso/') && !GPU_ISO.has(src);
+  // ?webgpu / ?proefwebgl: iso-modules met eigen GLSL (ShaderMaterial/onBeforeCompile) overslaan; deze mogen mee
+  const GPU_ISO = new Set(['iso/bridges.js', 'iso/rails.js', 'iso/drive.js']), gpuSkip = src => (window.H3D_GPU || window.H3D_PROEF) && src.startsWith('iso/') && !GPU_ISO.has(src);
   window.H3Ds = src => { if (!gpuSkip(src)) document.write('<script src="' + src + '"><\/script>'); }; // = gewone <script src>, behalve bij ?webgpu
   window.H3Dw = (src, wait) => {
     if (gpuSkip(src)) return;

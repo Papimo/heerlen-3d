@@ -35,6 +35,7 @@ const celSteps = key => ['own', 'cel:' + key].concat(MP_KEYS.test(key) ? ['mp'] 
 const shKey = (kind, key) => kind === 'terrain' ? () => 'terr' + pkey('terrain') : key ? () => key + (PATCH[key] ? pkey(key) : '') : null;
 function shadeMat(m, kind, opt = {}) {
   if (H.GPU) return gpuMat(m, kind); // ?webgpu: node-materiaal (TSL) i.p.v. onBeforeCompile
+  if (H.PROEF) return proefMat(m, kind); // ?proefwebgl: zelfde als gpuMat, in GLSL
   const steps = (opt.steps || RECIPE[kind]).map(x => { const i = x.indexOf(':'); return i < 0 ? [SHP[x], ''] : [SHP[x.slice(0, i)], x.slice(i + 1)]; });
   const ctx = { m, own: opt.own, data: opt.data, r: null };
   m.onBeforeCompile = (s, r) => { ctx.r = r; for (const [f, a] of steps) f(s, a, ctx); };
@@ -76,6 +77,23 @@ function gpuMat(m, kind) {
   const c = pal.element(T.int((roof ? T.fract(seed.mul(7.31)) : seed).mul(7.999)));
   n.colorNode = T.mix(c, T.vec3(c.dot(T.vec3(0.3, 0.59, 0.11)).mul(1.1)), un(U.uDim).mul(0.7));
   void B; // nog niet gebruikt (gevelstijlen/bedrijfspanden)
+  return n;
+}
+
+// ?proefwebgl: GLSL-tegenhanger van gpuMat (eerlijke meting): daken/muren nieuw Lambert-materiaal met alleen grow + basiskleur per pand;
+// overige soorten zonder eigen shaderpatches (zoals WebGPU die negeert)
+function proefMat(m, kind) {
+  if (kind !== 'roof' && kind !== 'wall') { m.onBeforeCompile = () => {}; m.customProgramCacheKey = () => 'proef'; return m; }
+  const roof = kind === 'roof', n = new THREE.MeshLambertMaterial({ color: m.color, emissive: m.emissive, flatShading: true, side: m.side, name: kind });
+  n.onBeforeCompile = s => {
+    addGrow(s); Object.assign(s.uniforms, { uPalR: U.uPalR, uPalW: U.uPalW, uDim: U.uDim });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPS;').replace('#include <project_vertex>', '#include <project_vertex>\nvPS = pSeed;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPS; uniform vec3 uPalR[8]; uniform vec3 uPalW[8]; uniform float uDim;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 pc = ${roof ? 'uPalR[int(fract(vPS * 7.31) * 7.999)]' : 'uPalW[int(vPS * 7.999)]'};
+      diffuseColor.rgb = mix(pc, vec3(dot(pc, vec3(0.3, 0.59, 0.11)) * 1.1), uDim * 0.7);`);
+  };
+  n.customProgramCacheKey = () => 'proef' + kind;
   return n;
 }
 

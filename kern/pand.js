@@ -76,7 +76,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.20.5'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.20.6'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -88,12 +88,13 @@ function init() {
       renderer.capabilities = { isWebGL2: true, getMaxAnisotropy: () => renderer.getMaxAnisotropy() }; // kern/lagen.js e.d.
       renderer.init().then(() => { H.gpuReady = true; console.info('heerlen-3d: WebGPU-proef, backend ' + (renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (terugval)')); redraw(); })
         .catch(e => { console.error(e); document.body.classList.add('no-webgl'); });
-    } else renderer = new THREE.WebGLRenderer({ antialias: QS.has('noaa'), powerPreference: 'high-performance' });
+    } else renderer = new THREE.WebGLRenderer({ antialias: QS.has('noaa') || H.PROEF, powerPreference: 'high-performance' }); // ?proefwebgl: canvas-MSAA zoals WebGPURenderer (antialias)
+    if (H.PROEF) console.info('heerlen-3d: proef WebGL (?proefwebgl) = zelfde lagen als ?webgpu');
   } catch (e) { document.body.classList.add('no-webgl'); return; }
   H.renderer = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = H.GPU ? THREE.PCFShadowMap : +THREE.REVISION > 160 ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap; // r187: Basic = ruwe dieptetextuur die softSh (kern/licht.js SHD) zelf filtert; PCF zou een vergelijk-sampler geven
+  renderer.shadowMap.type = H.LITE ? THREE.PCFShadowMap : +THREE.REVISION > 160 ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap; // r187: Basic = ruwe dieptetextuur die softSh (kern/licht.js SHD) zelf filtert; PCF zou een vergelijk-sampler geven
   if (renderer.capabilities.isWebGL2 === undefined) renderer.capabilities.isWebGL2 = true; // r187: alleen nog WebGL2, vlag bestaat niet meer
   renderer.shadowMap.autoUpdate = false; // zie renderlus: alleen bij stilstand + verandering
   renderer.outputColorSpace = THREE.SRGBColorSpace;
