@@ -34,6 +34,7 @@ const MP_KEYS = /^(prop|tree|groen|farm)/; // 90 halve precisie ook op straatmeu
 const celSteps = key => ['own', 'cel:' + key].concat(MP_KEYS.test(key) ? ['mp'] : []);
 const shKey = (kind, key) => kind === 'terrain' ? () => 'terr' + pkey('terrain') : key ? () => key + (PATCH[key] ? pkey(key) : '') : null;
 function shadeMat(m, kind, opt = {}) {
+  if (H.GPU) return gpuMat(m, kind); // ?webgpu: node-materiaal (TSL) i.p.v. onBeforeCompile
   const steps = (opt.steps || RECIPE[kind]).map(x => { const i = x.indexOf(':'); return i < 0 ? [SHP[x], ''] : [SHP[x.slice(0, i)], x.slice(i + 1)]; });
   const ctx = { m, own: opt.own, data: opt.data, r: null };
   m.onBeforeCompile = (s, r) => { ctx.r = r; for (const [f, a] of steps) f(s, a, ctx); };
@@ -44,6 +45,39 @@ function shadeMat(m, kind, opt = {}) {
 const celify = (m, key) => shadeMat(m, 'cel', { own: m.onBeforeCompile, steps: celSteps(key || ''), key: key || '' });
 H.celify = celify; // eigen materialen in iso/*.js dezelfde cel-look geven
 H.SH_RECIPE = RECIPE;
+
+// ---------- WebGPU-proef (?webgpu, notes/webgpu.md stap 5): daken/muren als node-materiaal + TSL ----------
+// Nu: grow (panden groeien + bouwjaar-filter, = GROW_GLSL/addGrow) → positionNode; isoPal alleen basiskleur per pand (palet uPalR/uPalW + uDim) → colorNode.
+// Nog niet: gevelstijlen/ramen/oplichten/seizoenen/cel-licht/bake. Overige soorten: materiaal ongewijzigd (three zet Lambert/Basic zelf om; eigen GLSL valt weg).
+const GPU_TEX = []; // textureLoad-knopen op de pand-textuur; kern/pand.js pandAlloc geeft een nieuwe textuur door
+H.gpuPandTex = t => { for (const n of GPU_TEX) n.value = t; };
+let gpuBlank = null;
+function gpuMat(m, kind) {
+  if (kind !== 'roof' && kind !== 'wall') return m;
+  const T = THREE.TSL, roof = kind === 'roof';
+  const un = o => T.uniform(o.value).onRenderUpdate(() => o.value); // gedeeld {value}-object (GU/U) elk beeld overnemen
+  if (!gpuBlank) { gpuBlank = new THREE.DataTexture(new Float32Array(4 * 3), 1, 3, THREE.RGBAFormat, THREE.FloatType); gpuBlank.needsUpdate = true; }
+  const aP = T.ivec2(T.attribute('aPand', 'vec2').add(0.5)); // texel van het pand (PAND_GLSL pandRead)
+  const ld = row => { const n = T.textureLoad(GU.uPand.value || gpuBlank, aP.add(T.ivec2(0, row))); GPU_TEX.push(n); return n; };
+  const A = ld(0), B = ld(1); // A = (groei-start, voet, seed, bouwjaar), B = (dakopp., hoogte dm, lange as, biz)
+  const gt = un(GU.uGT), gon = un(GU.uGOn), gdur = un(GU.uGDur), era = un(GU.uEra);
+  const p = T.positionLocal, base = A.y, gone = T.vec3(0, -1e5, 0);
+  // growB: uit de grond, klein beetje doorschieten
+  const k = gt.sub(A.x).div(gdur).clamp(0, 1), q = k.sub(1);
+  const grownY = base.add(p.y.sub(base).mul(q.mul(q).mul(q).mul(2.70158).add(q.mul(q).mul(1.70158)).add(1)));
+  const g = T.select(gon.lessThan(0.5), p, T.select(k.lessThanEqual(0), gone, T.vec3(p.x, grownY, p.z)));
+  // bouwjaar-filter: rest krimpt de grond in (licht verspringend per pand)
+  const yr = A.w, ke = era.z.mul(1.5).sub(A.z.mul(0.5)).clamp(0, 1), f = T.float(1).sub(ke.mul(ke).mul(T.float(3).sub(ke.mul(2))));
+  const shrunk = T.select(f.lessThan(0.01), gone, T.vec3(g.x, base.add(g.y.sub(base).mul(f)), g.z));
+  const n = new THREE.MeshLambertNodeMaterial({ color: m.color, emissive: m.emissive, flatShading: true, side: m.side, name: kind });
+  n.positionNode = T.select(era.z.greaterThan(0).and(yr.lessThan(era.x).or(yr.greaterThan(era.y))), shrunk, g);
+  // isoPal (alleen basiskleur): dak = uPalR[fract(seed·7,31)·8], gevel = uPalW[seed·8]; uDim = grijzer
+  const seed = T.varying(A.z), pal = T.uniformArray(roof ? U.uPalR.value : U.uPalW.value, 'color');
+  const c = pal.element(T.int((roof ? T.fract(seed.mul(7.31)) : seed).mul(7.999)));
+  n.colorNode = T.mix(c, T.vec3(c.dot(T.vec3(0.3, 0.59, 0.11)).mul(1.1)), un(U.uDim).mul(0.7));
+  void B; // nog niet gebruikt (gevelstijlen/bedrijfspanden)
+  return n;
+}
 
 // ---------- stukken (ongewijzigd verhuisd uit gevels/oplichten/bossen) ----------
 // kaart op het terrein (+ ondergrond): in iso iets voller/zachter (= canvasfilter saturate 1.25 · contrast 0.85 · brightness 1.06 uit het ontwerp)

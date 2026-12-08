@@ -65,9 +65,12 @@
 
 <script>
 // three.js r187 = eigen bouw incl. OrbitControls (tools/build-three.cjs); ?three160 = oude r160 + losse OrbitControls (terugschakelen/vergelijken)
-window.H3D_THREE = /[?&]three160\b/.test(location.search) ? 'vendor/three-r160.js' : 'vendor/three.js';
+// ?webgpu = proef WebGPURenderer (notes/webgpu.md stap 5): eigen bouw three/webgpu + TSL (tools/build-three-webgpu.cjs); alleen kern + iso-lijst GPU_ISO
+window.H3D_GPU = /[?&]webgpu\b/.test(location.search);
+window.H3D_THREE = H3D_GPU ? 'vendor/three.webgpu.js' : /[?&]three160\b/.test(location.search) ? 'vendor/three-r160.js' : 'vendor/three.js';
 document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.includes('r160') ? '<script src="vendor/OrbitControls.js"><\/script>' : ''));
 </script>
+<script>if (window.H3D_GPU && window.THREE) { THREE.ShaderChunk = new Proxy({}, { get: (o, k) => k in o ? o[k] : '' }); THREE.ShaderLib = { shadow: { fragmentShader: '' } }; } // GLSL-patches in kern/basis.js lopen dan leeg</script>
 <script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"><\/script><script src="vendor/OrbitControls.js"><\/script>')</script>
 <script src="kern/basis.js"></script>
 <script src="kern/pand.js"></script>
@@ -103,7 +106,11 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
   const bin = !nodefer && /^https?:$/.test(location.protocol) && !/[?&]nobin\b/.test(location.search), PACK = { traffic: 1, transit: 1, spires: 1 }, P = {};
   const nm = src => src.replace(/^data\/|\.js$/g, '');
   window.H3D_WAIT = new Set(); // namen van data die nog onderweg is (iso/ground.js wacht op 'bgt')
+  // ?webgpu: iso-modules met eigen GLSL (ShaderMaterial/onBeforeCompile) overslaan; deze mogen mee
+  const GPU_ISO = new Set(['iso/bridges.js', 'iso/rails.js', 'iso/drive.js']), gpuSkip = src => window.H3D_GPU && src.startsWith('iso/') && !GPU_ISO.has(src);
+  window.H3Ds = src => { if (!gpuSkip(src)) document.write('<script src="' + src + '"><\/script>'); }; // = gewone <script src>, behalve bij ?webgpu
   window.H3Dw = (src, wait) => {
+    if (gpuSkip(src)) return;
     if (nodefer) { document.write('<script src="' + src + '"' + (src.startsWith('data/') ? ' onerror="this.remove()"' : '') + '><\/script>'); return; }
     Q.push(src); if (wait) window.H3D_WAIT.add(wait);
     if (bin) { // online: download start nu (parallel aan het eerste beeld); uitvoeren blijft in volgorde (H3Dgo)
@@ -133,15 +140,15 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
 <script>H3Dw("data/transit.js")</script>
 <script>H3Dw("data/spires.js")</script>
 <script>H3Dw("data/mijn.js")</script>
-<script src="iso/bridges.js"></script>
-<script src="iso/rails.js"></script>
-<script src="iso/ground.js"></script>
-<script src="iso/diorama.js"></script>
-<script src="iso/sky.js"></script>
+<script>H3Ds("iso/bridges.js")</script>
+<script>H3Ds("iso/rails.js")</script>
+<script>H3Ds("iso/ground.js")</script>
+<script>H3Ds("iso/diorama.js")</script>
+<script>H3Ds("iso/sky.js")</script>
 <script>H3Dw("iso/props.js")</script>
-<script src="iso/farm.js"></script>
+<script>H3Ds("iso/farm.js")</script>
 <script>H3Dw("iso/traffic.js")</script>
-<script src="iso/models.js"></script>
+<script>H3Ds("iso/models.js")</script>
 <script>H3Dw("iso/spires.js")</script>
 <script>H3Dw("iso/nacht.js")</script>
 <script>H3Dw("iso/straat.js")</script>
@@ -153,15 +160,15 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
 <script>H3Dw("iso/stijl.js")</script>
 <script>H3Dw("iso/pen.js")</script>
 <script>H3Dw("iso/foto.js")</script>
-<script src="iso/daken.js"></script>
-<script src="iso/dakdetail.js"></script>
-<script src="iso/woning.js"></script>
-<script src="iso/bake.js"></script>
-<script src="iso/laden.js"></script>
-<script src="iso/drive.js"></script>
-<script src="iso/wandel.js"></script>
-<script src="iso/tegelkaart.js"></script>
-<script src="iso/bench.js"></script>
+<script>H3Ds("iso/daken.js")</script>
+<script>H3Ds("iso/dakdetail.js")</script>
+<script>H3Ds("iso/woning.js")</script>
+<script>H3Ds("iso/bake.js")</script>
+<script>H3Ds("iso/laden.js")</script>
+<script>H3Ds("iso/drive.js")</script>
+<script>H3Ds("iso/wandel.js")</script>
+<script>H3Ds("iso/tegelkaart.js")</script>
+<script>H3Ds("iso/bench.js")</script>
 <script>H3Dgo()</script>
 <script>if (/^https?:$/.test(location.protocol) && "serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register("sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !window.h3dSwR) { window.h3dSwR = 1; location.reload(); } }); } // tweede bezoek uit cache (alleen online); nieuwe versie gepubliceerd → één keer herladen, anders zag je eerst de oude</script>
 </body>

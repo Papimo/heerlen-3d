@@ -133,8 +133,8 @@ vHk = (uBiz.y < 0.5 || uGOn < 0.5) ? 1.0 : clamp((uGT - pGrow - uGDur) / ${BIZ_F
 };
 // terrein (+ ondergrond), daken, muren: shaderrecept + stukken in kern/shaders.js (RECIPE terrain/roof/wall)
 function terrMat(m) { return shadeMat(m, 'terrain'); }
-shadeMat(MAT.roof, 'roof');
-shadeMat(MAT.wall, 'wall');
+MAT.roof = shadeMat(MAT.roof, 'roof'); // ?webgpu: nieuw node-materiaal (kern/shaders.js gpuMat)
+MAT.wall = shadeMat(MAT.wall, 'wall');
 const C = (...a) => a.map(h => new THREE.Color(h));
 const SKYC = C('#d3e6f2', '#e2b79a', '#1c2640'), SUNC = C('#ffecc8', '#ffb27a', '#aebfff');
 const ZEN = C('#5b9ee6', '#6a6aa8', '#070d22'), ZEN_ISO = C('#78b4ea', '#6a6aa8', '#070d22'); // lucht bovenin (verloop naar de horizon = mistkleur)

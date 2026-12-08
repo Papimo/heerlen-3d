@@ -18,12 +18,13 @@ function pandAlloc(n) { // n pand-rijen reserveren → eerste pand-rij; te klein
     const t = new THREE.DataTexture(d, PW, rows * 3, THREE.RGBAFormat, THREE.FloatType);
     t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
     if (PAND.tex) PAND.tex.dispose();
-    PAND.tex = t; PAND.data = d; PAND.rows = rows; PAND.fresh = true; GU.uPand.value = t;
+    PAND.tex = t; PAND.data = d; PAND.rows = rows; PAND.fresh = true; GU.uPand.value = t; H.gpuPandTex?.(t); // ?webgpu: TSL-knopen (kern/shaders.js gpuMat)
   }
   return r0;
 }
 function pandPush(r0, n) { // pand-rijen r0…r0+n naar de GPU (alleen dat stuk; een nieuwe textuur gaat vanzelf in zijn geheel)
   if (PAND.fresh || !renderer) { PAND.fresh = false; return; }
+  if (H.GPU) { PAND.tex.needsUpdate = true; return; } // proef: hele textuur opnieuw (copyTextureToTexture vóór init/zonder upload faalt)
   const src = new THREE.DataTexture(PAND.data.subarray(r0 * 3 * PW * 4, (r0 + n) * 3 * PW * 4), PW, n * 3, THREE.RGBAFormat, THREE.FloatType);
   if (+THREE.REVISION > 160) renderer.copyTextureToTexture(src, PAND.tex, null, new THREE.Vector2(0, r0 * 3)); else renderer.copyTextureToTexture(new THREE.Vector2(0, r0 * 3), src, PAND.tex); src.dispose();
 }
@@ -75,24 +76,29 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const BUILD = 'anime-1 licht randje, daken op bouwjaar, middag zacht, bolle bomen (2026-11-09)', DBG_U = { value: new THREE.Vector2(1, 1) }; // ?gpu: versie zichtbaar + schakelaars omlijning (x = vlaklijnen, y = dieptelijnen)
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.20.4'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.20.5'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
 function init() {
   const el = document.getElementById('view');
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: QS.has('noaa'), powerPreference: 'high-performance' });
+    if (H.GPU) { // proef: WebGPURenderer (valt zelf terug op WebGL2; ?webgpu&webgl2 = die terugval forceren). Tekenen pas na init (kern/post.js gpuDraw)
+      renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: QS.has('webgl2'), trackTimestamp: true });
+      renderer.capabilities = { isWebGL2: true, getMaxAnisotropy: () => renderer.getMaxAnisotropy() }; // kern/lagen.js e.d.
+      renderer.init().then(() => { H.gpuReady = true; console.info('heerlen-3d: WebGPU-proef, backend ' + (renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (terugval)')); redraw(); })
+        .catch(e => { console.error(e); document.body.classList.add('no-webgl'); });
+    } else renderer = new THREE.WebGLRenderer({ antialias: QS.has('noaa'), powerPreference: 'high-performance' });
   } catch (e) { document.body.classList.add('no-webgl'); return; }
   H.renderer = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = +THREE.REVISION > 160 ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap; // r187: Basic = ruwe dieptetextuur die softSh (kern/licht.js SHD) zelf filtert; PCF zou een vergelijk-sampler geven
+  renderer.shadowMap.type = H.GPU ? THREE.PCFShadowMap : +THREE.REVISION > 160 ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap; // r187: Basic = ruwe dieptetextuur die softSh (kern/licht.js SHD) zelf filtert; PCF zou een vergelijk-sampler geven
   if (renderer.capabilities.isWebGL2 === undefined) renderer.capabilities.isWebGL2 = true; // r187: alleen nog WebGL2, vlag bestaat niet meer
   renderer.shadowMap.autoUpdate = false; // zie renderlus: alleen bij stilstand + verandering
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   el.appendChild(renderer.domElement);
-  if (QS.has('gpu')) setTimeout(() => { // diagnose (telefoonstrepen): GPU + precisie + schakelaars; na init (zon bestaat dan)
+  if (QS.has('gpu') && !H.GPU) setTimeout(() => { // diagnose (telefoonstrepen): GPU + precisie + schakelaars; na init (zon bestaat dan)
     const gl = renderer.getContext(), di = gl.getExtension('WEBGL_debug_renderer_info'), pf = (s, t) => { const p = gl.getShaderPrecisionFormat(s, t); return p ? p.precision + '/' + p.rangeMax : '-'; };
     const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:4px;top:35vh;z-index:999;background:#fffe;font:12px monospace;padding:6px;max-width:94vw;border:1px solid #888';
     const pre = document.createElement('pre'); pre.style.cssText = 'margin:0 0 6px;white-space:pre-wrap';
@@ -132,6 +138,7 @@ function init() {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.6;
+  if (H.GPU) sun.shadow.autoUpdate = false; // zelfde als WebGL (alleen bij stilstand): gpuDraw zet needsUpdate
   scene.add(sun, sun.target);
 
   controls = new THREE.OrbitControls(camera, renderer.domElement);

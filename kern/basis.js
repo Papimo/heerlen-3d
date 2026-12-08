@@ -5,7 +5,8 @@
 const H = { chunks: new Map(), listeners: {} };
 const H3D = H; // ui.js, labels.js, iso/*.js en data/*.js lezen H3D
 // three r187 (vendor/three.js) ↔ r160 (?three160, vendor/three-r160.js): MRT-doel met n texturen, altijd via .textures[i]
-H.threeSrc = window.H3D_THREE; // iso/ground.js worker laadt dezelfde three
+H.GPU = !!window.H3D_GPU; // ?webgpu = proef WebGPURenderer (notes/webgpu.md stap 5)
+H.threeSrc = H.GPU ? 'vendor/three.js' : window.H3D_THREE; // iso/ground.js worker laadt dezelfde three (WebGPU-bouw: worker rekent alleen, gewone three)
 H.mrt = (w, h, n, o) => THREE.WebGLMultipleRenderTargets ? new THREE.WebGLMultipleRenderTargets(w, h, n, o) : new THREE.WebGLRenderTarget(w, h, Object.assign({}, o, { count: n }));
 if (THREE.WebGLMultipleRenderTargets && !('textures' in THREE.WebGLMultipleRenderTargets.prototype)) Object.defineProperty(THREE.WebGLMultipleRenderTargets.prototype, 'textures', { get() { return this.texture; } });
 const on = (ev, fn) => (H.listeners[ev] ||= []).push(fn);

@@ -33,6 +33,7 @@ function makeTargets() {
 let postOk = null;
 function canPost() {
   if (postOk !== null) return postOk;
+  if (H.GPU) return postOk = false; // proef: nog geen nabewerking
   const gl = renderer.getContext(), hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
   // 84: G-buffer is RGBA8 (geheel getal, exact) → alleen nog half-float voor gloed/MSAA nodig
   postOk = !QS.has('nopost') && renderer.capabilities.isWebGL2 && (G84 ? !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')) : !!gl.getExtension('EXT_color_buffer_float')) && !!hp && hp.precision >= 23;
@@ -92,7 +93,15 @@ function makeGlow() {
   pq.material = post; post.uniforms.tGlow.value = rtG1.texture; glowHave = true;
   post.uniforms.uGlowK.value = GLOWK * (1 - 0.6 * U.uNight.value) * (driveCam ? 0.5 : 1); // gloed: was vast 4,0 (gebruiker: te veel, vooral op ramen); avond/nacht en rijden minder. ?glow=4 = oud
 }
+// WebGPU-proef (?webgpu): scène direct naar het scherm, geen nabewerking/omlijning/scroll-hergebruik. GPU-tijd via timestamp-queries (meter P)
+function gpuDraw() {
+  if (!H.gpuReady) return; // renderer.init() loopt nog (kern/pand.js); daarna redraw()
+  if (renderer.shadowMap.needsUpdate) { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = false; }
+  camera.layers.enable(1); renderer.render(scene, camera); camera.layers.set(0);
+  if (M.on) { const fr = M.fr; renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER).then(ms => { ms ??= renderer.info.render.timestamp; if (ms > 0) { M.gpu.webgpu = (M.gpu.webgpu || 0) + ms; M.gpuF.add(fr); } }).catch(() => {}); }
+}
 function draw(fullDraw = true) {
+  if (H.GPU) { gpuDraw(); return; }
   if (isoCam() && preScene.length && !zoomOn()) { mq('voor-scène'); for (const fn of preScene) fn(camera); mq(renderer.shadowMap.needsUpdate ? 'kleur+schaduw' : 'kleur'); } // meter: grond-pass e.d. apart
   if (!isoCam() || !canPost() || !useMRT) SC.ok = false;
   if (isoCam() && !canPost()) { camera.layers.enable(1); renderMsaa(); camera.layers.set(0); return; } // bewegende laag (verkeer) direct mee
