@@ -115,13 +115,120 @@ function treesFor(c) {
         const im = new THREE.InstancedMesh(gHi, mat, sel.length);
         sel.forEach((i, n) => { im.setMatrixAt(n, ms[i]); im.setColorAt(n, cs[i]); });
         im.name = 'bos'; im.computeBoundingSphere(); im.receiveShadow = true; im.full = sel.length; im.geoHi = gHi; im.geoLo = gLo; im.aTA = aTA; im.count = 0; // updateDetail zet de dichtheid (en laat ze groeien)
-        im.visible = !!layerOn.bomen; scene.add(H.freeze(im)); (layerObjs.bomen ||= []).push(im); c.trees.push(im);
+        im.visible = !!layerOn.bomen; H.vakAdd(c, H.freeze(im)); (layerObjs.bomen ||= []).push(im); c.trees.push(im);
         H.treesDry?.(im); // geen bomen in water (iso/ground.js watermasker)
+        H.cullAdd?.(im); // B4: compute-uitdunnen + indirect
       }
     }
   }
   lastLod = 0; // dichtheid meteen naar afstand zetten
 }
+
+// ---------- B4: bomen/props op de GPU uitdunnen (compute) + LoD per exemplaar + indirect tekenen ----------
+// H.cullAdd(im) (InstancedMesh uit kern/bossen.js, iso/props.js, iso/farm.js, iso/groen.js): de bron blijft zoals hij was (count, geoHi/geoLo/geoMid,
+// aTA-groeien, treesDry, seizoenskleur → alles blijft in de bron-arrays), maar tekent alleen nog in de schaduwkaart (laag CULL_L; sun.shadow.camera ziet
+// laag 0 + CULL_L, kern/pand.js). In beeld tekenen twee kinderen (hoog/laag, laag 0, geen schaduw) met drawIndirect: per camera (scene.onBeforeRender →
+// H.cullPre; niet de schaduwcamera, wel bake-camera's) zet één compute per bron de zichtbare exemplaren (frustum, schaal > 0, index < count) compact in
+// hun buffers en telt ze (atomicAdd in de indirect-buffer). LoD: iso (ortho) = keuze van de bron (geometry === geoLo, zoals 105 zonder ploppen);
+// perspectief = per exemplaar op afstand, met ±10% gespikkelde band (geen harde rand). Teller vóór elke compute op 0 via queue.writeBuffer.
+// Alleen WebGPU-backend (H.CMP); ?nocull = oud. Instanced geometrie-attributen (aTA) gaan mee (itemSize 1/2/4).
+const CULL = !QS.has('nocull'), CULLS = new Set(), CULL_L = 3; H.CULL_L = CULL_L;
+let CU = null, cullCamV = 0; const cullCamK = new Float64Array(33), cullFr = new THREE.Frustum(), cullPM = new THREE.Matrix4();
+const cullTY = [null, 'float', 'vec2', null, 'vec4'];
+function cullU() { const T = THREE.TSL; return CU ||= { pl: [0, 1, 2, 3, 4, 5].map(() => T.uniform(new THREE.Vector4())), cam: T.uniform(new THREE.Vector3()), dLo: T.uniform(1e9) }; }
+H.cullAdd = im => {
+  if (!CULL || !H.gpuReady || !H.CMP || !im?.isInstancedMesh || im.userData.cull || Array.isArray(im.material)) return im;
+  const n = im.instanceMatrix.count, g0 = im.geometry; if (!n) return im;
+  const iA = []; for (const k in g0.attributes) { const a = g0.attributes[k]; if (a.isInstancedBufferAttribute) { if (!cullTY[a.itemSize] || a.count < n) return im; iA.push(k); } }
+  const T = THREE.TSL, U = cullU(), SIA = THREE.StorageInstancedBufferAttribute;
+  const S = { im, n, iA, srcA: iA.map(k => g0.attributes[k]), hasC: !!im.instanceColor, wrap: new Map(), k: null, vA: iA.map(() => -1), vM: -1, vC: -1 };
+  S.sM = new SIA(new Float32Array(n * 16), 16); S.sC = S.hasC ? new SIA(new Float32Array(n * 4), 4) : null;
+  S.sA = S.srcA.map(a => new SIA(new Float32Array(n * a.itemSize), a.itemSize));
+  S.ind = new THREE.IndirectStorageBufferAttribute(new Uint32Array(10), 1);
+  S.out = [0, 1].map(() => ({ m: new SIA(new Float32Array(n * 16), 16), c: S.hasC ? new SIA(new Float32Array(n * 3), 3) : null, a: S.srcA.map(a => new SIA(new Float32Array(n * a.itemSize), a.itemSize)) }));
+  S.uN = T.uniform(0, 'uint'); S.uMode = T.uniform(0, 'uint'); S.uW = T.uniform(new THREE.Matrix4()); S.uB = T.uniform(new THREE.Vector4(0, 0.5, 0, 1));
+  const sM = T.storage(S.sM, 'mat4', n).toReadOnly(), sC = S.hasC ? T.storage(S.sC, 'vec4', n).toReadOnly() : null, sA = S.sA.map(a => T.storage(a, cullTY[a.itemSize], n).toReadOnly());
+  const cnt = T.storage(S.ind, 'uint', 10).toAtomic();
+  const oM = S.out.map(o => T.storage(o.m, 'mat4', n)), oC = S.out.map(o => o.c ? T.storage(o.c, 'vec3', n) : null), oA = S.out.map(o => o.a.map(a => T.storage(a, cullTY[a.itemSize], n)));
+  const put = (j, i, M) => { const s = T.atomicAdd(cnt.element(j * 5 + 1), T.uint(1)); oM[j].element(s).assign(M); if (oC[j]) oC[j].element(s).assign(sC.element(i).xyz); oA[j].forEach((o, q) => o.element(s).assign(sA[q].element(i))); };
+  S.node = T.Fn(() => {
+    const i = T.instanceIndex;
+    T.If(i.lessThan(S.uN), () => {
+      const M = sM.element(i).toVar(), W = S.uW.mul(M).toVar(), B = S.uB;
+      const p = W.mul(T.vec4(B.xyz, 1)).xyz.toVar();
+      const sx = W.mul(T.vec4(1, 0, 0, 0)).xyz.length(), sy = W.mul(T.vec4(0, 1, 0, 0)).xyz.length(), sz = W.mul(T.vec4(0, 0, 1, 0)).xyz.length();
+      const r = T.max(sx, T.max(sy, sz)).mul(B.w).toVar();
+      const vis = U.pl.reduce((acc, P) => acc.and(T.dot(P.xyz, p).add(P.w).greaterThanEqual(r.negate())), r.greaterThan(1e-4));
+      T.If(vis, () => {
+        const h = T.fract(T.sin(T.float(i).mul(12.9898)).mul(43758.5453)), d = p.sub(U.cam).length();
+        const lo = S.uMode.equal(T.uint(2)).or(S.uMode.equal(T.uint(0)).and(d.greaterThan(U.dLo.mul(h.mul(0.2).add(0.9)))));
+        T.If(lo, () => put(1, i, M)).Else(() => put(0, i, M));
+      });
+    });
+  })().compute(n);
+  S.p = [0, 1].map(j => { const p = new THREE.InstancedMesh(g0, im.material, n); p.instanceMatrix = S.out[j].m; if (S.hasC) p.instanceColor = S.out[j].c;
+    p.frustumCulled = false; p.castShadow = false; p.receiveShadow = im.receiveShadow; p.name = (im.name || 'inst') + (j ? ' laag' : ' hoog'); p.matrixAutoUpdate = false; p.userData.cullProxy = true; im.add(p); return p; }); // altijd zichtbaar (lege teller = niets); B3-bundels zien kleinkinderen niet veranderen
+  im.layers.set(CULL_L); im.userData.cull = S; CULLS.add(S);
+  cullDirty(im); // B3: kinderen erbij → opnieuw opnemen
+  im.addEventListener('dispose', () => cullDrop(S));
+  return im;
+};
+const cullDirty = im => { for (let o = im.parent; o; o = o.parent) if (o.isBundleGroup) o.needsUpdate = true; };
+const CULL_KEY = new THREE.BufferAttribute(new Float32Array(1), 1); // ongebruikt attribuut: three's programmasleutel = materiaal + attribuutnamen → anders deelt de proxy de shader van de bron (instanceMatrix als vertex-attribuut i.p.v. opslag)
+function cullWrap(S, g, j) { // eigen omhulsel per basisgeometrie (gedeelde buffers) met de uitvoer-attributen + indirect (j = 0 hoog, 1 laag)
+  const key = g.id * 2 + j; let w = S.wrap.get(key); if (w) return w;
+  w = new THREE.BufferGeometry();
+  for (const k in g.attributes) if (!S.iA.includes(k)) w.setAttribute(k, g.attributes[k]);
+  S.iA.forEach((k, q) => w.setAttribute(k, S.out[j].a[q])); w.setAttribute('cullP', CULL_KEY); if (g.index) w.setIndex(g.index);
+  if (!g.boundingSphere) g.computeBoundingSphere(); w.boundingSphere = g.boundingSphere;
+  w.setIndirect(S.ind, j * 20); w.userData.n = g.index ? g.index.count : g.attributes.position.count; S.wrap.set(key, w); return w;
+}
+function cullDrop(S) {
+  if (!CULLS.delete(S)) return;
+  for (const w of S.wrap.values()) { w.index = null; for (const k of Object.keys(w.attributes)) if (!S.iA.includes(k)) w.deleteAttribute(k); w.dispose(); } // gedeelde buffers (ook cullP) blijven
+  for (const p of S.p) { p.parent?.remove(p); p.dispose(); }
+  S.node.dispose?.(); S.wrap.clear();
+}
+const cullVis = o => { for (; o; o = o.parent) { if (!o.visible) return false; if (o.isScene) return true; } return false; };
+H.cullPre = cam => {
+  if (!CULLS.size || !renderer || cam === sun.shadow.camera) return;
+  const e1 = cam.matrixWorld.elements, e2 = cam.projectionMatrix.elements; let same = cullCamK[32] === cam.id;
+  for (let k = 0; k < 16; k++) { if (cullCamK[k] !== e1[k] || cullCamK[16 + k] !== e2[k]) same = false; cullCamK[k] = e1[k]; cullCamK[16 + k] = e2[k]; }
+  cullCamK[32] = cam.id;
+  const U = cullU();
+  if (!same) {
+    cullCamV++;
+    cullPM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); cullFr.setFromProjectionMatrix(cullPM, cam.coordinateSystem, cam.reversedDepth);
+    cullFr.planes.forEach((P, k) => U.pl[k].value.set(P.normal.x, P.normal.y, P.normal.z, P.constant));
+    U.cam.value.setFromMatrixPosition(cam.matrixWorld); renderer.getDrawingBufferSize(dbs);
+    U.dLo.value = cam.isOrthographicCamera ? 1e9 : dbs.y / (2 * TAN21 * TREE_LO_PPM) / Math.max(1e-3, lens());
+  }
+  const bk = renderer.backend, list = [];
+  for (const S of CULLS) {
+    const im = S.im; if (!cullVis(im)) continue;
+    const gLo = im.geoLo && im.geoLo !== (im.geoHi || im.geometry) ? im.geoLo : null, lo = !!gLo && im.geometry === gLo, gHi = lo ? (im.geoHi || im.geometry) : im.geometry;
+    const mode = !gLo ? 1 : cam.isOrthographicCamera ? (lo ? 2 : 1) : 0;
+    const w0 = cullWrap(S, gHi, 0), w1 = gLo ? cullWrap(S, gLo, 1) : null, P = S.p;
+    let ch = false;
+    if (P[0].geometry !== w0) { P[0].geometry = w0; ch = true; } if (P[1].visible !== !!w1) { P[1].visible = !!w1; ch = true; } if (w1 && P[1].geometry !== w1) { P[1].geometry = w1; ch = true; }
+    for (const p of P) { if (p.material !== im.material) { p.material = im.material; ch = true; } if (p.receiveShadow !== im.receiveShadow) { p.receiveShadow = im.receiveShadow; ch = true; } }
+    if (ch) cullDirty(im);
+    // bron-arrays → opslag (alleen na een wijziging: treesDry, seizoen, aTA-groeien)
+    if (S.vM !== im.instanceMatrix.version) { S.vM = im.instanceMatrix.version; S.sM.array.set(im.instanceMatrix.array.subarray(0, S.n * 16)); S.sM.needsUpdate = true; }
+    if (S.hasC && S.vC !== im.instanceColor.version) { S.vC = im.instanceColor.version; const a = im.instanceColor.array, b = S.sC.array; for (let k = 0; k < S.n; k++) { b[k * 4] = a[k * 3]; b[k * 4 + 1] = a[k * 3 + 1]; b[k * 4 + 2] = a[k * 3 + 2]; } S.sC.needsUpdate = true; }
+    S.srcA.forEach((a, q) => { if (S.vA[q] !== a.version) { S.vA[q] = a.version; S.sA[q].array.set(a.array.subarray(0, S.n * a.itemSize)); S.sA[q].needsUpdate = true; } });
+    const cn = Math.min(im.count, S.n), key = cullCamV + ':' + cn + ':' + mode + ':' + gHi.id + ':' + S.vM + ':' + S.vC + ':' + S.vA.join(',');
+    if (key === S.k) continue; S.k = key;
+    const bs = gHi.boundingSphere, rl = gLo?.boundingSphere?.radius || 0;
+    S.uB.value.set(bs.center.x, bs.center.y, bs.center.z, Math.max(bs.radius, rl)); S.uW.value.copy(im.matrixWorld);
+    S.uN.value = cn; S.uMode.value = mode;
+    const A = S.ind.array; A[0] = w0.userData.n; A[5] = w1 ? w1.userData.n : 0; A[1] = A[6] = 0;
+    const gb = bk.get(S.ind).buffer; if (gb) bk.device.queue.writeBuffer(gb, 0, A); // teller op 0 (vóór de compute in de wachtrij)
+    list.push(S.node);
+  }
+  if (list.length) renderer.compute(list);
+};
+H.culls = () => CULLS; // console/?bench
 
 // ---------- Plekken (OSM) ----------
 H.places = []; let poisRaw = null;

@@ -701,6 +701,10 @@
   // ---------- vector-'canvas': deel van CanvasRenderingContext2D, uitvoer = driehoeken in Buf ----------
   const DASH = { '3,6': [4, 9, 3], '3,9': [5, 12, 3], '0.3,0.55': [6, 0.85, 0.3], '0.27,0.38': [7, 0.65, 0.27], '1,3': [22, 4, 1] }; // [soort, periode, aan] (zelfde tabel in GMAT; 8–21 = velden, 23 = ZOAB-korrel)
   const COL = new Map();
+  // B6b (v0.24): lijnen als segmenten; linten (breedte, ronde kappen/hoeken, minPx) maakt de GPU (GMAT vertex + fragment) i.p.v. waaiers op de CPU.
+  // Per segment 4 hoekpunten: position = eigen eindpunt, aS = ander eindpunt, aO = (kant, eind) ±1, aU = u aan het begin, aK.y = fijn|palet + 4·(1 + 2·kapA + 8·kapB)
+  // (kapA: 0 plat · 1 rond · 2 knik = schijf om het beginpunt overslaan, die tekent het vorige segment; kapB: 0 plat · 1 rond/knik). ?lintoud = oude CPU-linten.
+  const LGPU = typeof location === 'undefined' || !/[?&]lintoud\b/.test(location.search);
   function rgba(s, ga) {
     let c = COL.get(s);
     if (!c) {
@@ -715,18 +719,19 @@
   // hoekpunt: xy (f32, m t.o.v. origin) · aC kleur sRGB + alfa · aK [soort, fijn, halve breedte dm, minPx·20] · aO richting (i8) · aU afstand langs de lijn (cm)
   function Buf() {
     let cap = 1 << 16, icap = 1 << 17, n = 0, ni = 0;
-    let P = new Float32Array(cap * 2), C = new Uint8Array(cap * 4), K = new Uint8Array(cap * 4), O = new Int8Array(cap * 2), U = new Uint16Array(cap), I = new Uint32Array(icap);
+    let P = new Float32Array(cap * 2), C = new Uint8Array(cap * 4), K = new Uint8Array(cap * 4), O = new Int8Array(cap * 2), U = new Uint16Array(cap), I = new Uint32Array(icap), S = LGPU ? new Float32Array(cap * 2) : null;
     const g = (A, k, m) => { const b = new A.constructor(m * k); b.set(A); return b; };
     return {
       get n() { return n; },
-      v(x, y, s, ox, oy, u) {
-        if (n === cap) { cap *= 2; P = g(P, 2, cap); C = g(C, 4, cap); K = g(K, 4, cap); O = g(O, 2, cap); U = g(U, 1, cap); }
+      v(x, y, s, ox, oy, u, sx, sy) {
+        if (n === cap) { cap *= 2; P = g(P, 2, cap); C = g(C, 4, cap); K = g(K, 4, cap); O = g(O, 2, cap); U = g(U, 1, cap); if (S) S = g(S, 2, cap); }
+        if (S && sx !== undefined) { S[2 * n] = sx; S[2 * n + 1] = sy; }
         P[2 * n] = x; P[2 * n + 1] = y; C.set(s.c, 4 * n);
         K[4 * n] = s.k; K[4 * n + 1] = s.f; K[4 * n + 2] = s.hw; K[4 * n + 3] = s.mp;
         O[2 * n] = Math.round(ox * 127); O[2 * n + 1] = Math.round(oy * 127); U[n] = u; return n++;
       },
       t(a, b, c) { if (ni + 3 > icap) { icap *= 2; I = g(I, 1, icap); } I[ni++] = a; I[ni++] = b; I[ni++] = c; },
-      out: () => ({ P: P.slice(0, 2 * n), C: C.slice(0, 4 * n), K: K.slice(0, 4 * n), O: O.slice(0, 2 * n), U: U.slice(0, n), I: I.slice(0, ni), n, ni }),
+      out: () => ({ P: P.slice(0, 2 * n), C: C.slice(0, 4 * n), K: K.slice(0, 4 * n), O: O.slice(0, 2 * n), U: U.slice(0, n), I: I.slice(0, ni), S: S ? S.slice(0, 2 * n) : null, n, ni }),
     };
   }
   const pip = (px, py, a) => { let ins = false; for (let i = 0, j = a.length - 2; i < a.length; j = i, i += 2) { const yi = a[i + 1], yj = a[j + 1]; if ((yi > py) !== (yj > py) && px < (a[j] - a[i]) * (py - yi) / (yj - yi) + a[i]) ins = !ins; } return ins; };
@@ -770,6 +775,18 @@
         const k = Math.max(1, Math.ceil(Math.abs(da) / (Math.PI / 8))), c0 = B.v(cx, cy, s, 0, 0, uu); let prev = -1;
         for (let i = 0; i <= k; i++) { const an = a0 + da * i / k, ox = Math.cos(an), oy = Math.sin(an), v = B.v(cx + ox * hw, cy + oy * hw, s, ox, oy, uu); if (prev >= 0) B.t(c0, prev, v); prev = v; }
       };
+      if (LGPU) { // B6b: alleen segmenten, GMAT maakt het lint
+        let u = 0, have = false;
+        for (let i = 0; i < m; i++) {
+          const q = (i + 1) % n, ax = a[2 * i], ay = a[2 * i + 1], bx = a[2 * q], by = a[2 * q + 1], L = Math.hypot(bx - ax, by - ay); if (L < 1e-6) continue;
+          const kA = have || closed ? 2 : round && !(x.noCap & 1) ? 1 : 0, kB = i < m - 1 || closed || (round && !(x.noCap & 2)) ? 1 : 0;
+          const sg = { c: s.c, k: s.k, f: s.f + 4 * (1 + 2 * kA + 8 * kB), hw: s.hw, mp: s.mp }, uu = ucm(u, per ? Math.floor(u / per) * per : 0);
+          const v0 = B.v(ax, ay, sg, 1, -1, uu, bx, by), v1 = B.v(ax, ay, sg, -1, -1, uu, bx, by), v2 = B.v(bx, by, sg, 1, 1, uu, ax, ay), v3 = B.v(bx, by, sg, -1, 1, uu, ax, ay);
+          B.t(v0, v1, v2); B.t(v2, v1, v3);
+          u += L; have = true;
+        }
+        return;
+      }
       let u = 0, pdx = 0, pdy = 0, pb = 0, fdx = 0, fdy = 0, have = false;
       const join = (px, py, dx, dy, uu) => {
         const cr = pdx * dy - pdy * dx, an = Math.atan2(cr, pdx * dx + pdy * dy); if (Math.abs(an) < 1e-3) return;
@@ -835,11 +852,22 @@
     const uTpm = un(GT.uTpm), uCl = un(GT.uCl), uRgK = un(GT.uRgK), uSeason = un(GT.uSeason);
     const aC = T.attribute('aC', 'vec4'), aK = T.attribute('aK', 'vec4'), aO = T.attribute('aO', 'vec2'), aU = T.attribute('aU', 'float'), pos = T.positionGeometry.xy;
     const thin = aK.x.lessThan(2.5).or(aK.x.greaterThan(3.5).and(aK.x.lessThan(7.5))).or(aK.x.greaterThan(21.5));
-    const p = T.select(thin, pos.add(aO.mul(T.max(0, aK.w.mul(0.025).div(uTpm).sub(aK.z.mul(0.1))))), pos); // minPx
-    let vC = aC, vF = aK.y;
+    let p = T.select(thin, pos.add(aO.mul(T.max(0, aK.w.mul(0.025).div(uTpm).sub(aK.z.mul(0.1))))), pos); // minPx
+    const yLo = T.mod(aK.y, 4), yHi = T.floor(aK.y.div(4)); // B6b: aK.y = fijn|palet (0–3) + 4·segmentcode
+    let vS = null, vSK = null, dS = aO;
+    if (LGPU) { // B6b: segment → lint (eigen eindpunt pos, ander aS; aO = kant, eind)
+      const aS = T.attribute('aS', 'vec2'), e = aO.y, dv = pos.sub(aS).mul(e), L = T.length(dv), d = dv.div(T.max(L, 1e-6)), n = T.vec2(d.y.negate(), d.x);
+      const kA = T.mod(T.floor(yHi.div(2)), 4), kB = T.floor(yHi.div(8)), A = T.select(e.lessThan(0), pos, aS), hw = aK.z.mul(0.1);
+      const w = T.select(thin, T.max(hw, aK.w.mul(0.025).div(uTpm)), hw);
+      const al = T.select(e.lessThan(0), T.select(kA.equal(1), w, f(0)).negate(), L.add(T.select(kB.greaterThan(0.5), w, f(0))));
+      const isSeg = yHi.greaterThan(0.5);
+      p = T.select(isSeg, A.add(d.mul(al)).add(n.mul(aO.x.mul(w))), p);
+      vS = T.varying(T.select(isSeg, T.vec4(al, aO.x.mul(w), L, w), T.vec4(0))); vSK = T.varying(T.select(isSeg, T.vec2(kA, kB), T.vec2(-1, 0))); dS = T.select(isSeg, n, aO);
+    }
+    let vC = aC, vF = yLo;
     if (PALQ) { const pal = T.texture(GK.tex), pc = pal.load(T.ivec2(T.int(T.floor(aC.x.mul(255).add(0.5))), 0)); // paletplek (grondkleuren live)
-      vC = T.select(aK.y.greaterThan(1.5), T.vec4(pc.rgb, aC.a), aC); vF = T.select(aK.y.greaterThan(1.5), aK.y.sub(2), aK.y); }
-    const vP = T.varying(p), vD = T.varying(aO), vU = T.varying(aU.div(100)), vKind = T.varying(aK.x), vCv = T.varying(vC), vFine = T.varying(vF);
+      vC = T.select(yLo.greaterThan(1.5), T.vec4(pc.rgb, aC.a), aC); vF = T.select(yLo.greaterThan(1.5), yLo.sub(2), yLo); }
+    const vP = T.varying(p), vD = T.varying(dS), vU0 = T.varying(aU.div(100)), vKind = T.varying(aK.x), vCv = T.varying(vC), vFine = T.varying(vF);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, name: 'GMAT' });
     const kill = NOB2 ? aK.x.greaterThan(29.5) : aK.x.greaterThan(29.5).and(uCl.lessThan(0.5)); // B2: grondrand alleen in Strakke lijn
     m.maskNode = T.Fn(() => H.dioCut?.(0) ?? T.bool(true))(); // verzoek B: diorama-uitsnede (iso/diorama.js laadt later → pas bij bouwen opvragen)
@@ -887,6 +915,13 @@
       const clipOut = vP.x.lessThan(uClip.x).or(vP.y.lessThan(uClip.y)).or(vP.x.greaterThanEqual(uClip.z)).or(vP.y.greaterThanEqual(uClip.w));
       if (NOGD) T.Discard(clipOut);
       const rgb = vCv.rgb.toVar(), a = vCv.a.toVar(), k = T.floor(vKind.add(0.5)).toVar(), fk = T.smoothstep(0.8, 1, uTpm).toVar(), aa = f(0.5).div(uTpm).toVar();
+      let vU = vU0;
+      if (LGPU) { // B6b: lint-vorm (hard, zoals de oude driehoeken) + u langs de lijn
+        const al = vS.x, ac = vS.y, L = vS.z, w = vS.w, dA = T.length(T.vec2(al, ac)), dB = T.length(T.vec2(al.sub(L), ac)), seg = vSK.x.greaterThan(-0.5);
+        const dd = T.select(al.lessThan(0), T.select(vSK.x.sub(1).abs().lessThan(0.5), dA, f(1e9)), T.select(al.greaterThan(L), T.select(vSK.y.greaterThan(0.5), dB, f(1e9)), T.abs(ac)));
+        T.If(seg.and(dd.greaterThan(w).or(vSK.x.greaterThan(1.5).and(dA.lessThan(w)))), () => { a.assign(0); });
+        vU = T.select(seg, vU0.add(T.clamp(al, 0, L)), vU0);
+      }
       T.If(vFine.greaterThan(0.5), () => { a.mulAssign(fk); });
       if (!PALQ) { const B1 = v3(...hex3(ST.road.bike).split(',').map(Number)), B2 = v3(...hex3(ST.area.fietsvlak).split(',').map(Number)), B3 = v3(...hex3(ST.road.bikeX).split(',').map(Number));
         const d1 = rgb.sub(B1), d2 = rgb.sub(B2), d3 = rgb.sub(B3), q3 = T.dot(d3, d3);
@@ -1092,7 +1127,7 @@
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://');
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
       const src = `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});
-        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
+        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map(), LGPU = ${LGPU};
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null, F = null, IX = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
         ${[prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx, vakIndex, vakF].map(f => f.toString()).join('\n')}
@@ -1103,7 +1138,7 @@
             try { F = prep(); IX = vakIndex(F, d.km); postMessage({ ready: 1 }); } catch (err) { postMessage({ err: String(err && err.stack || err) }); }
             return;
           }
-          try { const B = Buf(), x = VCtx(B); for (const _ of paintAll(x, d.vgd ? prepGD(d.vgd) : vakF(F, IX.get(d.key)))); const o = B.out(); o.key = d.key; postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }
+          try { const B = Buf(), x = VCtx(B); for (const _ of paintAll(x, d.vgd ? prepGD(d.vgd) : vakF(F, IX.get(d.key)))); const o = B.out(); o.key = d.key; postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer].concat(o.S ? [o.S.buffer] : [])); }
           catch (err) { postMessage({ key: d.key, err: String(err && err.stack || err) }); }
         };`;
       let w, url;
@@ -1152,11 +1187,11 @@
       if (o?.ni) {
         const g = new THREE.BufferGeometry(), at = (a, k, nm) => new THREE.BufferAttribute(a, k, nm).onUpload(function () { this.array = null; });
         g.setAttribute('position', at(o.P, 2)); g.setAttribute('aC', at(o.C, 4, true)); g.setAttribute('aK', at(o.K, 4, false));
-        g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1));
+        g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1)); if (o.S) g.setAttribute('aS', at(o.S, 2));
         const km = H.areaInfo.km, x0 = c.i * km - X0, y0 = c.j * km - Y0;
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + km / 2, y0 + km / 2, 0), km * 0.75); // alles buiten het vak wordt geknipt
         m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; // (x, y) → wereld (x, 0, −y)
-        m.userData.clip = new THREE.Vector4(x0, y0, x0 + km, y0 + km); m.userData.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength) / 1048576;
+        m.userData.clip = new THREE.Vector4(x0, y0, x0 + km, y0 + km); m.userData.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength + (o.S?.byteLength || 0)) / 1048576;
         gScene.add(m); GV.mb += m.userData.mb;
       }
       GV.m.set(key, m); GV.n++; if (b) GV.ms += performance.now() - b.t;
@@ -1192,13 +1227,13 @@
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://'); // importScripts van file:// mag niet vanuit een blob-worker
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
       const src = `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});
-        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
+        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map(), LGPU = ${LGPU};
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
         ${[prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx].map(f => f.toString()).join('\n')}
         onmessage = e => {
           GD = e.data.gd; H = { areaInfo: { origin: e.data.origin }, noMed: e.data.noMed, brPaint: e.data.brPaint }; X0 = e.data.origin[0]; Y0 = e.data.origin[1];
-          try { const B = Buf(), x = VCtx(B), F = prep(); for (const _ of paintAll(x, F)); const o = B.out(); postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer]); }
+          try { const B = Buf(), x = VCtx(B), F = prep(); for (const _ of paintAll(x, F)); const o = B.out(); postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer].concat(o.S ? [o.S.buffer] : [])); }
           catch (err) { postMessage({ err: String(err && err.stack || err) }); }
         };`;
       let w, url;
@@ -1226,11 +1261,11 @@
     const g = new THREE.BufferGeometry();
     const at = (a, k, nm) => new THREE.BufferAttribute(a, k, nm).onUpload(function () { this.array = null; }); // JS-kopie weg na upload
     g.setAttribute('position', at(o.P, 2)); g.setAttribute('aC', at(o.C, 4, true)); g.setAttribute('aK', at(o.K, 4, false));
-    g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1));
+    g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1)); if (o.S) g.setAttribute('aS', at(o.S, 2));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     const m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.frustumCulled = false; gScene.add(m); // (x, y) → wereld (x, 0, −y)
     G.mesh = m; G.ready = true; gDirty = true;
-    G.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength) / 1048576;
+    G.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength + (o.S?.byteLength || 0)) / 1048576;
     console.info(`heerlen-3d grond: ${o.n} hoekpunten, ${o.ni / 3} driehoeken, ${G.mb.toFixed(1)} MB, ${Math.round(performance.now() - t0)} ms (${how})`);
     for (const c of H.chunks.values()) if (c.gOn) H.emit?.('ground', c); // iso/laden.js: inkleuren; kern/vakken.js: panden mogen komen
     H.redraw();

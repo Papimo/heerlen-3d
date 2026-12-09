@@ -13,11 +13,27 @@
   const chunkOf = c => c.i + '_' + c.j;
 
   // ---------- tik ----------
-  let t0 = performance.now();
+  // uLkT drijft alleen nog de wolkenzee (voetstapjes staan stil). A2: zee niet in beeld → 0/s; anders 'dyn' (zee = bewegende laag, kern/post.js A1).
+  // Zee in beeld = een punt op de schermrand (8 stuks) kijkt langs alle geladen vakken heen (op lijnhoogte van het laagste terrein).
+  let t0 = performance.now(), seaT = 0, seaWas = false;
+  const ND = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]], RV = new THREE.Vector3(), RD = new THREE.Vector3(), PL = new THREE.Plane(new THREE.Vector3(0, 1, 0)), RY = new THREE.Ray();
+  function seaInView() {
+    const c = H.camera?.(); if (!sea.visible || !c || !H.chunks) return false;
+    PL.constant = -(minH + 20);
+    for (const [x, y] of ND) {
+      RV.set(x * 0.98, y * 0.98, -1).unproject(c); RD.set(x * 0.98, y * 0.98, 1).unproject(c).sub(RV).normalize(); RY.set(RV, RD);
+      if (!RY.intersectPlane(PL, RD)) return true; // kijkt boven de horizon langs: zee/lucht
+      const [rx, ry] = H.toRD(RD), km = H.areaInfo?.km || 1000;
+      if (!H.chunks.get(Math.floor(rx / km) + '_' + Math.floor(ry / km))?.dem) return true;
+    }
+    return false;
+  }
   H.animate(now => {
     if (!iso()) return 'none';
+    if (now - seaT > 500) { seaT = now; const v = seaInView(); if (!v && !seaWas) return 'none'; seaWas = v; } // ±2/s nakijken
+    else if (!seaWas) return 'none';
     U.uLkT.value = (now - t0) / 1000;
-    return 'post';
+    return 'dyn';
   }, 'looks');
 
   // ---------- abri's (wegen c) ----------

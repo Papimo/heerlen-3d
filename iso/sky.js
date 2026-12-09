@@ -7,6 +7,9 @@
   const SUN = new THREE.Vector3(-0.55, 0.75, 0.35).normalize(); // = zonrichting in kern/palet.js SUN_DIR (vast)
   const WIND = new THREE.Vector2(0.8, -0.6);                    // wolken + ballon drijven naar het zuidoosten (x oost, z zuid)
   const CLOUD = { scale: 380, cov: 0.45, soft: 0.12, dark: 0.42, speed: 9, sun: 0.12, height: 900 };
+  // A3 (?oudwolk = oud): wolkschaduw schuift in stapjes van 1/4 s (eigen tijd CT) i.p.v. elke tik; tussen twee stappen hoeft de ketting niet opnieuw.
+  // 9 m/s wind → 2,25 m per stap (zachte rand ±45 m breed, nauwelijks te zien). Overvloeien tussen twee standen niet gedaan: dat vraagt weer elke tik de ketting.
+  const OUDWOLK = new URLSearchParams(location.search).has('oudwolk'), CSTEP = 0.25, CT = { value: Math.floor(performance.now() / 1000 / CSTEP) * CSTEP };
   const TILT = { amt: 0.6, w0: 0.22, w1: 0.5, sat: 1.04, vig: 0.22 };
   let tiltOn = H.fxOn('randen'); // aan/uit via H.setFx('randen') (menu Sfeer, toets T)
 
@@ -44,7 +47,7 @@
     const tx = T.texture(cloudNoise);
     const d = G.d(), uv = G.uvGL, wp = camWU.mul(vec4(mix(lr.x, lr.y, uv.x), mix(lr.z, lr.w, uv.y), d.negate(), 1)).xyz;
     const k = night.mul(-0.75).add(1), sl = sun.xz.div(sun.y);
-    const q = wp.xz.add(sl.mul(cy.sub(wp.y))).sub(wind.mul(G.time)).div(sc);
+    const q = wp.xz.add(sl.mul(cy.sub(wp.y))).sub(wind.mul(OUDWOLK ? G.time : H.tslU(CT))).div(sc);
     const r3 = vec2(q.x.mul(-0.352).add(q.y.mul(0.936)), q.x.mul(-0.936).sub(q.y.mul(0.352))); // (0,8 −0,6; 0,6 0,8)³ (rotatie tussen de octaven)
     const cn = tx.sample(q.div(8)).r.mul(0.875).add(select(G.moving.greaterThan(0.5), float(0.047), tx.sample(r3.mul(1.0456).add(0.37)).r.mul(0.875 * 0.107)));
     const f = clamp(cn.sub(0.48).mul(5).add(0.5), 0, 1), t = cov.oneMinus(), sh = smoothstep(t.sub(soft), t.add(soft).add(0.002), f);
@@ -62,6 +65,12 @@
     let o = select(r.greaterThan(0.4), a.div(16), c.rgb);
     o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, sat);
     o = o.mul(mix(vec3(1), vec3(0.72, 0.62, 0.52), smoothstep(0.25, 0.75, length(uv.sub(0.5).mul(vec2(1, 1.25)))).mul(vig).mul(2)));
+    return vec4(o, 1);
+  }
+  function tiltDyn(c) { // A1 (kern/post.js gpuComp): bewegende laag krijgt alleen verzadiging + vignet (geen vervaging, die heeft buren nodig)
+    const T = THREE.TSL, { vec2, vec3, vec4, mix, smoothstep, dot, length } = T, U = TU, n = o => H.tslU(o), uv = T.vec2(T.screenUV.x, T.screenUV.y.oneMinus());
+    let o = mix(vec3(dot(c.rgb, vec3(0.3, 0.59, 0.11))), c.rgb, n(U.uSat));
+    o = o.mul(mix(vec3(1), vec3(0.72, 0.62, 0.52), smoothstep(0.25, 0.75, length(uv.sub(0.5).mul(vec2(1, 1.25)))).mul(n(U.uVig)).mul(2)));
     return vec4(o, 1);
   }
   let tiltPost = null;
@@ -199,7 +208,10 @@
     }
     if (!cam || (!ev && !H.fxOn('wolken'))) return force || 'none'; // niets dat beweegt
     if (ev) ev.e.step((s - ev.t0) / ev.e.dur, s, H.night()); // tempo = gedeelde tik (H.animate)
-    return 'post'; // ballon/vogels zitten op de bewegende laag → nabewerking volstaat
+    if (OUDWOLK) return 'post'; // ballon/vogels zitten op de bewegende laag → nabewerking volstaat
+    let chain = ev?.e === F.balloon; // ballonschaduw zit in de wolkstap → ketting
+    if (H.fxOn('wolken')) { const q = Math.floor(s / CSTEP) * CSTEP; if (q !== CT.value) { CT.value = q; chain = true; } }
+    return force || (chain ? 'post' : ev ? 'dyn' : 'none'); // 'dyn' = alleen vogels (bewegende laag, kern/post.js A1)
   }
   // wolken: camera → uniforms (ortho-grenzen zoals three ze met zoom berekent); vlak vóór de pass, dus ook bij pannen zonder tik
   function cloudCam() {
@@ -216,8 +228,8 @@
   H.on('terrain', () => { // eerste vak (niet pas bij 'loaded': laden gebeurt alleen in beeld)
     if (started) return; started = true;
     if (!o0) o0 = O();
-    cloudPost = H.addPost({ gpu: cloudG, order: 10, timed: true, before: cloudCam, enabled: H.fxOn('wolken') });
-    tiltPost = H.addPost({ gpu: tiltG, order: 20, still: true, enabled: tiltOn });
+    cloudPost = H.addPost({ gpu: cloudG, dyn: cloudG, order: 10, timed: true, before: cloudCam, enabled: H.fxOn('wolken') });
+    tiltPost = H.addPost({ gpu: tiltG, dyn: tiltDyn, order: 20, still: true, enabled: tiltOn });
     makeEvents();
     nextAt = performance.now() / 1000 + 12; // eerste keer snel, daarna af en toe
     H.animate(tick, 'lucht'); // wolken: alleen nabewerking opnieuw (scène-render hergebruikt), zie tick

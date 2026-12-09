@@ -384,7 +384,7 @@
       if (!list.length) return null;
       const im = new THREE.InstancedMesh(geo, PMAT, list.length);
       list.forEach((it, i) => { place(it); im.setMatrixAt(i, m4.compose(ps, qq, sc)); im.setColorAt(i, color ? color(it) : col.set('#ffffff')); });
-      im.full = list.length; im.computeBoundingSphere(); group.add(im);
+      im.full = list.length; im.computeBoundingSphere(); group.add(im); H.cullAdd?.(im); // B4: compute-uitdunnen + indirect (kern/bossen.js)
       return im;
     };
     // bomen: willekeurige volgorde → count verlagen = gelijkmatig uitdunnen (zoals de bossen)

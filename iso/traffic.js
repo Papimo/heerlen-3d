@@ -145,23 +145,24 @@
   function show(on) { if (on === shown) return false; shown = on; if (busMesh) busMesh.visible = on; if (carMesh) carMesh.visible = on; return true; }
   function tick(now) {
     const vis = half() < HIDE_HALF && H.fxOn('verkeer');
-    if (!vis) return show(false) ? 'post' : 'none';
+    if (!vis) return show(false) ? 'dyn' : 'none';
     const dt = last ? Math.min(0.2, (now - last) / 1000) : 0;
     last = now; show(true); frustum();
     buses.forEach((b, i) => {
       if (b.wait > 0) b.wait -= dt; else b.s += BUS.speed * dt;
       if (b.s > b.R.len + BUS.len) { b.s = -BUS.len / 2; b.wait = rnd(5, 25); }
-      place(busMesh, i, b.R, b.s, BUS.len, BUS.lift, BUS.side);
+      if (place(busMesh, i, b.R, b.s, BUS.len, BUS.lift, BUS.side)) seen = true;
     });
     if (busMesh) busMesh.instanceMatrix.needsUpdate = true;
-    const step = TRAIN.car + TRAIN.gap, TL = step * TRAIN.cars;
+    const step = TRAIN.car + TRAIN.gap, TL = step * TRAIN.cars; let seen = false;
     trains.forEach((t, j) => {
       if (t.wait > 0) t.wait -= dt; else t.s += TRAIN.speed * dt;
       if (t.s - TL > t.R.len) { t.s = 0; t.wait = rnd(20, 60); }
-      for (let c = 0; c < TRAIN.cars; c++) place(carMesh, j * TRAIN.cars + c, t.R, t.s - step * (c + 0.5), TRAIN.car, TRAIN.lift, 0);
+      for (let c = 0; c < TRAIN.cars; c++) if (place(carMesh, j * TRAIN.cars + c, t.R, t.s - step * (c + 0.5), TRAIN.car, TRAIN.lift, 0)) seen = true;
     });
     if (carMesh) carMesh.instanceMatrix.needsUpdate = true;
-    return 'post';
+    const was = seenT; seenT = seen; // A2: niets in beeld (nu én vorige tik) = geen nabewerking
+    return seen || was ? 'dyn' : 'none';
   }
 
   // ================= dienstregeling (data/transit.js) =================
@@ -241,8 +242,9 @@
   let shownT = false;
   function tickTransit() {
     const vis = half() < HIDE_HALF && H.fxOn('verkeer');
-    if (!vis) { if (!shownT) return 'none'; shownT = false; busMesh.visible = carMesh.visible = stopMesh.visible = false; return 'post'; }
-    if (!shownT) { shownT = true; seenT = true; busMesh.visible = carMesh.visible = stopMesh.visible = true; }
+    if (!vis) { if (!shownT) return 'none'; shownT = false; busMesh.visible = carMesh.visible = stopMesh.visible = false; return true; } // haltepalen staan in de scène → heel beeld (was 'post': palen bleven staan tot het volgende hele beeld)
+    let full = false;
+    if (!shownT) { shownT = true; seenT = true; busMesh.visible = carMesh.visible = stopMesh.visible = true; full = true; } // palen verschijnen → heel beeld
     else if (skip()) return 'none';
     const now = H.now(), real = performance.now();
     if (real - activeAt > 500) { activeAt = real; refreshActive(now); }
@@ -261,7 +263,7 @@
     busMesh.instanceMatrix.needsUpdate = true; carMesh.instanceMatrix.needsUpdate = true;
     if (busMesh.instanceColor) busMesh.instanceColor.needsUpdate = true;
     const was = seenT; seenT = seen;
-    return seen || was ? 'post' : 'none'; // laatste keer nog wel: voertuig dat net uit beeld reed weghalen
+    return full || (seen || was ? 'dyn' : 'none'); // 'dyn' = alleen bewegende laag (kern/post.js A1); laatste keer nog wel: voertuig dat net uit beeld reed weghalen
   }
 
   // ---------- haltes aanklikken + vertrekbord ----------

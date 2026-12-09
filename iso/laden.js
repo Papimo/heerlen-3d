@@ -28,7 +28,7 @@
     // texel-middens = vakmiddens: uv = (RD/km − i0 − 0,5 + 0,5) / W → (wereld-x/km + O/km − i0) / W
     pg.set(O[0] / km - i0, O[1] / km - j0, 1 / (W * km), 1 / (Hh * km)); pg.x *= km; pg.y *= km;
     LU.uInk.value = H.isoColors?.ink || new THREE.Color('#2a2420');
-    post = H.addPost({ gpu: ladenG, order: 5, before, enabled: true });
+    post = H.addPost({ gpu: ladenG, dynOk: true, order: 5, before, enabled: true }); // dynOk: bewegende laag mag over papier (kern/post.js A1)
     H.animate(tick, 'laden');
     return true;
   }

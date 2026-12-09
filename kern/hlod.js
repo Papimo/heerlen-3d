@@ -66,7 +66,7 @@ function hlBuild(c, h, buf) {
   wallGroups(hc, isoWallMask());
   c.hl = m; c.hc = hc; c.hlVer = -1;
   hlSync(c);
-  scene.add(H.freeze(m));
+  H.vakAdd(c, H.freeze(m));
   hlDetail(); // meteen beslissen (niet wachten op de volgende updateDetail)
 }
 // panden die in c.mesh plat zijn (verborgen, buiten de diorama-rand) ook in de HLOD plat; terug als ze weer zichtbaar zijn

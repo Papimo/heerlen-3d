@@ -14,27 +14,35 @@
   // B7 (v0.21.8): ver uitgezoomd banden langs de hoogtelijnen op heuvels = schaduw-acne in de bake (diepte-texel 0,76 m, offset 0,6 m te klein).
   // Normaal-/zon-offset groter; ?bkoff=normaal,zon (m) om te proberen, ?bkoff=0.6,0.3 = oud.
   const BKOFF = (new URLSearchParams(location.search).get('bkoff') || '1.5,1.0').split(',').map(Number), BKN = (BKOFF[0] >= 0 ? BKOFF[0] : 1.5).toFixed(3), BKS = (BKOFF[1] >= 0 ? BKOFF[1] : 1.0).toFixed(3);
+  // B6a (v0.24): bake als compute (alleen WebGPU): geen diepte vanuit de zon meer; bovenaanzicht met hoogtes (vak + rand RR) → compute loopt per texel
+  // over die hoogtekaart naar de zon (zachte rand naar afstand) + AO + onder/boven oplossen, direct in de atlas (StorageTexture). Geen schaduwkaart = geen acne,
+  // B6/B7-offsets niet nodig. Hoogtekaart = bovenste oppervlak → onder bomen/bruggen door valt geen licht (was wel bij de schaduwkaart). ?bakeoud = oude weg (ook onder ?webgl).
+  const BAKEOUD = /[?&]bakeoud/.test(location.search), RR = 160, NT = P + 2 * RR; // rand 160 texels ≈ 312 m (zon ±44° → schaduw van ±300 m hoog)
+  let CMP = false, topHMat, k1, k2, midTex, cu; // compute-weg: hoogte-materiaal, kernels, tussentextuur, uniforms
   const flatNow = () => NO16B3 ? 0 : (H.U?.uCl?.value > 0.5 || H.getLook?.()?.line ? 1 : 0);
 
   function init() {
     const r = H.renderer, cs = H.areaInfo?.chunks || []; // alle vakken van de gemeente (plek in de atlas), ook als ze nog niet geladen zijn
-    if (!r || !cs.length) return false;
+    if (!r || !cs.length || !H.gpuReady) return false; // backend (WebGPU of terugval) pas zeker na renderer.init()
+    CMP = !BAKEOUD && !!(H.CMP ?? r.backend?.isWebGPUBackend) && typeof r.compute === 'function';
     const is = cs.map(c => c[0]), js = cs.map(c => c[1]);
     grid = { i0: Math.min(...is), j0: Math.min(...js) }; grid.ni = Math.max(...is) - grid.i0 + 1; grid.nj = Math.max(...js) - grid.j0 + 1;
     const sx = Math.ceil(Math.sqrt(cs.length)), sy = Math.ceil(cs.length / sx);
     if (Math.max(sx, sy) * P > H.maxTex()) return false; // WebGPU: standaardlimiet 8192
     cs.forEach((c, n) => slot.set(c[0] + '_' + c[1], [n % sx, Math.floor(n / sx)]));
     const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false };
-    atlas = new THREE.WebGLRenderTarget(sx * P, sy * P, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    if (CMP) { const t = new THREE.StorageTexture(sx * P, sy * P); t.generateMipmaps = false; t.mipmapsAutoUpdate = false; atlas = { texture: t }; } // rgba8unorm, lineair gelezen
+    else atlas = new THREE.WebGLRenderTarget(sx * P, sy * P, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     idxData = new Uint8Array(grid.ni * grid.nj * 4);
     idx = new THREE.DataTexture(idxData, grid.ni, grid.nj, THREE.RGBAFormat, THREE.UnsignedByteType); Object.assign(idx, nearest); idx.needsUpdate = true;
     const O = H.areaInfo.origin, U = H.U;
     U.uBkI.value = idx; U.uBkR.value.set(grid.i0 * 1000 - O[0], grid.j0 * 1000 - O[1], P, 0); U.uBkN.value.set(grid.ni, grid.nj);
     lightCam = new THREE.OrthographicCamera(-LR, LR, LR, -LR, 3000, 5000);
     const hw = PM * TX / 2; topCam = new THREE.OrthographicCamera(-hw, hw, hw, -hw, 1, 6000); topCam.up.set(0, 0, -1); // beeld: x oost, y noord
-    gpuMats();
+    if (CMP) { topCam.left = topCam.bottom = -NT * TX / 2; topCam.right = topCam.top = NT * TX / 2; topCam.updateProjectionMatrix(); cmpMats(); } else gpuMats();
     aoScene = new THREE.Scene(); resScene = new THREE.Scene(); aoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); // WebGPURenderer roept updateProjectionMatrix aan
     H.gpuBakeTex?.(atlas.texture, idx); // kern/basis.js H.gpuBake (lezen in node-materialen)
+    if (CMP) return true;
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), aoMat); q.frustumCulled = false; aoScene.add(q);
     const q2 = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), resMat); q2.frustumCulled = false; resScene.add(q2);
     return true;
@@ -106,7 +114,74 @@
       return T.select(mn.greaterThan(1e8), T.vec4(1), T.vec4(lo.x, hi.x, lo.y, hi.y));
     })();
   }
+  // ---------- B6a: compute-weg ----------
+  // topRT (NT²): r = 1 (getekend), b/a = hoogte 16 bit. k1 (PM², binnenstuk met rand M): zon (lopen naar de zon) + AO → midTex. k2 (P²): onder/boven → atlasplek.
+  // Rijen van boven = noord (topCam.up = −z) → stap naar de zon in texels = (sun.x, sun.z) genormaliseerd; stijging per stap = TX·sun.y/|sun.xz|.
+  function cmpMats() {
+    const T = THREE.TSL, f = v => T.float(v), ph = new THREE.DataTexture(new Uint8Array(4), 1, 1); ph.needsUpdate = true;
+    const tTop = T.texture(ph);
+    cu = { tTop, uDir: T.uniform(new THREE.Vector2(1, 0)), uRise: T.uniform(1), uTop: T.uniform(1000), uOff: T.uniform(new THREE.Vector2()) };
+    cu.uFl = T.uniform(0); const { uDir, uRise, uTop, uOff, uFl } = cu; // waarden: stepJob vóór r.compute
+    const empty = t => t.dot(t).lessThan(1e-12), hOf = t => t.b.mul(65280).add(t.a.mul(255)).div(65535).mul(1000).sub(100);
+    topHMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+    topHMat.fragmentNode = T.Fn(() => {
+      const e = T.floor(T.clamp(T.positionWorld.y.add(100).div(1000), 0, 1).mul(65535).add(0.5)), hi = T.floor(e.div(256));
+      return T.vec4(1, 0, hi.div(255), e.sub(hi.mul(256)).div(255));
+    })();
+    const ld = c => tTop.load(T.clamp(c, T.ivec2(0), T.ivec2(NT - 1)));
+    const hAt = c => { const t = ld(c); return T.select(empty(t), f(-100), hOf(t)); };
+    midTex = new THREE.StorageTexture(PM, PM); midTex.generateMipmaps = false; midTex.mipmapsAutoUpdate = false;
+    midTex.minFilter = midTex.magFilter = THREE.NearestFilter;
+    const NMAX = Math.ceil((RR + M) * 1.42);
+    k1 = T.Fn(() => {
+      const id = T.int(T.instanceIndex), gx = id.mod(PM), gy = id.div(PM), g = T.ivec2(gx.add(RR - M), gy.add(RR - M));
+      const t0 = ld(g).toVar(), e0 = empty(t0), h0 = T.select(e0, f(0), hOf(t0)).toVar();
+      // AO: 24 monsters 2–6 m (zoals de oude stap 3)
+      let occ = f(0);
+      for (let r = 0; r < 3; r++) { const rad = r + 1;
+        for (let a = 0; a < 8; a++) { const an = a * 0.7854 + r * 0.39;
+          const t = ld(g.add(T.ivec2(Math.round(Math.cos(an) * rad), Math.round(Math.sin(an) * rad))));
+          occ = occ.add(T.clamp(T.select(empty(t), h0, hOf(t)).sub(h0).sub(0.3).div(rad * TX), 0, 1));
+        } }
+      const ao = T.select(uFl.greaterThan(0.5), f(1), f(1).sub(occ.mul(0.45 / 24)));
+      // zon: lopen over de hoogtekaart (bilineair), zachte rand groeit met afstand
+      const vis = f(1).toVar(), p0 = T.vec2(g).add(0.5);
+      T.Loop(NMAX, ({ i }) => {
+        const d = T.float(i).add(1), p = p0.add(uDir.mul(d)), ray = h0.add(uRise.mul(d));
+        T.If(p.x.lessThan(0.5).or(p.y.lessThan(0.5)).or(p.x.greaterThan(NT - 0.5)).or(p.y.greaterThan(NT - 0.5)).or(ray.greaterThan(uTop)), () => { T.Break(); });
+        const q = p.sub(0.5), c = T.ivec2(T.floor(q)), fr = T.fract(q);
+        const hb = T.mix(T.mix(hAt(c), hAt(c.add(T.ivec2(1, 0))), fr.x), T.mix(hAt(c.add(T.ivec2(0, 1))), hAt(c.add(T.ivec2(1, 1))), fr.x), fr.y);
+        vis.assign(T.min(vis, T.clamp(ray.sub(hb).div(d.mul(TX * 0.012).add(0.4)).add(0.5), 0, 1)));
+        T.If(vis.lessThanEqual(0), () => { T.Break(); });
+      });
+      const v = T.select(uFl.greaterThan(0.5), T.step(0.5, vis), vis); // B3: harde rand
+      T.textureStore(midTex, T.uvec2(T.uint(gx), T.uint(gy)), T.select(e0, T.vec4(0), T.vec4(v, ao, t0.b, t0.a))).toWriteOnly();
+    })().compute(PM * PM);
+    // k2: zoals de oude stap 4 (resMat), plek gespiegeld (zuid op rij 0 van de plek)
+    const tMid = T.texture(midTex);
+    k2 = T.Fn(() => {
+      const id = T.int(T.instanceIndex), x = id.mod(P), y = id.div(P), g = T.ivec2(x, T.int(P - 1).sub(y)).add(M), ts = [];
+      let mn = f(1e9), mx = f(-1e9);
+      for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) {
+        const t = tMid.load(g.add(T.ivec2(xx, yy))).toVar(), e = empty(t), h = hOf(t).toVar(); ts.push([t, e, h]);
+        mn = T.min(mn, T.select(e, f(1e9), h)); mx = T.max(mx, T.select(e, f(-1e9), h));
+      }
+      mn = mn.toVar(); mx = mx.toVar();
+      let lo = T.vec2(0), hi = T.vec2(0), nl = f(0), nh = f(0);
+      for (const [t, e, h] of ts) {
+        const il = e.not().and(h.lessThan(mn.add(1.5))), ih = e.not().and(h.greaterThan(mx.sub(1.5)));
+        lo = lo.add(T.select(il, t.gr, T.vec2(0))); nl = nl.add(T.select(il, f(1), f(0)));
+        hi = hi.add(T.select(ih, t.gr, T.vec2(0))); nh = nh.add(T.select(ih, f(1), f(0)));
+      }
+      const [t0, e0] = ts[4], h0 = T.select(e0, f(1e9), hOf(t0));
+      lo = T.select(h0.lessThan(mn.add(1.5)), t0.gr, lo.div(T.max(nl, 1)));
+      hi = T.select(h0.abs().lessThan(1e8).and(h0.greaterThan(mx.sub(1.5))), t0.gr, hi.div(T.max(nh, 1)));
+      const o = T.ivec2(uOff);
+      T.textureStore(atlas.texture, T.uvec2(T.uint(o.x.add(x)), T.uint(o.y.add(y))), T.select(mn.greaterThan(1e8), T.vec4(1), T.vec4(lo.x, hi.x, lo.y, hi.y))).toWriteOnly();
+    })().compute(P * P);
+  }
   function targets() {
+    if (CMP) { if (!topRT) { topRT = new THREE.WebGLRenderTarget(NT, NT, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true }); cu.tTop.value = topRT.texture; } return; }
     if (depthRT) return;
     depthRT = new THREE.WebGLRenderTarget(DS, DS, { depthBuffer: true, generateMipmaps: false });
     depthRT.depthTexture = new THREE.DepthTexture(DS, DS); depthRT.depthTexture.type = THREE.FloatType; // WebGPU: depth32float (24plus is daar niet nauwkeuriger)
@@ -115,7 +190,7 @@
     midRT = new THREE.WebGLRenderTarget(PM, PM, nb);
     topMat.uniforms.tDep.value = depthRT.depthTexture; aoMat.uniforms.tTop.value = topRT.texture; resMat.uniforms.tMid.value = midRT.texture;
   }
-  function freeTargets() { depthRT?.depthTexture.dispose(); depthRT?.dispose(); topRT?.dispose(); midRT?.dispose(); depthRT = topRT = midRT = null; }
+  function freeTargets() { if (CMP) { topRT?.dispose(); topRT = null; return; } depthRT?.depthTexture.dispose(); depthRT?.dispose(); topRT?.dispose(); midRT?.dispose(); depthRT = topRT = midRT = null; }
 
   // B1: bakken in 3 stappen (1 diepte · 2 bovenaanzicht · 3 AO + atlas). Stil: alle stappen achter elkaar (zoals voorheen);
   // tijdens bewegen één stap per tik, zodat een nieuw vak geen hapering geeft en niet tot stilstand zonder schaduw blijft. ?nob1 = oud (wacht op stilstand)
@@ -146,6 +221,22 @@
   // één stap van job; geeft bij de laatste stap 'fresh' terug (true/false), anders undefined
   function stepJob(all) {
     const r = H.renderer, scene = H.scene, { c, cx, cy, cz, sun } = job;
+    if (CMP) {
+      if (job.n === 1) { // 1 · van bovenaf: alleen hoogte (vak + rand RR)
+        const back = sceneOn();
+        topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
+        scene.overrideMaterial = topHMat; r.setRenderTarget(topRT); r.render(scene, topCam); scene.overrideMaterial = null; back(); job.n = 2;
+        if (!all) return;
+      }
+      // 2 · compute: zon + AO → midTex, onder/boven → atlasplek
+      const hz = Math.hypot(sun.x, sun.z) || 1e-3;
+      cu.uDir.value.set(sun.x / hz, sun.z / hz); cu.uRise.value = TX * sun.y / hz;
+      let top = -1e9; for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const b = H.chunks.get((c.i + di) + '_' + (c.j + dj))?.terrain?.geometry; if (!b) continue; if (!b.boundingBox) b.computeBoundingBox(); top = Math.max(top, b.boundingBox.max.y); }
+      cu.uTop.value = top + 250; // hoger dan dit (terrein + 250 m) staat niets → stoppen met lopen
+      const [sx, sy] = slot.get(c.i + '_' + c.j); cu.uOff.value.set(sx * P, sy * P);
+      cu.uFl.value = FLAT.value; r.compute(k1); r.compute(k2);
+      return done(c);
+    }
     if (job.n <= 2) {
       const back = sceneOn(); let did = false;
       if (job.n === 1) { // 1 · diepte vanuit de zon
@@ -170,6 +261,10 @@
     atlas.viewport.set(sx * P, sy * P, P, P); atlas.scissor.set(sx * P, sy * P, P, P); atlas.scissorTest = true;
     r.autoClear = false; r.setRenderTarget(atlas); r.render(resScene, aoCam);
     r.setRenderTarget(st.rt); r.autoClear = st.ac;
+    return done(c);
+  }
+  function done(c) { // bake van vak c klaar: index bijwerken, infaden, buren
+    const [sx, sy] = slot.get(c.i + '_' + c.j);
     job = null;
     const i = Math.round(c.x0 / 1000) - grid.i0, j = Math.round(c.y0 / 1000) - grid.j0, k = (j * grid.ni + i) * 4;
     const fresh = idxData[k + 2] !== 255; // opnieuw bakken (rebake): niet nog eens infaden
@@ -205,6 +300,7 @@
   function tick() {
     timer = 0;
     if (!queue.length && !job) return;
+    if (!H.gpuReady) { timer = setTimeout(tick, 300); return; }
     if (H.U.uIso.value < 0.5) return; // alleen in iso nodig; bij terugkeer in iso gaat het verder (frame-event)
     const mv = H.moving() && !H.intro?.(); // intro: onder de wolken mag het
     if (mv && NOB1) { timer = setTimeout(tick, 300); return; }
@@ -230,10 +326,12 @@
   H.bakeCan = () => ready || (ready = init()); // kern/muren.js growGate: kan er gebakken worden → panden wachten onder de wolken op hun schaduw
   H.isBaked = c => baked.has(c) && job?.c !== c; // B1: half gebakken telt nog niet
   // per vak zodra de panden gebouwd zijn (bakken tekent ze op volle hoogte, ook als ze nog niet gegroeid zijn); onthullen wacht op 'baked' (iso/laden.js)
-  H.on('chunk', c => { if (!H.bakeCan()) return; if (!queue.includes(c)) queue.push(c); schedule(); });
+  const pend = new Set(); // vakken van vóór renderer.init() (init() wacht op H.gpuReady)
+  H.on('chunk', c => { if (!H.bakeCan()) { if (!H.gpuReady) pend.add(c); return; } if (!queue.includes(c)) queue.push(c); schedule(); });
   // groeien begint (vak onthuld): schaduw komt in dezelfde tijd op
   H.on('growstart', c => { if (!ready || !baked.has(c)) return; const k = ((Math.round(c.y0 / 1000) - grid.j0) * grid.ni + Math.round(c.x0 / 1000) - grid.i0) * 4; fadeIn(k, H.GROW_S); });
   H.on('unchunk', c => { // B3: vak ontladen
+    pend.delete(c);
     const qi = queue.indexOf(c); if (qi >= 0) queue.splice(qi, 1);
     if (job?.c === c) job = null;
     if (!baked.delete(c) || !idxData) return;
@@ -244,5 +342,8 @@
   FLAT.value = flatNow();
   const lookChk = () => { const f = flatNow(); if (f === FLAT.value) return; FLAT.value = f; if (ready) H.rebake(); }; // B3: look gewisseld → opnieuw bakken
   H.on('lookp', lookChk); H.on('mode', lookChk); setTimeout(lookChk, 1600);
-  H.on('frame', () => { if (ready) schedule(); });
+  H.on('frame', () => {
+    if (!ready && pend.size && H.bakeCan()) { for (const c of pend) if (c.mesh && !queue.includes(c)) queue.push(c); pend.clear(); }
+    if (ready) schedule();
+  });
 })();

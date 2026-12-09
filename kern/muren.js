@@ -108,18 +108,15 @@ H.chunk = async (h, b64) => {
         for (const key of [rk, wk]) { const D = A(Int32Array, key); let p = 0; for (let k = 0; k < D.length; k++) idx[w++] = (p += D[k]); }
       }
       if (G) G[vk] = null; // niet twee keer gebruiken / niet vasthouden
-      const TX = PANDTEX, seed = TX ? null : new Float32Array(nv).fill(0.37); // vast willekeurig getal per pand (iso: kleur per pand); ver-weg-variant één tint
-      const lift = y => (EXAG - 1) * (y - H0), done = new Uint8Array(nv);
-      const grow = perBuilding && !TX ? new Float32Array(nv) : null, gbase = grow ? new Float32Array(nv) : null;
+      const lift = y => (EXAG - 1) * (y - H0), done = new Uint8Array(nv); // pand-data (seed, groeien, info, biz) staat in de pand-opslag (kern/pand.js), niet per hoekpunt
       const gate = perBuilding && growGate(), gt0 = gate ? 0 : Math.max(nowS(), growFloor); // gate: groeitijden relatief, H.startGrow zet ze als het vak onthuld wordt
-      if (gate) { c.gRel = TX ? new Float32Array(c.bR.length) : grow; c.gO = TX ? new Uint32Array(c.bR.length) : null; }
-      const info = perBuilding && !TX ? new Uint16Array(nv * 4) : null; // anime-look: bouwjaar, dakoppervlak m², hoogte dm, lange as (1 = x)
+      if (gate) { c.gRel = new Float32Array(c.bR.length); c.gO = new Uint32Array(c.bR.length); }
       // bedrijfspanden (design/16): lange as van het dak (PCA, 0–255 = -90°…+90°) + deel plat dak (0–255); per pand ook in c.biz voor iso/daken.js
-      const biz = perBuilding && !TX ? new Uint8Array(nv * 2) : null; if (perBuilding) c.biz = new Uint8Array(c.bR.length * 2);
+      if (perBuilding) c.biz = new Uint8Array(c.bR.length * 2);
       // pand-textuur: aPand per hoekpunt (ver-weg-variant: overal texel 1,0); per pand ook c.pA/c.pH/c.pS (oppervlak, hoogte dm, seed) voor iso/daken.js
-      const pand = TX ? new Uint16Array(nv * 2) : null, pRows = Math.ceil(c.bR.length / PW), pR0 = TX && perBuilding ? pandAlloc(pRows) : 0, PD = PAND.data;
-      if (TX && !perBuilding) for (let v = 0; v < nv; v++) pand[v * 2] = 1;
-      if (perBuilding) { c.pA = new Uint16Array(c.bR.length); c.pH = new Uint16Array(c.bR.length); c.pS = new Float32Array(c.bR.length); c.pDy = new Float32Array(c.bR.length); c.pRow = pR0; c.pRows = TX ? pRows : 0; }
+      const pand = new Uint16Array(nv * 2), pRows = Math.ceil(c.bR.length / PW), pR0 = perBuilding ? pandAlloc(pRows) : 0, PD = PAND.data;
+      if (!perBuilding) for (let v = 0; v < nv; v++) pand[v * 2] = 1;
+      if (perBuilding) { c.pA = new Uint16Array(c.bR.length); c.pH = new Uint16Array(c.bR.length); c.pS = new Float32Array(c.bR.length); c.pDy = new Float32Array(c.bR.length); c.pRow = pR0; c.pRows = pRows; }
       if (perBuilding) for (let b = 0; b < c.bR.length; b++) {
         const r0 = c.bR[b] * 3, r1 = (b + 1 < c.bR.length ? c.bR[b + 1] : nr) * 3, w0 = (nr + c.bW[b]) * 3, w1 = (nr + (b + 1 < c.bW.length ? c.bW[b + 1] : nw)) * 3;
         let lo = Infinity;
@@ -143,34 +140,28 @@ H.chunk = async (h, b64) => {
         const iY = yr > 1000 ? yr : 0, iA = Math.min(65535, Math.round(ar)), iH = top > lo ? Math.min(65535, Math.round((top - lo) * 10)) : 0, iX = (xb - xa) > (zb - za) ? 1 : 0;
         c.pA[b] = iA; c.pH[b] = iH; c.pS[b] = sd; c.pDy[b] = dy; // pDy: kern/hlod.js tilt de vereenvoudigde panden net zo op
         const px = b % PW, py = (pR0 + (b / PW | 0)) * 3;
-        if (gate && TX) { c.gRel[b] = gT; c.gO[b] = (py * PW + px) * 4; }
-        if (TX) { const o = (py * PW + px) * 4, o2 = o + PW * 4; PD[o] = gate ? 1e6 : gT; PD[o + 1] = lo + dy; PD[o + 2] = sd; PD[o + 3] = iY; PD[o2] = iA; PD[o2 + 1] = iH; PD[o2 + 2] = iX; PD[o2 + 3] = bTh * 256 + bFl; }
+        if (gate) { c.gRel[b] = gT; c.gO[b] = (py * PW + px) * 4; }
+        { const o = (py * PW + px) * 4, o2 = o + PW * 4; PD[o] = gate ? 1e6 : gT; PD[o + 1] = lo + dy; PD[o + 2] = sd; PD[o + 3] = iY; PD[o2] = iA; PD[o2 + 1] = iH; PD[o2 + 2] = iX; PD[o2 + 3] = bTh * 256 + bFl; }
         for (const [a, e] of [[r0, r1], [w0, w1]]) for (let k = a; k < e; k++) {
           const v = idx[k];
-          if (TX) { pand[v * 2] = px; pand[v * 2 + 1] = py; } else { seed[v] = sd; info[v * 4] = iY; info[v * 4 + 1] = iA; info[v * 4 + 2] = iH; info[v * 4 + 3] = iX; biz[v * 2] = bTh; biz[v * 2 + 1] = bFl; }
-          if (!done[v]) { done[v] = 1; pos[v * 3 + 1] += dy; if (grow) { grow[v] = gT; gbase[v] = lo + dy; } }
+          pand[v * 2] = px; pand[v * 2 + 1] = py;
+          if (!done[v]) { done[v] = 1; pos[v * 3 + 1] += dy; }
         }
       }
       if (EXAG !== 1) for (let v = 0; v < nv; v++) if (!done[v]) pos[v * 3 + 1] += lift(demAt(c, pos[v * 3] + O[0], O[1] - pos[v * 3 + 2]));
-      if (gbase) for (let v = 0; v < nv; v++) if (!done[v]) gbase[v] = pos[v * 3 + 1];
-      if (TX && perBuilding) pandPush(pR0, pRows);
+      if (perBuilding) pandPush(pR0, pRows);
       if (perBuilding) sortWalls(c, pos, idx, nr, nw); // iso: muren per richting (A1)
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setIndex(new THREE.BufferAttribute(idx, 1));
-      if (TX) g.setAttribute('aPand', new THREE.BufferAttribute(pand, 2));
-      else {
-        g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
-        if (perBuilding) { g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4)); g.setAttribute('aBiz', new THREE.BufferAttribute(biz, 2, true)); }
-        if (perBuilding) { g.setAttribute('aGrow', new THREE.BufferAttribute(grow, 1)); g.setAttribute('aGBase', new THREE.BufferAttribute(gbase, 1)); }
-      }
+      g.setAttribute('aPand', new THREE.BufferAttribute(pand, 2));
       if (perBuilding) c.growEnd = gt0 + GROW.end + (GU.uBiz.value.y ? BIZ_FADE : 0);
-      if (gate) { c.growWait = true; growWaitN++; GU.uGOn.value = 1; if (!TX) { c.gAttr = new THREE.BufferAttribute(new Float32Array(nv).fill(1e6), 1); g.setAttribute('aGrow', c.gAttr); } } // nog niet aan de beurt = weg
+      if (gate) { c.growWait = true; growWaitN++; GU.uGOn.value = 1; } // nog niet aan de beurt = weg (groeitijd 1e6 in de pand-opslag)
       g.addGroup(0, nr * 3, 0); g.addGroup(nr * 3, nw * 3, 1);
       g.computeBoundingSphere(); g.computeBoundingBox();
       const m = new THREE.Mesh(g, [MAT.roof, MAT.wall]);
       m.castShadow = m.receiveShadow = true; m.userData.chunk = c;
-      scene.add(H.freeze(m));
+      H.vakAdd(c, H.freeze(m)); // B3: in de vak-bundel (kern/vakken.js)
       return m;
     };
     // terrein
@@ -188,7 +179,7 @@ H.chunk = async (h, b64) => {
     c.terrain.receiveShadow = true; c.terrain.renderOrder = 1; // terrein als laatste (dure shader): wat panden/linten/bomen bedekken valt weg in de dieptetest
     c.terrain.userData.chunk = c;
     c.vak = H.VAK ? await vakWait(h.i, h.j) : null; // B1 (fase 2): lagen van dit vak (null = globale data)
-    scene.add(H.freeze(c.terrain));
+    H.vakAdd(c, H.freeze(c.terrain));
     if (H.baseH === undefined || minH - 3 < H.baseH) { H.baseH = minH - 3; if (ground) ground.position.y = H.baseH; }
     H.chunks.set(h.i + '_' + h.j, c); // vanaf hier telt het vak mee (hoogte, grond); c.mesh komt pas in stap 2 → overal `if (c.mesh)`
     c.level = 0;
@@ -225,8 +216,7 @@ H.startGrow = c => {
   c.growWait = c.growDefer = false; growWaitN--;
   const t0 = Math.max(nowS(), growFloor), r = c.gRel;
   if (c.gO) { const PD = PAND.data; for (let b = 0; b < r.length; b++) PD[c.gO[b]] = t0 + r[b]; pandPush(c.pRow, Math.ceil(r.length / PW)); }
-  else if (c.gAttr) { const a = c.gAttr.array; for (let v = 0; v < a.length; v++) a[v] = t0 + r[v]; c.gAttr.needsUpdate = true; }
-  c.gRel = c.gO = c.gAttr = null;
+  c.gRel = c.gO = null;
   c.growEnd = t0 + GROW.end + (GU.uBiz.value.y ? BIZ_FADE : 0);
   c.mesh.castShadow = true; shadowDirty = true; // schaduwkaart: volle hoogte, infaden gelijk met het groeien (bkFade)
   growing.add(c); emit('growstart', c); redraw();
@@ -235,9 +225,6 @@ H.GROW_S = GROW.end;
 // groeien klaar → schaduw aan, opgelichte plekken (kopieën zonder groei-animatie), gebakken licht (iso/bake.js luistert naar 'grown')
 function growDone(c) {
   c.growing = false; growing.delete(c); lastLod = 0; shadowDirty = true;
-  // aGrow weg (4 B/hoekpunt): shader leest dan 0 = staat al. aGBase (voet) blijft: daglicht-ramen in ANIME_WALL rekenen ermee (weg = ramen weg na groeien)
-  const g = c.mesh && c.mesh.geometry;
-  if (g && g.attributes.aGrow) { g.deleteAttribute('aGrow'); g.dispose(); }
   if (NOA3) { chunkMarks(c); emit('grown', c); return; }
   // A3: werk na het groeien (plekken koppelen, woning/daken/dakdetail/bake via 'grown') niet in één beeld maar per taak, ±6 ms per beeld (?noA3 = oud)
   if (!('grown' in TL)) TL.grown = performance.now();

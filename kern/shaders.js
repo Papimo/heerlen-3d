@@ -19,6 +19,7 @@ H.celify = celify; // eigen materialen in iso/*.js dezelfde cel-look geven
 let GPU_KEY = 0; // gpuSet: teller voor unieke programmasleutels
 const GPU_MATS = new Set(); // materialen met gpuSet (opnieuw opbouwen bij H.gpuPatch)
 const GPATCH = { terrain: [], wall: [], roof: [] }; // aanhaakpunten uit iso/*.js per soort, via H.gpuPatch
+H.gpuReAll = () => { for (const m of GPU_MATS) m.userData.gpuRe(); redraw(); }; // kern/pand.js: pand-opslag gewisseld (B5)
 H.gpuPatch = (kind, name, stage) => {
   const L = GPATCH[kind], i = L.findIndex(p => p.name === name); if (i >= 0) L.splice(i, 1);
   if (stage) L.push({ name, ...stage });
@@ -53,9 +54,14 @@ function mkGpuLib() {
   const gray = c => v3(T.dot(c, v3(0.3, 0.59, 0.11)));
   const SN = v3(0.80, 0.84, 0.90);
 
+  // B5: pand-data lezen uit de storage buffer (H.pandBuf, WebGPU) of de textuur (forceWebGL / ?pandtex). Rij = texelrij erbij (0–2).
+  const pandLd = aP => { const sb = H.pandBuf?.();
+    if (!sb) return row => tld(GU.uPand, aP.add(T.ivec2(0, row)), PB);
+    const S = T.storage(sb, 'vec4', sb.count).toReadOnly().onRenderUpdate(() => H.pand.buf || undefined);
+    return row => S.element(T.int(aP.y.add(row)).mul(PW).add(T.int(aP.x))); };
   // ---- pand-textuur (kern/pand.js): A = (groei-start, voet, seed, bouwjaar), B = (dakopp., hoogte dm, lange as, biz), C = oplichten ----
   function pand() {
-    const aP = T.ivec2(T.attribute('aPand', 'vec2').add(0.5)), ld = row => tld(GU.uPand, aP.add(T.ivec2(0, row)), PB);
+    const aP = T.ivec2(T.attribute('aPand', 'vec2').add(0.5)), ld = pandLd(aP);
     const A = ld(0), B = ld(1), C = ld(2), era = un(GU.uEra), eraC = un(GU.uEraC), gon = un(GU.uGOn), gt = un(GU.uGT), gdur = un(GU.uGDur);
     const biz = v2(B.w.div(256).floor(), B.w.mod(256)).div(255);
     return { A, B, era, gon, gt, gdur,
@@ -84,7 +90,7 @@ function mkGpuLib() {
     if (PDBG === 5) { F.col.assign(pc); F.glass.assign(0); F.gloss.assign(0); return; }
     const aP = T.ivec2(T.attribute('aPand', 'vec2').add(0.5)), fx = T.fract(T.float(aP.x).div(16)), fy = T.fract(T.float(aP.y).div(48));
     if (PDBG === 1) F.col.assign(v3(T.fract(d.vS.mul(7)), T.fract(d.vI.x.div(10)), T.fract(d.vHt.div(12))));
-    else if (PDBG === 2) { const A = tld(GU.uPand, aP, PB); F.col.assign(v3(T.fract(A.z.mul(7)), T.fract(A.w.div(10)), fx)); }
+    else if (PDBG === 2) { const A = pandLd(aP)(0); F.col.assign(v3(T.fract(A.z.mul(7)), T.fract(A.w.div(10)), fx)); }
     else F.col.assign(v3(fx, fy, 0.5));
     F.glass.assign(0); F.gloss.assign(0); };
 
@@ -375,7 +381,7 @@ function mkGpuLib() {
   // ---- materiaal samenstellen ----
   function gpuSet(m, o) { // o = { stages, bake, kind }
     const build = () => {
-      const st = o.stages.flat().filter(Boolean), foot = st.find(s => s.foot)?.foot;
+      const st = (typeof o.stages === 'function' ? o.stages() : o.stages).flat().filter(Boolean), foot = st.find(s => s.foot)?.foot;
       m.outputNode = T.Fn(() => {
         const W = T.positionWorld, V = T.normalize(T.cameraWorldMatrix.mul(v4(0, 0, 1, 0)).xyz).toVar();
         const n0 = T.normalize(T.cross(T.dFdx(W), T.dFdy(W))), Nf = T.select(T.dot(n0, V).lessThan(0), n0.negate(), n0).toVar();
@@ -401,8 +407,9 @@ function mkGpuLib() {
   const bakeKind = key => key.startsWith('sky-') ? null : /wall/.test(key) ? 'wall' : /^(prop|traffic|farm)/.test(key) ? 'low' : 'surf';
   // stappen per soort (vaste volgorde)
   function mat(m, kind, opt = {}) {
-    if (kind === 'roof') { const d = pand(); return gpuSet(m, { kind, bake: 'surf', stages: [palRoof(d), GPATCH.roof, seasonRoof, grow(d)] }); }
-    if (kind === 'wall') { const d = pand(); return gpuSet(m, { kind, bake: 'wall', stages: [palWall(d), ramen(d), GPATCH.wall, grow(d)] }); }
+    // stappen als functie: bij gpuRe (H.gpuReAll, B5) opnieuw pand() → storage buffer ↔ textuur kan nog wisselen (WebGPU-adapter faalt → WebGL2)
+    if (kind === 'roof') return gpuSet(m, { kind, bake: 'surf', stages: () => { const d = pand(); return [palRoof(d), GPATCH.roof, seasonRoof, grow(d)]; } });
+    if (kind === 'wall') return gpuSet(m, { kind, bake: 'wall', stages: () => { const d = pand(); return [palWall(d), ramen(d), GPATCH.wall, grow(d)]; } });
     if (kind === 'terrain') { // diorama knipt het terrein (verzoek B): maskNode AND H.dioCut(0); iso/diorama.js laadt later → pas bij bouwen opvragen
       const k = T.Fn(() => H.dioCut?.(0) ?? T.bool(true))(); m.maskNode = m.maskNode ? m.maskNode.and(k) : k;
       return gpuSet(m, { kind, bake: 'terr', stages: [terrKaart, GPATCH.terrain] }); }

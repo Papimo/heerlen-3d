@@ -211,7 +211,7 @@
         im.setMatrixAt(i, m4.compose(ps, qq, sc));
         if (it[6]) col.setHSL(...it[6]); else col.set('#ffffff'); im.setColorAt(i, col);
       });
-      im.full = list.length; im.computeBoundingSphere(); group.add(im);
+      im.full = list.length; im.computeBoundingSphere(); group.add(im); H.cullAdd?.(im); // B4: compute-uitdunnen + indirect (kern/bossen.js)
       return im;
     };
     // hoek: model-x langs RD-hoek a → om y draaien = −a (z = −noord)

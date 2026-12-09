@@ -69,8 +69,48 @@ const PR = Math.min(devicePixelRatio, 2), PR_MOVE = Math.min(devicePixelRatio, 1
 // Modules houden geen eigen klokje bij: alles stapt samen → hooguit één nabewerking per tik. H.animMs() = huidige tik (ms).
 // Return 'post' = alleen de nabewerking veranderde (scène niet opnieuw renderen, alleen iso), 'none' = deze tik niets.
 // Geeft een stop-functie terug. Bewegende dingen werpen geen schaduw (schaduwkaart staat stil); H.shadowDirty() = schaduw één keer verversen.
+// Return 'dyn' (A1) = alleen de bewegende laag veranderde (H.addDynamic): kern/post.js legt die over het bewaarde eindbeeld i.p.v. de hele ketting.
+// Elke andere 'post' = ketting opnieuw (H.chainDirty). Naar kern/toetsen.js gaat 'dyn' als 'post'.
 const anims = new Set(); let animT = 0, postDirty = false;
-H.animate = (fn, src) => { if (src) fn.src = src; anims.add(fn); redraw(); return () => anims.delete(fn); }; // src = naam in de meter (wie vraagt hele beelden)
+// A2 (?oudtik = oud): sierbewegers (AMBIENT) stappen samen op één klok van max 15/s (allemaal in dezelfde tik → één nabewerking);
+// tijdens bewegen (scène wordt toch elk beeld getekend) ongeremd. Elke beweger krijgt zijn eigen dt sinds zijn vorige stap.
+const OUDTIK = QS.has('oudtik'), AMB_MS = 1000 / 15; let ambT = -1e9, ambAt = -1, ambGo = false;
+const ambDue = now => { if (now !== ambAt) { ambAt = now; ambGo = now - ambT >= AMB_MS - 4; if (ambGo) ambT = now; } return ambGo; };
+H.animate = (fn, src) => { // src = naam in de meter (wie vraagt hele beelden)
+  let last = 0;
+  const amb = !OUDTIK && AMBIENT.has(src), w = (now, dt) => {
+    if (amb && !moveNow && !ambDue(now)) return 'none';
+    const r = fn(now, last ? Math.min(200, now - last) : dt); last = now;
+    if (r === 'dyn') return 'post';
+    if (r === 'post') H.chainDirty?.(); // kern/post.js
+    return r;
+  };
+  if (src) w.src = src; anims.add(w); redraw(); return () => anims.delete(w); };
+// B2 (?nocompile = uit): object met een nieuwe materiaalsoort → eerst compileAsync in de context van de scène-pass (doel + MRT van GP.sp, kern/post.js),
+// zolang buiten alle lagen (layers.mask = 0; zichtbaarheid niet, die is van kern/hlod.js/tegels.js); three tekent het pas als de pipeline klaar is
+// → geen hapering bij het eerste vak met nieuwe materialen. Daarna laag terug + redraw. Schaduw- en bewegende-laag-pipelines compileren nog bij eerste gebruik.
+const PRECOMP = !QS.has('nocompile'), seenMat = new WeakSet();
+H.precompile = (...objs) => {
+  if (!PRECOMP || !H.gpuReady || !GP.sp || !renderer.compileAsync) return;
+  const hid = [];
+  for (const obj of objs) obj?.traverse(o => { if (!o.isMesh || !o.material || o.userData._pcM !== undefined) return;
+    let nw = false; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (!seenMat.has(m)) { seenMat.add(m); nw = true; }
+    if (nw && o.layers.mask) { o.userData._pcM = o.layers.mask; hid.push(o); } });
+  if (!hid.length) return;
+  const show = () => { for (const o of hid) { if (!o.layers.mask) o.layers.mask = o.userData._pcM; delete o.userData._pcM; } shadowDirty = true; redraw(); };
+  const g = new THREE.Group(), rt = renderer.getRenderTarget(), mrt = renderer.getMRT(), sp = GP.sp, vis = hid.map(o => o.visible);
+  let p;
+  try { // compileAsync legt de lijst synchroon vast (vóór de eerste await): even zichtbaar op laag 0, eigen groepje (wereldmatrices staan al)
+    sp.setSize(...renderer.getDrawingBufferSize(new THREE.Vector2()).toArray());
+    renderer.setRenderTarget(sp.renderTarget); renderer.setMRT(sp._mrt ?? null);
+    for (const o of hid) { o.visible = true; o.layers.mask = 1; }
+    g.children = hid; g.matrixWorldAutoUpdate = false; g.matrixAutoUpdate = false;
+    p = renderer.compileAsync(g, camera, scene);
+  } catch (e) { p = Promise.reject(e); }
+  finally { g.children = []; hid.forEach((o, i) => { o.visible = vis[i]; o.layers.mask = 0; }); renderer.setRenderTarget(rt); renderer.setMRT(mrt); }
+  p.then(show, show);
+};
+on('terrain', c => H.precompile(c.terrain)); on('chunk', c => H.precompile(c.mesh)); // vakken (kern/muren.js); andere modules mogen H.precompile(obj) zelf aanroepen
 // perf 95 (?noidle = uit): 10 s zonder invoer → tik 10/s; venster zonder focus/verborgen → tik gepauzeerd; op accu → automatisch Zuinig (autoZ, niet opgeslagen)
 const IDLE = !QS.has('noidle'); let autoZ = false, awake = true;
 const zuinigNow = () => !!fxOn.zuinig || autoZ;

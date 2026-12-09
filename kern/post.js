@@ -24,7 +24,12 @@ const canPost = () => !QS.has('nopost'); H.postOk = canPost; // ?nopost = iso zo
 // en de stappen uit H.addPost({ gpu: (c, G) => vec4-node, order, enabled, drive, before }) als één TSL-ketting. Stappen die buren van het vorige beeld
 // nodig hebben: G.tex(c) (convertToTexture). Ketting opnieuw gebouwd als stappen/vlaggen wisselen (GP.key) → geen select() op dure takken.
 // Bewegende laag (H.addDynamic, laag 1) = eigen pass dp (zonder lucht, eigen diepte), op diepte over de scène gelegd → tik met 'post' tekent alleen dp + ketting.
-const GP = { pipe: null, sp: null, dp: null, key: '', skip: false, dynOn: false, drawn: false, u: null, G: null };
+const GP = { pipe: null, sp: null, dp: null, key: '', skip: false, dynOn: false, drawn: false, u: null, G: null, Gs: null, still: null, chain: true };
+// A1 (?dynpost = oud): ketting (zonder bewegende laag, GP.Gs) → bewaard eindbeeld GP.still (rtt, alleen bijgewerkt bij hele beelden en H.chainDirty);
+// daarna één goedkope pass (gpuComp): eindbeeld + bewegende laag met eigen kleurbewerking (gpuGrade), omlijning en stappen met `dyn` (wolkschaduw, vignet).
+// Stap zonder dyn/dynOk aan (bv. stijl, pen, weer) → hele ketting zoals vroeger. Tik die alleen 'dyn' teruggeeft (kern/lus.js) = dp + gpuComp; geen omlijning/gloed/wolken/randen op vol scherm.
+const DYNPOST = !QS.has('dynpost');
+H.chainDirty = () => { GP.chain = true; };
 // uniform-node gekoppeld aan een { value }-object (U.uFilm e.d.): getal → per render overgenomen; Vector/Color = zelfde object (gedeeld)
 H.tslU = o => { const T = THREE.TSL; return typeof o.value === 'number' ? T.uniform(o.value).onRenderUpdate(() => o.value) : T.uniform(o.value); };
 function gpuInit() {
@@ -44,6 +49,7 @@ function gpuInit() {
   const uvOf = (ox, oy) => ox === 0 && oy === 0 ? T.screenUV : T.screenUV.add(T.vec2(ox, T.float(oy).negate()).div(u.res)); // ox/oy in px, +y = omhoog (zoals WebGL)
   const zOf = (t, q) => { const d = t.sample(q), vz = T.select(u.ortho.greaterThan(0.5), T.orthographicDepthToViewZ(d, u.near, u.far), T.perspectiveDepthToViewZ(d, u.near, u.far));
     return T.select(d.lessThan(0.99999), vz.negate(), T.float(0)); };
+  GP.tx = { oT, nT, dT, dcT, dnT, ddT, zOf };
   const dynAt = q => { const s = zOf(dT, q), d = zOf(ddT, q); return u.dyn.greaterThan(0.5).and(d.greaterThan(0)).and(s.lessThanEqual(0).or(d.lessThan(s.add(0.5)))); }; // bewegend object vóór de scène (0,5 m speling: padlinten liggen 0,45 m boven de grond)
   const depAt = q => T.select(dynAt(q), zOf(ddT, q), zOf(dT, q)), nAt = q => T.unpackRGBToNormal(T.select(dynAt(q), dnT.sample(q).rgb, nT.sample(q).rgb));
   GP.G = { u, sp, uv: T.screenUV, uvGL: T.vec2(T.screenUV.x, T.screenUV.y.oneMinus()), at: uvOf,
@@ -56,6 +62,10 @@ function gpuInit() {
       return T.mix(T.mix(h(i), h(i.add(T.vec2(1, 0))), f.x), T.mix(h(i.add(T.vec2(0, 1))), h(i.add(T.vec2(1, 1))), f.x), f.y); },
     nW: n => u.camW.mul(T.vec4(n, 0)).xyz, // kijknormaal → wereld (cameraWorldMatrix is in de ketting de camera van het schermvlak!)
     toS: c => T.pow(T.max(c, 0), T.vec3(1 / 2.2)), toL: c => T.pow(T.max(c, 0), T.vec3(2.2)) };
+  // A1: zelfde hulp zonder bewegende laag (alleen scène-diepte/-normaal) voor de ketting naar het bewaarde eindbeeld
+  const sAt = q => zOf(dT, q), snAt = q => T.unpackRGBToNormal(nT.sample(q).rgb);
+  GP.Gs = { ...GP.G, n: (ox = 0, oy = 0) => snAt(uvOf(ox, oy)), d: (ox = 0, oy = 0) => sAt(uvOf(ox, oy)), nAt: snAt, dAt: sAt, dynOver: c => c, dynAt: () => T.bool(false) };
+  GP.G.dynAt = dynAt;
   GP.sp = sp; GP.dp = dp; GP.pipe = new THREE.RenderPipeline(renderer);
 }
 function gpuBase(G, fl) { // = post-fragmentshader (omlijning, Filmisch + gloed, kleurfilters, posterkleuren, inkt, rijmist)
@@ -71,6 +81,18 @@ function gpuBase(G, fl) { // = post-fragmentshader (omlijning, Filmisch + gloed,
     for (let i = 0; i < 12; i++) { const an = rot.add(i * 2.39996), r = Math.sqrt((i + 0.5) / 12) * 22;
       bl = bl.add(max(G.scene(G.at(T.cos(an).mul(r), T.sin(an).mul(r))).rgb.sub(0.95), 0)); }
     c = c.add(bl.mul(2.5 / 12)); // 2026-12-09: drempel 0,9 → 0,95, sterkte 4 → 2,5 (minder waas)
+  }
+  c = gpuGrade(c, d0, fl, u);
+  const ik = mix(u.ink, vec3(0.03), u.dk);
+  if (fl.line === 1) c = mix(c, ik, smoothstep(1.7, 2.1, dd).mul(u.dbg.y).mul(mix(0.45, 0.9, u.dk))); // dun: alleen silhouet
+  else if (fl.line === 0) c = mix(c, ik, k.mul(max(u.k, u.dk.mul(0.95)))); // inkt
+  if (fl.drive) c = select(d0.greaterThan(0), mix(c, G.sky(G.uv), smoothstep(u.fog.x, u.fog.y, d0)), c); // rijden: mist naar de lucht
+  return T.vec4(c, 1);
+}
+// kleurbewerking per pixel (zonder buren): ACES (Filmisch), verzadiging, kleurkracht, contrast, helderheid/warmte, posterkleuren. Ook voor de bewegende laag (gpuComp).
+function gpuGrade(c, d0, fl, u) {
+  const T = THREE.TSL, { vec3, mix, max, smoothstep, dot, clamp, pow, select } = T, LUM = vec3(0.2126, 0.7152, 0.0722);
+  if (fl.film) {
     const x = c.mul(1.2), t = clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0, 1);
     c = mix(vec3(dot(t, LUM)), t, 1.05); // was 1.15 (samen met look-verzadiging te fel)
   }
@@ -82,11 +104,29 @@ function gpuBase(G, fl) { // = post-fragmentshader (omlijning, Filmisch + gloed,
   c = c.mul(u.bri).mul(vec3(u.warm.mul(0.12).add(1), u.warm.mul(0.02).add(1), u.warm.mul(-0.14).add(1))); // helderheid + warmte
   if (fl.poster) { const ps = pow(clamp(c, 0, 1), vec3(1 / 2.2)), pl = dot(ps, vec3(0.299, 0.587, 0.114)), pq = T.floor(pl.mul(5).add(0.5)).div(5);
     c = select(d0.greaterThan(0), pow(clamp(ps.mul(pq.add(0.04)).div(pl.add(0.04)), 0, 1), vec3(2.2)), c); }
-  const ik = mix(u.ink, vec3(0.03), u.dk);
-  if (fl.line === 1) c = mix(c, ik, smoothstep(1.7, 2.1, dd).mul(u.dbg.y).mul(mix(0.45, 0.9, u.dk))); // dun: alleen silhouet
-  else if (fl.line === 0) c = mix(c, ik, k.mul(max(u.k, u.dk.mul(0.95)))); // inkt
-  if (fl.drive) c = select(d0.greaterThan(0), mix(c, G.sky(G.uv), smoothstep(u.fog.x, u.fog.y, d0)), c); // rijden: mist naar de lucht
-  return T.vec4(c, 1);
+  return c;
+}
+// A1: bewaard eindbeeld + bewegende laag. Alleen pixels met (een buur met) bewegend spul worden bewerkt; rest = eindbeeld.
+// 5 punten × (2 diepte + 2 normaal) monsters, omlijning zoals gpuBase over scène+laag samen. Stappen met p.dyn(c, G) (per pixel) gaan over de laag.
+function gpuComp(still, G, fl, on) {
+  const T = THREE.TSL, u = G.u, { vec3, float, mix, max, smoothstep, dot, abs, select } = T, X = GP.tx, w = u.w;
+  const pt = [[0, 0], [w, 0], [w.negate(), 0], [0, w], [0, w.negate()]].map(([ox, oy]) => {
+    const q = G.at(ox, oy), s = X.zOf(X.dT, q), d = X.zOf(X.ddT, q), hit = u.dyn.greaterThan(0.5).and(d.greaterThan(0)).and(s.lessThanEqual(0).or(d.lessThan(s.add(0.5))));
+    return { q, on: hit, d: select(hit, d, s), n: T.unpackRGBToNormal(select(hit, X.dnT.sample(q).rgb, X.nT.sample(q).rgb)) };
+  });
+  const [p0, ...nb] = pt, near = nb.reduce((a, p) => a.or(p.on), p0.on), sc = still.sample(G.uv).rgb;
+  const dc = X.dcT.sample(G.uv), a = dc.a;
+  let c = gpuGrade(dc.rgb.div(max(a, 1e-3)), p0.d, fl, u);
+  for (const p of on) if (p.dyn) c = p.dyn(T.vec4(c, 1), G, p).rgb;
+  c = select(p0.on, mix(sc, c, T.clamp(a, 0, 1)), sc);
+  const nd = nb.reduce((s, p) => s.sub(dot(p0.n, p.n)), float(4));
+  let dd = abs(nb[0].d.add(nb[1].d).sub(p0.d.mul(2))).add(abs(nb[2].d.add(nb[3].d).sub(p0.d.mul(2))));
+  if (fl.drive) { const zf = float(20).div(max(p0.d, 20)); dd = dd.mul(zf).mul(zf); }
+  const k = max(smoothstep(0.42, 0.52, nd).mul(u.dbg.x), smoothstep(1.7, 2.1, dd).mul(u.dbg.y)), ik = mix(u.ink, vec3(0.03), u.dk);
+  if (fl.line === 1) c = mix(c, ik, smoothstep(1.7, 2.1, dd).mul(u.dbg.y).mul(mix(0.45, 0.9, u.dk)));
+  else if (fl.line === 0) c = mix(c, ik, k.mul(max(u.k, u.dk.mul(0.95))));
+  if (fl.drive) c = select(p0.d.greaterThan(0), mix(c, G.sky(G.uv), smoothstep(u.fog.x, u.fog.y, p0.d)), c);
+  return T.vec4(select(near, c, sc), 1);
 }
 function gpuPipe(full) {
   if (!GP.sp) gpuInit();
@@ -101,9 +141,15 @@ function gpuPipe(full) {
   const on = posts.filter(p => p.gpu && p.enabled !== false && (!driveCam || p.drive)); for (const p of on) p.before?.();
   const fl = { film: U.uFilm.value > 0.5, line: U.uLine.value < 0.5 ? 0 : U.uLine.value < 1.5 ? 1 : 2, poster: iso, drive: !!driveCam };
   const key = on.map(p => posts.indexOf(p) + ':' + (p.gkey?.() ?? '')).join() + JSON.stringify(fl); // gkey = stap-eigen vorm (bv. stijl-id)
-  if (key !== GP.key) { GP.G.fl = fl; let c = gpuBase(GP.G, fl); for (const p of on) c = p.gpu(c, GP.G, p); GP.pipe.outputNode = c; GP.pipe.needsUpdate = true; GP.key = key; GP.skip = false; }
-  else GP.skip = !full && GP.drawn;
-  GP.pipe.render(); GP.drawn = true; GP.skip = false;
+  if (key !== GP.key) {
+    const a1 = DYNPOST && on.every(p => p.dyn || p.dynOk), G = a1 ? GP.Gs : GP.G; // A1 alleen als elke stap iets voor de bewegende laag heeft (dyn) of hem mag overslaan (dynOk); anders (stijl, pen, weer …) oude weg
+    GP.G.fl = GP.Gs.fl = fl; let c = gpuBase(G, fl); for (const p of on) c = p.gpu(c, G, p);
+    if (GP.still) { GP.still.dispose(); GP.still = null; }
+    if (a1) { GP.still = THREE.TSL.rtt(c, null, null, { autoUpdate: false }); GP.still.name = 'eindbeeld'; c = gpuComp(GP.still, GP.G, fl, on); }
+    GP.pipe.outputNode = c; GP.pipe.needsUpdate = true; GP.key = key; GP.skip = false; GP.chain = true;
+  } else GP.skip = !full && GP.drawn;
+  if (GP.still && (full || GP.chain || !GP.drawn)) GP.still.textureNeedsUpdate = true; // A1: ketting opnieuw; anders alleen dp + gpuComp
+  GP.pipe.render(); GP.drawn = true; GP.skip = false; GP.chain = false;
 }
 // Scène + nabewerking via RenderPipeline (gpuPipe); GPU-tijd via timestamp-queries (meter P). full = false: alleen nabewerking (scène hergebruikt)
 function gpuDraw(full = true) {

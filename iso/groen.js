@@ -60,7 +60,7 @@
   function inst(geo, mat, list, shadow) { // list: [{m: Matrix4, c: Color?}]
     const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); im.count = list.length; im.full = list.length;
     list.forEach((it, k) => { im.setMatrixAt(k, it.m); if (it.c) im.setColorAt(k, it.c); });
-    im.castShadow = !!shadow; im.receiveShadow = true; im.computeBoundingSphere?.(); return im;
+    im.castShadow = !!shadow; im.receiveShadow = true; im.computeBoundingSphere?.(); return H.cullAdd?.(im) || im; // B4: compute-uitdunnen + indirect (kern/bossen.js)
   }
   const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
   const mtx = (x, y, h, ang, sc, sy = sc) => new THREE.Matrix4().compose(_p.set(x - O[0], h, -(y - O[1])), _q.setFromAxisAngle(UPV, ang), _s.set(sc, sy, sc));

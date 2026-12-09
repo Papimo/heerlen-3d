@@ -316,7 +316,7 @@
     g.position.set(X - O[0], base, -(Y - O[1])); g.rotation.y = ang; g.scale.y = POP;
     return g;
   }
-  let wheels = [], wAng = 0, last = 0, built = false;
+  let wheels = [], wAng = 0, last = 0, built = false; const OUDTIK = new URLSearchParams(location.search).has('oudtik');
   // B2: elk model zodra zijn vak er is (was: pas na 'loaded' = alle vakken). Panden: bij 'chunk' (panden van dat vak gebouwd); schacht: bij 'terrain'.
   const pad = id => String(id).padStart(16, '0'); // zoals kern/oplichten.js bagId (BAG-id zonder voorloopnul)
   const PANDEN = {
@@ -365,11 +365,11 @@
   }
   function tick(now) { // ±15/s draaien, alleen ingezoomd in iso
     if (H.U.uIso.value < 0.5 || half() > WHEEL_HALF || !inView()) { last = 0; return 'none'; } // niet in beeld: geen nabewerking (was 15–20/s bij stilstand)
-    if (++wTk & 1) return 'none'; // langzaam wiel: 10/s is genoeg (elke nabewerking ±6 ms GPU)
+    if (OUDTIK && ++wTk & 1) return 'none'; // ?oudtik: langzaam wiel om de tik (nu: gedeelde sierklok kern/lus.js A2, 'dyn' = goedkoop)
     const dt = last ? Math.min(0.2, (now - last) / 1000) : 0; last = now;
     wAng += dt * WHEEL_SPEED;
     wheels.forEach((w, k) => { w.rotation.z = (k % 2 ? -1 : 1) * wAng; });
-    return 'post';
+    return 'dyn'; // alleen bewegende laag (kern/post.js A1)
   }
   H.on('chunk', onChunk); H.on('terrain', onTerrain); H.on('chunk', mkTry); H.on('loaded', mkTry); H.on('grown', mkTry);
   H.on('unchunk', c => { // B3: vak ontladen (schachtbok blijft staan: klein, één keer gebouwd met eigen wielen-animatie)

@@ -187,6 +187,61 @@ function dropFar(now) {
   for (const e of LS.values()) { if (e.s < 2 || !e.c || e.c === selC) continue; const d = (e.cx - tx) ** 2 + (e.cz - tz) ** 2; if (d > fd && !inV(e)) { fd = d; far = e; } }
   if (far) dropChunk(far);
 }
+// ---------- B3: stilstaande lagen per vak in een THREE.BundleGroup (WebGPU render bundles) ----------
+// Panden (c.mesh), terrein, HLOD (c.hl) en bosbomen van één vak hangen in c.bundle (H.vakAdd): three neemt de tekenopdrachten één keer op en
+// speelt ze daarna af (geen CPU-werk per object per beeld). Een opname klopt alleen zolang niets verandert → bij elke render (ook schaduw, bake,
+// na-laag: scene.onBeforeRender → H.bundlePre) een goedkope vingerafdruk per vak (zichtbaar, schaduw, aantal, geometrie + groepen, attribuut-/
+// materiaalversies, textuur); anders → opnieuw opnemen. Opnemen doet geen culling per kind (wat toen buiten beeld viel zou later ontbreken) →
+// kinderen frustumCulled = false; het hele vak valt weg via een eigen box-test per camera. Alleen WebGPU-backend (H.CMP); ?nobundle = los in de scène.
+const BUNDLE = !QS.has('nobundle'), BUNS = new Set();
+const bunFr = new THREE.Frustum(), bunM = new THREE.Matrix4(), bunS = new THREE.Sphere();
+H.vakAdd = (c, o) => {
+  if (!BUNDLE || !H.gpuReady || !H.CMP || !THREE.BundleGroup) { scene.add(o); return o; }
+  let b = c.bundle;
+  if (!b) { b = c.bundle = new THREE.BundleGroup(); b.name = 'vak ' + c.i + '_' + c.j; b.userData.chunk = c; b.userData.sig = 0; scene.add(H.freeze(b)); BUNS.add(b); }
+  o.frustumCulled = false; b.add(o); b.userData.box = null; return o;
+};
+const bunH = (h, v) => (Math.imul(h, 31) + (v | 0)) | 0;
+function bunSig(b) {
+  let h = b.children.length;
+  for (const o of b.children) {
+    h = bunH(h, o.id); h = bunH(h, (o.visible ? 1 : 0) | (o.castShadow ? 2 : 0) | (o.receiveShadow ? 4 : 0)); h = bunH(h, o.layers.mask); h = bunH(h, o.renderOrder);
+    if (!o.visible) continue;
+    if (o.isInstancedMesh) { h = bunH(h, o.count); h = bunH(h, o.instanceMatrix.version); if (o.instanceColor) h = bunH(h, o.instanceColor.version); }
+    const g = o.geometry;
+    if (g) {
+      h = bunH(h, g.id); h = bunH(h, g.drawRange.start); h = bunH(h, g.drawRange.count === Infinity ? -1 : g.drawRange.count); if (g.index) h = bunH(h, g.index.id);
+      for (const k in g.attributes) h = bunH(h, g.attributes[k].version);
+      for (const gr of g.groups) { h = bunH(h, gr.start); h = bunH(h, gr.count); h = bunH(h, gr.materialIndex); }
+    }
+    const M = o.material;
+    for (const m of Array.isArray(M) ? M : [M]) if (m) { h = bunH(h, m.id); h = bunH(h, m.version); h = bunH(h, m.visible ? 1 : 0); if (m.map) h = bunH(h, m.map.id); }
+  }
+  return h;
+}
+function bunBox(b) { // vak-omvang (wereld) uit de bolomhulsels van de kinderen
+  const B = new THREE.Box3();
+  for (const o of b.children) {
+    const s0 = o.isInstancedMesh ? o.boundingSphere : o.geometry?.boundingSphere; if (!s0) continue;
+    bunS.copy(s0).applyMatrix4(o.matrixWorld); const { center: p, radius: r } = bunS;
+    B.expandByPoint(p.clone().subScalar(r)); B.expandByPoint(p.clone().addScalar(r));
+  }
+  return B.isEmpty() ? null : B;
+}
+let bunG = 0, bunLN = -1, bunLC = 0;
+H.bundlePre = cam => {
+  if (!BUNS.size) return;
+  if (scene.children.length !== bunLN) { bunLN = scene.children.length; bunLC = 0; for (const o of scene.children) if (o.isLight) bunLC++; } // lichten erbij/weg → pijplijnen anders
+  const g = bunH(bunH(bunLC, (sun.castShadow ? 1 : 0) | (sun.visible ? 2 : 0) | (renderer.shadowMap.enabled ? 4 : 0) | (scene.fog ? 8 : 0)), hemi?.visible ? 1 : 0), all = g !== bunG; bunG = g;
+  bunM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); bunFr.setFromProjectionMatrix(bunM, cam.coordinateSystem, cam.reversedDepth);
+  for (const b of BUNS) {
+    if (!b.parent) { BUNS.delete(b); continue; }
+    const box = b.userData.box ||= bunBox(b);
+    b.visible = !box || bunFr.intersectsBox(box); if (!b.visible) continue;
+    const s1 = bunSig(b); if (all || s1 !== b.userData.sig) { b.userData.sig = s1; b.needsUpdate = true; b.userData.box = bunBox(b); }
+  }
+};
+H.bundles = () => BUNS; // console/?bench: aantal vak-bundels
 function dropChunk(e) {
   const c = e.c, key = c.i + '_' + c.j;
   try { emit('unchunk', c); } catch (err) { console.error('unchunk', key, err); }
@@ -195,6 +250,7 @@ function dropChunk(e) {
   if (c.lo) { gone(c.lo); c.lo.geometry.dispose(); }
   if (c.terrain) { gone(c.terrain); const g = c.terrain.geometry; g.index = null; g.dispose(); c.terrain.material.map?.dispose(); c.terrain.material.dispose(); } // index = gedeelde terrIndex: niet mee weggooien
   for (const im of c.trees || []) { gone(im); H.treesUndry?.(im); im.dispose(); H.disposeShared(im.geoHi, im.geoLo); const L = layerObjs.bomen, k = L ? L.indexOf(im) : -1; if (k >= 0) L.splice(k, 1); } // own(): gedeelde treeGeo-buffers blijven, eigen aTA + omhulsel weg
+  if (c.bundle) { gone(c.bundle); BUNS.delete(c.bundle); c.bundle = null; } // B3: lege bundel weg (kinderen zijn hierboven al los)
   dropVakLayers(key);
   if (c.pRows) pandFreeRows(c.pRow, c.pRows);
   if (growing.delete(c)) {} if (c.growWait) { c.growWait = false; growWaitN--; }

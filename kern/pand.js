@@ -5,27 +5,46 @@
 // rij +0 = (groei-start, voet, seed, bouwjaar), +1 = (dakoppervlak m², hoogte dm, lange as, biz hoek×256 + plat), +2 = vrij voor 87 (kleur/oplichten/verbergen).
 // Pand-rij 0 is gereserveerd: texel 0 = neutraal (geometrie zonder aPand leest die = staat al), texel 1 = ver-weg-variant (seed 0,37).
 const PANDTEX = true; // altijd: de node-materialen lezen alleen de pand-textuur (?nopandtex vervallen, fase 3)
-const PW = 256, PAND = { tex: null, data: null, rows: 0, next: 1, fresh: false };
+const PW = 256, PAND = { tex: null, data: null, buf: null, rows: 0, next: 1, fresh: false };
 H.pand = PAND; H.PANDTEX = PANDTEX;
+// B5: pand-data als storage buffer (array<vec4>, index = texelrij × PW + kolom; zelfde indeling als de textuur) → pandPush schrijft alleen de
+// gewijzigde pand-rijen naar de GPU i.p.v. de hele textuur. Alleen WebGPU-backend (forceWebGL kent geen storage in de vertex shader → textuur).
+// ?pandtex = oude textuur. H.CMP = compute/storage mogelijk (WebGPU-backend); vóór renderer.init een gok, daarna echt (init hieronder).
+const _QS0 = new URLSearchParams(location.search);
+H.CMP = !(H.FWGL ?? (_QS0.has('webgl') || !navigator.gpu));
+let PSTORE = H.CMP && !_QS0.has('pandtex');
 const pandFree = []; // B3: [r0, n] van ontladen vakken, eerst daaruit (anders groeit de textuur bij elk rondkijken)
 function pandFreeRows(r0, n) { if (n > 0) pandFree.push([r0, n]); }
-function pandAlloc(n) { // n pand-rijen reserveren → eerste pand-rij; te klein = grotere textuur (alles opnieuw naar de GPU, zeldzaam)
-  for (let k = 0; k < pandFree.length; k++) { const f = pandFree[k]; if (f[1] >= n) { const r = f[0]; f[0] += n; f[1] -= n; if (!f[1]) pandFree.splice(k, 1); return r; } }
-  const r0 = PAND.next; PAND.next += n;
-  if (PAND.next > PAND.rows) {
-    const rows = PAND.next + 96, d = new Float32Array(PW * rows * 3 * 4);
-    if (PAND.data) d.set(PAND.data); else d[4 + 2] = 0.37;
+function pandMake(rows) { // opslag (opnieuw) maken met rows pand-rijen; oude inhoud mee
+  const d = new Float32Array(PW * rows * 3 * 4);
+  if (PAND.data) d.set(PAND.data.subarray(0, Math.min(PAND.data.length, d.length))); else d[4 + 2] = 0.37;
+  if (PSTORE) {
+    const grow = !!PAND.buf;
+    PAND.buf = new THREE.StorageBufferAttribute(d, 4); PAND.data = d; PAND.rows = rows; PAND.fresh = true;
+    if (grow) H.gpuReAll?.(); // groter (zeldzaam): materialen opnieuw binden (opslag-binding wisselt anders pas bij een volle verversing)
+  } else {
     const t = new THREE.DataTexture(d, PW, rows * 3, THREE.RGBAFormat, THREE.FloatType);
     t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
     if (PAND.tex) PAND.tex.dispose();
     PAND.tex = t; PAND.data = d; PAND.rows = rows; PAND.fresh = true; GU.uPand.value = t; // TSL leest via onRenderUpdate (kern/shaders.js pand())
   }
+}
+H.pandBuf = () => { if (!PSTORE) return null; if (!PAND.buf) pandMake(Math.max(1024, PAND.next + 256)); return PAND.buf; }; // kern/shaders.js pand(); null = textuur
+function pandAlloc(n) { // n pand-rijen reserveren → eerste pand-rij; te klein = grotere opslag (alles opnieuw naar de GPU, zeldzaam)
+  for (let k = 0; k < pandFree.length; k++) { const f = pandFree[k]; if (f[1] >= n) { const r = f[0]; f[0] += n; f[1] -= n; if (!f[1]) pandFree.splice(k, 1); return r; } }
+  const r0 = PAND.next; PAND.next += n;
+  if (PAND.next > PAND.rows) pandMake(PSTORE ? Math.max(1024, PAND.next + 512) : PAND.next + 96);
   return r0;
 }
-function pandPush(r0, n) { // pand-rijen r0…r0+n gewijzigd → textuur opnieuw naar de GPU (nieuwe textuur gaat vanzelf)
+function pandPush(r0, n) { // pand-rijen r0…r0+n gewijzigd → naar de GPU (nieuwe opslag gaat vanzelf)
   if (PAND.fresh || !renderer) { PAND.fresh = false; return; }
-  PAND.tex.needsUpdate = true; // hele textuur opnieuw (copyTextureToTexture vóór init/zonder upload faalt onder WebGPU); fase 2: storage buffer
+  if (PSTORE) { // alleen deze rijen; GPU-buffer bestaat pas na het eerste tekenen (dan gaat de hele inhoud mee)
+    const b = PAND.buf, bk = renderer.backend, gb = b && bk.get(b).buffer; if (!gb) return;
+    b.addUpdateRange(r0 * 3 * PW * 4, n * 3 * PW * 4); bk.updateAttribute(b); b.clearUpdateRanges?.(); return;
+  }
+  PAND.tex.needsUpdate = true; // hele textuur opnieuw (copyTextureToTexture vóór init/zonder upload faalt onder WebGPU)
 }
+H.pandStore = () => PSTORE; // ?bench/console: storage buffer (true) of textuur
 // groeien + bouwjaar-filter per pand: kern/shaders.js grow() (TSL)
 let growFloor = 0; const growing = new Set(); // growFloor: intro houdt groeien tegen tot de wolken openbreken
 let dirty = true;
@@ -37,7 +56,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const DBG_U = { value: new THREE.Vector2(1, 1) }; // schakelaars omlijning (x = vlaklijnen, y = dieptelijnen), kern/post.js
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.23.4'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.24.0'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -47,7 +66,10 @@ function init() {
     // één codepad (fase 3): altijd WebGPURenderer; ?webgl of geen navigator.gpu = forceWebGL (zelfde TSL → GLSL). H.FWGL zet index.html (chat C)
     const fwgl = H.FWGL ?? (QS.has('webgl') || !navigator.gpu);
     renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: !!fwgl, trackTimestamp: true });
-    renderer.init().then(() => { H.gpuReady = true; console.info('heerlen-3d: backend ' + (renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (forceWebGL)')); redraw(); })
+    renderer.init().then(() => { H.gpuReady = true;
+      H.CMP = !!renderer.backend.isWebGPUBackend; // B4/B5: compute + storage alleen op de WebGPU-backend
+      if (PSTORE && !H.CMP) { PSTORE = false; const d = PAND.data; PAND.buf = null; if (d) { PAND.data = d; pandMake(PAND.rows); } H.gpuReAll?.(); } // toch WebGL2: terug naar textuur
+      console.info('heerlen-3d: backend ' + (renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (forceWebGL)')); redraw(); })
       .catch(e => { console.error(e); document.body.classList.add('no-webgl'); });
   } catch (e) { document.body.classList.add('no-webgl'); return; }
   H.renderer = renderer; renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -64,6 +86,7 @@ function init() {
   // B3: geometrie die buffers deelt met andere (bv. bomen own()) weggooien zonder de gedeelde buffers: die eerst loskoppelen
   // (geometry.dispose() verwijdert anders ook gedeelde attribuut-/indexbuffers → andere vakken tekenen niet meer). aTA = eigen per mesh → wél weg.
   H.disposeShared = (...gs) => { for (const g of gs) { if (!g) continue; g.index = null; for (const k of Object.keys(g.attributes)) if (k !== 'aTA') g.deleteAttribute(k); g.dispose(); } };
+  scene.onBeforeRender = (r, s, cam) => { H.bundlePre?.(cam); H.cullPre?.(cam); }; // B3: vak-bundels per camera (kern/vakken.js) · B4: bomen/props uitdunnen (kern/bossen.js)
   scene.background = SKY;
   scene.fog = new THREE.Fog(SKY, 7000, 18000);
   camera = persp = new THREE.PerspectiveCamera(42, el.clientWidth / el.clientHeight, 2, 40000);
@@ -78,6 +101,7 @@ function init() {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.6;
+  sun.shadow.camera.layers.enable(3); // B4: bronnen van compute-uitgedunde bomen/props (laag H.CULL_L, kern/bossen.js) werpen alleen nog schaduw
   sun.shadow.autoUpdate = false; sun.shadow.radius = 2; // alleen bij stilstand: gpuDraw zet needsUpdate. three-PCF (radius 2 ≈ zachte rand)
   scene.add(sun, sun.target);
   // live zonschaduw als TSL-knoop voor A's eigen cel-licht (kern/shaders.js lit()) → H.gpuSunSh(F) = float 0–1 (1 = zon).
