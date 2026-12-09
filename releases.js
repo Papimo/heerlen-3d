@@ -1,6 +1,7 @@
 // Wat is er nieuw (klik op "Zuid-Limburg" linksboven, ui.js openReleases). Nieuwste bovenaan; gewone taal, geen techniek.
 // Bij elke release een regel erbij (skill release / wiki Status is de technische versie).
 window.H3D_RELEASES = [
+  ['0.23.3', '2026-12-09', 'Bussen blijven op de rijbaan (niet meer over stoep of fietspad). Wandelpaden: rustigere, warmbruine voetstapjes. Laag wandel- en fietsroutes weg.'],
   ['0.23.2', '2026-12-09', 'Wandelpaden als spoor van voetstapjes. Bussen rijden op de weg. Rustiger Filmisch licht. Weg: aquarel, contactschaduw, herfstbladeren op de grond en stoepranden.'],
   ['0.23.1', '2026-12-09', '"Wat is er nieuw" (klik op Zuid-Limburg linksboven, of ⋯). Knop linksboven (of toets H) om alle menu\'s te verbergen voor een schoon beeld.'],
   ['0.23', '2026-12-09', 'Onder de motorkap opgeruimd: de kaart tekent nu altijd via één moderne weg (WebGPU), met dezelfde code als terugval voor oudere browsers.'],

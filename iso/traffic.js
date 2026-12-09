@@ -25,17 +25,20 @@
       for (let s = 0; s < m; s++) { X.push(x0 + (x1 - x0) * s / m); Y.push(y0 + (y1 - y0) * s / m); B.push(br ? br[k + 1] : 0); } // segment k→k+1 hoort bij het wegstuk van punt k+1
     }
     X.push(xy[2 * n - 2]); Y.push(xy[2 * n - 1]); B.push(0);
-    let OF = null; // bus: punten op de wegas leggen (GTFS/OSM-lijn ligt er soms meters naast) + per punt ruimte naar rechts (halve breedte − halve bus)
-    if (r.bus && H.roadSnap) { OF = new Float32Array(X.length).fill(BUS.side);
-      for (let i = 0; i < X.length; i++) { if (B[i]) continue; const p = H.roadSnap(O[0] + X[i], O[1] + Y[i]); if (!p) continue; X[i] = p[0] - O[0]; Y[i] = p[1] - O[1]; OF[i] = Math.max(0, Math.min(BUS.side, p[2] - 1.4)); } }
-    const m = X.length, R = { P: new Float32Array(m * 3), n: m, len: (m - 1) * STEP, B, OF, keys: new Set() };
+    const m = X.length, R = { P: new Float32Array(m * 3), n: m, len: (m - 1) * STEP, B, keys: new Set() };
+    if (r.bus && H.roadSnap) { R.OF = new Float32Array(m).fill(BUS.side); R.X0 = Float32Array.from(X); R.Y0 = Float32Array.from(Y); R.SN = new Uint8Array(m); } // bus: op de rijbaan leggen (snapR)
     for (let i = 0; i < m; i++) { R.P[i * 3] = X[i]; R.P[i * 3 + 2] = -Y[i]; R.keys.add(Math.floor((O[0] + X[i]) / km) + '_' + Math.floor((O[1] + Y[i]) / km)); }
     heights(R); ALLR.push(R);
     return R;
   }
   // B2: hoogtes opnieuw zodra er vakken langs de route bijkomen (was: één keer na 'loaded'); nog geen enkel vak → basishoogte
   const ALLR = [];
+  function snapR(R) { // bus: punten op de dichtstbijzijnde rijbaan-as (GTFS-lijn ligt er soms meters naast) + ruimte naar rechts (halve breedte − halve bus); opnieuw zodra vakken (wegen) bijkomen
+    for (let i = 0; i < R.n; i++) { if (R.SN[i] || R.B[i]) continue; const p = H.roadSnap(O[0] + R.X0[i], O[1] + R.Y0[i]); if (!p) continue;
+      R.SN[i] = 1; R.P[i * 3] = p[0] - O[0]; R.P[i * 3 + 2] = -(p[1] - O[1]); R.OF[i] = Math.max(0, Math.min(BUS.side, p[2] - 1.4)); }
+  }
   function heights(R) {
+    if (R.SN) snapR(R);
     const { P, B, n: m } = R;
     let last = null;
     for (let i = 0; i < m; i++) {

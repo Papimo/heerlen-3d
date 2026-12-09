@@ -30,7 +30,7 @@
         for (let k = 0; k < d.length; k += 2) {
           x += d[k]; y += d[k + 1]; const ax = O[0] + x * q, ay = O[1] + y * q;
           if (k) { // stuk px,py → ax,ay in elke cel die het (met halve breedte) raakt
-            const s = [px, py, ax, ay, half, w / 20];
+            const s = [px, py, ax, ay, half, w / 20, c];
             const e = half + 3, i0 = Math.floor((Math.min(px, ax) - e) / CELL), i1 = Math.floor((Math.max(px, ax) + e) / CELL), j0 = Math.floor((Math.min(py, ay) - e) / CELL), j1 = Math.floor((Math.max(py, ay) + e) / CELL); // +3 = ruimte voor marge bij opvragen
             for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i * 65536 + j; let L = IDX.get(key); if (!L) IDX.set(key, L = []); L.push(s); }
           }
@@ -48,11 +48,13 @@
       }
       return false;
     };
+    const NOCAR = new Set(['stoep', 'voet', 'fiets', 'pad', 'zand', 'spoor', 'tram', 'beek']);
     H.roadSnap = (x, y, m = 3) => { // dichtstbijzijnde wegas binnen halve breedte + m → [x, y, halve breedte] of null (bussen op de weg, iso/traffic.js)
       if (!IDX) build();
       const L = IDX.get(Math.floor(x / CELL) * 65536 + Math.floor(y / CELL)); if (!L) return null;
       let best = null, bd = Infinity;
-      for (const [ax, ay, bx, by, , hb] of L) {
+      for (const [ax, ay, bx, by, , hb, c] of L) {
+        if (NOCAR.has(c)) continue;
         const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
         const px = ax + dx * t, py = ay + dy * t, d = Math.hypot(px - x, py - y);
         if (d <= hb + m && d < bd) { bd = d; best = [px, py, hb]; }

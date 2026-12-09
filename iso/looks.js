@@ -85,12 +85,12 @@
     const T = THREE.TSL, { vec3, max, mix, smoothstep, abs, select, fract } = T, aN = T.attribute('aN', 'vec2'), aS = T.attribute('aS', 'vec3'), lt = H.tslU(PU.uLkT), mpp = H.tslU(PU.uMpp), nt = H.tslU(PU.uNight);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, side: THREE.DoubleSide });
     // voetstapjes (gebruiker 2026-12-09, was lichtlint + lopende lichtjes): om en om links/rechts, schalen mee bij uitzoomen (min. ±4 px)
-    const W = max(T.float(0.9), mpp.mul(4)), st = max(T.float(0.75), mpp.mul(7)); // halve lintbreedte, staplengte (m)
+    const q = T.exp2(T.ceil(T.log2(max(T.float(1), mpp.mul(5)))).max(0)), W = q.mul(0.8), st = q.mul(0.8); // schaal in stappen van ×2 (anders glijden de stapjes tijdens zoomen); halve lintbreedte, staplengte (m)
     m.positionNode = T.positionLocal.add(vec3(aN.x, 0, aN.y).mul(aS.x).mul(W));
     const ph = aS.y.div(st), lr = select(fract(T.floor(ph).mul(0.5)).greaterThan(0.25), T.float(1), T.float(-1));
     const ex = fract(ph).sub(0.5).mul(st).div(st.mul(0.34)), ey = aS.x.mul(W).sub(lr.mul(W).mul(0.32)).div(W.mul(0.2));
     const e = ex.mul(ex).add(ey.mul(ey)), foot = smoothstep(0.6, 1.0, e).oneMinus();
-    const day = select(aS.z.greaterThan(0.5), vec3(0.42, 0.2, 0.12), vec3(0.3, 0.22, 0.15)), night = vec3(1.0, 0.82, 0.55);
+    const day = select(aS.z.greaterThan(0.5), vec3(0.62, 0.24, 0.08), vec3(0.5, 0.27, 0.1)), night = vec3(1.0, 0.82, 0.55);
     m.colorNode = mix(day, night, T.clamp(nt, 0, 1));
     m.opacityNode = foot.mul(0.85);
     padMat = m;
