@@ -124,15 +124,7 @@
   const UHW = { value: 3 }; // halve breedte (m) = ±6 px, bijgewerkt op 'frame' alleen als de zoom verandert
   const hwNow = () => { const c = H.camera?.(); return c?.isOrthographicCamera ? Math.max(1.4, 6 * (c.top - c.bottom) / c.zoom / innerHeight) : 1.6; };
   const MAT = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false, depthWrite: false }) // altijd bovenop: wegen/grond dekten de lijn af (ook met 1,2 m optillen);
-  MAT.onBeforeCompile = s => {
-    s.uniforms.uHW = UHW;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aW; uniform float uHW; varying float vSd;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = position + vec3(aW.x, 0.0, aW.y) * aW.z * uHW; vSd = aW.z;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSd;')
-      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4(mix(vec3(0.85, 0.13, 0.33), vec3(1.0), smoothstep(0.6, 0.7, abs(vSd))), opacity);');
-  };
-  MAT.customProgramCacheKey = () => 'wandel1';
-  if (H.GPU) { const L = H.gpuLib(), T = L.T, aW = T.attribute('aW', 'vec3'); // ?webgpu: zelfde lint als node-knopen (three neemt ze bij het omzetten over)
+  { const L = H.gpuLib(), T = L.T, aW = T.attribute('aW', 'vec3'); // lint: node-knopen op een gewoon materiaal (three neemt ze bij het omzetten over)
     MAT.positionNode = T.positionGeometry.add(T.vec3(aW.x, 0, aW.y).mul(aW.z).mul(L.un(UHW)));
     MAT.colorNode = T.mix(T.vec3(0.85, 0.13, 0.33), T.vec3(1), T.smoothstep(0.6, 0.7, T.varying(aW.z).abs())); }
   let mesh = null, route = null;

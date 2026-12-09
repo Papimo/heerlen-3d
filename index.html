@@ -11,7 +11,8 @@
 <div id="gemasks"></div><div id="pins"></div>
 
 <header id="top">
-  <div class="brand"><b>Zuid-Limburg</b><span>3D</span></div>
+  <button id="hideui" class="round" title="Menu's verbergen (H)" aria-label="Menu's verbergen" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg></button>
+  <button class="brand" id="brand" title="Wat is er nieuw?"><b>Zuid-Limburg</b><span>3D</span></button>
   <div id="search">
     <button id="qopen" class="round" title="Zoeken ( / )" aria-label="Zoeken"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <input id="q" type="search" autocomplete="off" placeholder="Zoek koffie, restaurant, winkel, straat…  ( / )">
@@ -52,6 +53,7 @@
     <div>
       <button data-m="export">Mijn pins exporteren</button>
       <button data-m="import">Pins importeren…</button>
+      <button data-m="nieuw">Wat is er nieuw?</button>
       <p class="help"><b>Bediening</b><br>Slepen = schuiven · scrollen of − / + = zoomen · Q / E (of ⟲ ⟳) = kwartslag draaien · T = zachte randen · klik op een pand of plek voor info.</p>
     </div>
   </details>
@@ -61,20 +63,16 @@
 <aside id="card" hidden></aside>
 <div id="progress" hidden><i></i><span></span></div>
 <footer id="attr"></footer>
+<dialog id="releases" aria-labelledby="rel-h"><button class="x" title="Sluiten" aria-label="Sluiten">×</button><h2 id="rel-h">Wat is er nieuw</h2><div class="list"></div></dialog>
 <div id="nowebgl">Deze browser kan geen 3D (WebGL) tonen.</div>
 
 <script>
-// three.js r187 = eigen bouw incl. OrbitControls (tools/build-three.cjs); ?three160 = oude r160 + losse OrbitControls (terugschakelen/vergelijken)
-// ?webgpu = proef WebGPURenderer (notes/webgpu.md stap 5): eigen bouw three/webgpu + TSL (tools/build-three-webgpu.cjs); alleen kern + iso-lijst GPU_ISO
-// keuze onthouden (wens gebruiker): ?webgpu zet aan, ?webgl zet uit; daarna geen URL-toevoeging meer nodig (localStorage h3d-gpu)
-window.H3D_GPU = (() => { const q = location.search; try { if (/[?&]webgpu\b/.test(q)) localStorage.setItem('h3d-gpu', '1'); else if (/[?&]webgl\b/.test(q)) localStorage.removeItem('h3d-gpu'); return localStorage.getItem('h3d-gpu') === '1' && !!navigator.gpu; } catch (e) { return /[?&]webgpu\b/.test(q); } })();
-// ?proefwebgl = eerlijke tegenhanger (stap 5b): gewone WebGLRenderer met precies dezelfde lagen uit als ?webgpu (zelfde GPU_ISO, geen nabewerking, daken/muren alleen groei + basiskleur)
-window.H3D_PROEF = !window.H3D_GPU && /[?&]proefwebgl\b/.test(location.search);
-window.H3D_THREE = H3D_GPU ? 'vendor/three.webgpu.js' : /[?&]three160\b/.test(location.search) ? 'vendor/three-r160.js' : 'vendor/three.js';
-document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.includes('r160') ? '<script src="vendor/OrbitControls.js"><\/script>' : ''));
+// three.js r187 WebGPU-bouw incl. TSL + OrbitControls (tools/build-three-webgpu.cjs); één codepad (v0.23.0, alles TSL/node-materialen)
+// ?webgl (onthouden in localStorage h3d-gpu = '0'; ?webgpu zet terug) of geen navigator.gpu → zelfde code via forceWebGL (H.FWGL, kern/pand.js init)
+window.H3D_FWGL = (() => { const q = location.search; let w; try { if (/[?&]webgl\b/.test(q)) localStorage.setItem('h3d-gpu', '0'); else if (/[?&]webgpu\b/.test(q)) localStorage.removeItem('h3d-gpu'); w = localStorage.getItem('h3d-gpu') === '0'; } catch (e) { w = /[?&]webgl\b/.test(q); } return w || !navigator.gpu; })();
+window.H3D_THREE = 'vendor/three.webgpu.js';
 </script>
-<script>if (window.H3D_GPU && window.THREE) { THREE.ShaderChunk = new Proxy({}, { get: (o, k) => k in o ? o[k] : '' }); THREE.ShaderLib = { shadow: { fragmentShader: '' } }; } // GLSL-patches in kern/basis.js lopen dan leeg</script>
-<script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"><\/script><script src="vendor/OrbitControls.js"><\/script>')</script>
+<script src="vendor/three.webgpu.js"></script>
 <script src="kern/basis.js"></script>
 <script src="kern/pand.js"></script>
 <script src="kern/vakken.js"></script>
@@ -98,6 +96,7 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
 <script src="data/pois.js"></script>
 <script src="data/layers-g.js" onerror="this.remove()"></script>
 <script src="data/routes-g.js" onerror="this.remove()"></script>
+<script src="releases.js"></script>
 <script src="ui.js"></script>
 <script src="labels.js"></script>
 <!-- iso-uitbreidingen (plan_iso.md): elk bestand haakt in via H3D.on / patchTerrain / addPost / animate; data eerst, dan code -->
@@ -109,15 +108,8 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
   const bin = !nodefer && /^https?:$/.test(location.protocol) && !/[?&]nobin\b/.test(location.search), PACK = { traffic: 1, transit: 1, spires: 1 }, P = {};
   const nm = src => src.replace(/^data\/|\.js$/g, '');
   window.H3D_WAIT = new Set(); // namen van data die nog onderweg is (iso/ground.js wacht op 'bgt')
-  // ?webgpu / ?proefwebgl: iso-modules met eigen GLSL (ShaderMaterial/onBeforeCompile) overslaan; deze mogen mee
-  // stappenplan.md: elke chat bewerkt alleen eigen regel (A/B/C); module erbij zodra hij WebGPU-klaar is (geen ShaderMaterial/onBeforeCompile meer)
-  const GPU_A = ['iso/spires.js', 'iso/kastelen.js', 'iso/models.js', 'iso/straat.js', 'iso/traffic.js', 'iso/woning.js', 'iso/nacht.js', 'iso/props.js', 'iso/farm.js', 'iso/groen.js', 'iso/daken.js', 'iso/dakdetail.js', 'iso/wandel.js', 'iso/routes.js'], // chat A (materialen)
-    GPU_B = ['iso/laden.js', 'iso/sky.js', 'iso/weer.js', 'iso/pen.js', 'iso/stijl.js', 'iso/foto.js', 'iso/looks.js', 'iso/diorama.js'], // chat B (nabewerking/lucht/lijn)
-    GPU_C = ['iso/bake.js', 'iso/ground.js', 'iso/bench.js']; // chat C (schaduw/bake/grond; tegelkaart vervalt onder WebGPU, zie stappenplan)
-  const GPU_ISO = new Set(['iso/bridges.js', 'iso/rails.js', 'iso/drive.js', ...GPU_A, ...GPU_B, ...GPU_C]), gpuSkip = src => (window.H3D_GPU || window.H3D_PROEF) && src.startsWith('iso/') && !GPU_ISO.has(src);
-  window.H3Ds = src => { if (!gpuSkip(src)) document.write('<script src="' + src + '"><\/script>'); }; // = gewone <script src>, behalve bij ?webgpu
+  window.H3Ds = src => document.write('<script src="' + src + '"><\/script>'); // = gewone <script src> (synchroon)
   window.H3Dw = (src, wait) => {
-    if (gpuSkip(src)) return;
     if (nodefer) { document.write('<script src="' + src + '"' + (src.startsWith('data/') ? ' onerror="this.remove()"' : '') + '><\/script>'); return; }
     Q.push(src); if (wait) window.H3D_WAIT.add(wait);
     if (bin) { // online: download start nu (parallel aan het eerste beeld); uitvoeren blijft in volgorde (H3Dgo)
@@ -174,7 +166,6 @@ document.write('<script src="' + H3D_THREE + '"><\/script>' + (H3D_THREE.include
 <script>H3Ds("iso/laden.js")</script>
 <script>H3Ds("iso/drive.js")</script>
 <script>H3Ds("iso/wandel.js")</script>
-<script>H3Ds("iso/tegelkaart.js")</script>
 <script>H3Ds("iso/bench.js")</script>
 <script>H3Dgo()</script>
 <script>if (/^https?:$/.test(location.protocol) && "serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register("sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !window.h3dSwR) { window.h3dSwR = 1; location.reload(); } }); } // tweede bezoek uit cache (alleen online); nieuwe versie gepubliceerd → één keer herladen, anders zag je eerst de oude</script>

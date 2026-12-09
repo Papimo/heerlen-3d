@@ -51,7 +51,7 @@ const matWall = col => {
   const u = { uCol: { value: lin }, uColS: { value: new THREE.Vector3(s.r, s.g, s.b) }, uBand: { value: BAND }, uGlow: { value: BAND_GLOW } };
   m = new THREE.MeshLambertMaterial({ flatShading: true, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
   m.color = MAT.wall.color;
-  shadeMat(m, 'bizwall', { data: u }); // recept + stuk bizBand in kern/shaders.js
+  shadeMat(m, 'bizwall', { data: u }); // soort bizwall in kern/shaders.js (bizBand)
   wallMats.set(col, m); return m;
 };
 function copyFaces(c, b, a) { // driehoeken van pand b los kopiëren naar a.roof / a.wall (+ a.base = voet per muurhoekpunt)

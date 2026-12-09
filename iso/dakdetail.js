@@ -75,16 +75,7 @@
 
   function material(k) {
     const K = KIND[k], m = new THREE.MeshLambertMaterial({ color: K.color, flatShading: true });
-    if (K.kapel) m.onBeforeCompile = s => { // raam in voor-/achterkant, donker plat dakje
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLP, vLN;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position; vLN = normal;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLP, vLN;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        if (vLN.y > 0.5) diffuseColor.rgb = vec3(0.07, 0.075, 0.08);
-        else if (abs(vLN.z) > 0.5) { float w = step(abs(vLP.x), 0.36) * step(0.0, vLP.y) * step(vLP.y, 0.38), g = step(abs(vLP.x), 0.33) * step(0.025, vLP.y) * step(vLP.y, 0.355);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.09, 0.12) * (0.8 + vLP.y), g * step(0.02, abs(vLP.x)) * w); }`);
-    };
-    H.celify?.(m, 'dakdetail-' + k, K.kapel && (L => { const T = L.T, f = T.float, v3 = T.vec3; // ?webgpu: zelfde raam/dakje (lokale positie/normaal vóór instancing)
+    H.celify?.(m, 'dakdetail-' + k, K.kapel && (L => { const T = L.T, f = T.float, v3 = T.vec3; // dakkapel: raam in voor-/achterkant, donker plat dakje (lokale positie/normaal vóór instancing)
       const P = T.varying(T.positionGeometry), N = T.varying(T.normalGeometry);
       return { color(F) { const ax = P.x.abs(), w = T.step(ax, 0.36).mul(T.step(0, P.y)).mul(T.step(P.y, 0.38)), g = T.step(ax, 0.33).mul(T.step(0.025, P.y)).mul(T.step(P.y, 0.355));
         const ramen = T.mix(F.col, v3(0.06, 0.09, 0.12).mul(P.y.add(0.8)), g.mul(T.step(0.02, ax)).mul(w));

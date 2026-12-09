@@ -67,7 +67,6 @@ function hlBuild(c, h, buf) {
   c.hl = m; c.hc = hc; c.hlVer = -1;
   hlSync(c);
   scene.add(H.freeze(m));
-  if (typeof precompile === 'function') setTimeout(() => precompile([m]), 0);
   hlDetail(); // meteen beslissen (niet wachten op de volgende updateDetail)
 }
 // panden die in c.mesh plat zijn (verborgen, buiten de diorama-rand) ook in de HLOD plat; terug als ze weer zichtbaar zijn
@@ -91,7 +90,7 @@ function hlSync(c) {
 function hlDetail(mv = moveNow) {
   if (!HL_ON) return false;
   renderer.getDrawingBufferSize(dbs);
-  const iso = camera === ortho && !driveCam, ppm = iso ? dbs.y / (2 * isoHalf()) : 0, swapOk = !mv || (typeof zoomOn === 'function' && zoomOn());
+  const iso = camera === ortho && !driveCam, ppm = iso ? dbs.y / (2 * isoHalf()) : 0, swapOk = !mv;
   let ch = false;
   for (const c of H.chunks.values()) {
     if (!c.mesh) continue;

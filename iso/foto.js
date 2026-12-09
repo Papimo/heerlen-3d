@@ -8,21 +8,9 @@
   if (!H?.on || !H.addPost) return;
   const iso = () => H.getMode?.() === 'iso';
   const O = () => H.areaInfo?.origin || [0, 0];
-  const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
   // ---------- miniatuur ----------
-  const miniM = new THREE.ShaderMaterial({ name: 'mini', uniforms: { tIn: { value: null }, uRes: { value: new THREE.Vector2(1, 1) } }, depthTest: false, depthWrite: false, vertexShader: VS,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform vec2 uRes;
-      void main() { // scherpe band iets onder het midden, erboven/eronder vervaagd; kleur en contrast omhoog
-        float b = smoothstep(0.08, 0.4, abs(vUv.y - 0.46)) * 7.0 * max(1.0, uRes.y / 1000.0);
-        vec3 s = texture2D(tIn, vUv).rgb;
-        for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; s += texture2D(tIn, vUv + vec2(cos(a), sin(a)) * b * (i % 2 == 0 ? 1.0 : 0.55) / uRes).rgb; }
-        vec3 cs = pow(s / 13.0, vec3(1.0 / 2.2)); float l = dot(cs, vec3(0.299, 0.587, 0.114));
-        cs = clamp((mix(vec3(l), cs, 1.3) - 0.5) * 1.08 + 0.5, 0.0, 1.0);
-        gl_FragColor = vec4(pow(cs, vec3(2.2)), 1.0);
-        #include <colorspace_fragment>
-      }` });
-  function miniG(c, G) { // WebGPU (stappenplan 7b): zelfde stap in TSL (kern/post.js gpuPipe)
+  function miniG(c, G) { // scherpe band iets onder het midden, erboven/eronder vervaagd; kleur en contrast omhoog (TSL, kern/post.js gpuPipe)
     const T = THREE.TSL, { vec2, vec3, vec4, mix, max, smoothstep, dot, abs, clamp, pow } = T, tx = G.tex(c);
     const b = smoothstep(0.08, 0.4, abs(G.uvGL.y.sub(0.46))).mul(7).mul(max(G.res.y.div(1000), 1));
     let s = c.rgb; for (let i = 0; i < 12; i++) { const a = i * 0.5236, k = i % 2 ? 0.55 : 1; s = s.add(tx.sample(G.uv.add(vec2(Math.cos(a) * k, -Math.sin(a) * k).mul(b).div(G.res))).rgb); }
@@ -69,7 +57,7 @@
       hole.innerHTML = `<i>${gemTxt()}<small>Zuid-Limburg 3D · ${wgsTxt()}</small></i>`;
     }
     const mi = iso() && H.fxOn('mini');
-    if (mi && !miniPost) miniPost = H.addPost({ material: miniM, gpu: miniG, order: 24, still: true, enabled: true });
+    if (mi && !miniPost) miniPost = H.addPost({ gpu: miniG, order: 24, still: true, enabled: true });
     if (miniPost && miniPost.enabled !== mi) { miniPost.enabled = mi; H.redraw(); }
   }
   const close = () => { if (H.fxOn('foto')) H.setFx('foto', 0); if (poster()) H.setFx('poster', 0); };

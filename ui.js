@@ -712,7 +712,35 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
     if (b.dataset.m === 'import') $('importfile').click();
+    if (b.dataset.m === 'nieuw') { $('menu').open = false; openReleases(); }
   });
+
+  // ---------- Wat is er nieuw (klik op het merk linksboven; lijst in releases.js) ----------
+  function openReleases() {
+    const d = $('releases'), list = d.querySelector('.list');
+    if (!list.childElementCount) {
+      const fmt = iso => new Date(iso + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
+      for (const [v, dt, txt] of window.H3D_RELEASES || []) {
+        const it = document.createElement('article');
+        it.innerHTML = `<header><b>v${v}</b><time datetime="${dt}">${fmt(dt)}</time></header><p></p>`;
+        it.querySelector('p').textContent = txt; list.append(it);
+      }
+      list.firstElementChild?.classList.add('now');
+    }
+    d.showModal(); list.scrollTop = 0;
+  }
+  $('brand').addEventListener('click', openReleases);
+  $('releases').addEventListener('click', e => { if (e.target === e.currentTarget || e.target.closest('.x')) $('releases').close(); }); // klik naast het paneel of × = sluiten
+
+  // ---------- Menu's verbergen (knop linksboven of H); onthouden ----------
+  const setHide = on => {
+    document.body.classList.toggle('ui-off', on); const b = $('hideui');
+    b.setAttribute('aria-pressed', on); b.title = on ? "Menu's tonen (H)" : "Menu's verbergen (H)"; b.setAttribute('aria-label', b.title);
+    try { localStorage.setItem('h3d-hideui', on ? '1' : '0'); } catch (e) {}
+  };
+  $('hideui').addEventListener('click', () => setHide(!document.body.classList.contains('ui-off')));
+  try { if (localStorage.getItem('h3d-hideui') === '1') setHide(true); } catch (e) {}
+  H3D.toggleUI = () => setHide(!document.body.classList.contains('ui-off'));
   $('importfile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
@@ -742,6 +770,7 @@
       else if (e.key === 'e' || e.key === 'E') H3D.isoTurn(1);
       else if (e.key === '+' || e.key === '=') H3D.zoomStep(-1);
       else if (e.key === '-' || e.key === '_') H3D.zoomStep(1);
+      else if (e.key === 'h' || e.key === 'H') H3D.toggleUI();
     });
     document.querySelectorAll('[data-rot]').forEach(b => b.addEventListener('click', () => H3D.isoTurn(+b.dataset.rot)));
     document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => H3D.zoomStep(+b.dataset.zoom)));

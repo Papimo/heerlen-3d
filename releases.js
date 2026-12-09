@@ -1,0 +1,27 @@
+// Wat is er nieuw (klik op "Zuid-Limburg" linksboven, ui.js openReleases). Nieuwste bovenaan; gewone taal, geen techniek.
+// Bij elke release een regel erbij (skill release / wiki Status is de technische versie).
+window.H3D_RELEASES = [
+  ['0.23.1', '2026-12-09', '"Wat is er nieuw" (klik op Zuid-Limburg linksboven, of ⋯). Knop linksboven (of toets H) om alle menu\'s te verbergen voor een schoon beeld.'],
+  ['0.23', '2026-12-09', 'Onder de motorkap opgeruimd: de kaart tekent nu altijd via één moderne weg (WebGPU), met dezelfde code als terugval voor oudere browsers.'],
+  ['0.22', '2026-12-09', 'WebGPU standaard aan: sneller tekenen op nieuwe computers. Strepen op heuvels ver uitgezoomd verder weggewerkt.'],
+  ['0.21', '2026-12-08', 'Eerste stappen naar WebGPU. Rustigere ramen tijdens het rijden, geen strepen meer op heuvels door schaduw.'],
+  ['0.20', '2026-12-07', 'Wandeling uitzetten (🥾): kies een afstand en de kaart tekent een rondje of enkele reis.'],
+  ['0.19', '2026-12-07', 'Oude kijkstanden weg, de kaart is nu altijd de nette schuine (iso) kaart. Water en grachten in dezelfde stijl als de rest.'],
+  ['0.18', '2026-12-06', 'Nieuwe look "Zondagochtend": rustiger groen, dunne warme lijnen, zachtere bomen.'],
+  ['0.17', '2026-12-06', 'Sneller: bomen en straatmeubilair verschijnen zonder te ploppen, minder werk per beeld.'],
+  ['0.16', '2026-12-06', 'Gemeenten direct aan en uit te zetten, minder haperen bij draaien.'],
+  ['0.15', '2026-12-05', 'Pins wachten tot de panden er staan; soepeler draaien en laden.'],
+  ['0.14', '2026-12-05', 'Alles wordt per stukje kaart geladen: sneller opstarten, minder geheugen.'],
+  ['0.13', '2026-12-05', 'Kaart laadt wat in beeld is en ruimt de rest op. Grondkleuren zelf aan te passen. Weer en fototitel volgen de gemeente in beeld.'],
+  ['0.12', '2026-12-03', 'Valkenburg aan de Geul erbij, de app heet nu Zuid-Limburg 3D. Dakgoten en dakdetails.'],
+  ['0.11', '2026-12-03', 'Look "Strakke lijn": vlakke kleuren met één nette omlijning. Posterkleuren.'],
+  ['0.10', '2026-11-15', 'Echt weer, een dag in 60 seconden, kastelen en grachten. Aquarel- en prentbriefkaartstijl, foto, A3-poster en miniatuur maken (📷).'],
+  ['0.9', '2026-11-15', 'Wegen met vangrails en snelwegen, zelf rijden in een auto. Echte gevels, dakdetails en avondlicht met lantaarns.'],
+  ['0.8', '2026-11-10', 'Akkers met het echte gewas per perceel, door de seizoenen heen. Fruitbomen, koeien, schapen en hooibalen.'],
+  ['0.7', '2026-11-09', 'Voerendaal erbij, met de gemeentegrens op de kaart.'],
+  ['0.6', '2026-11-09', 'Mooi laden door de wolken, panden groeien op bouwjaar. Seizoenen, bruggen, kerktorens, hagen en parkeervakken. Nieuw licht en schemer.'],
+  ['0.5', '2026-11-09', 'De schuine (iso) kaart met kwartslag draaien, eigen grond, diorama-rand, straatmeubilair en verkeer.'],
+  ['0.4', '2026-11-08', 'Bossen: ruim 130.000 bomen.'],
+  ['0.3', '2026-11-08', 'Water, spoor, straat- en wijknamen, stations, bekende gebouwen en het filter "Nu open". Terrein iets overdreven zodat de heuvels zichtbaar zijn.'],
+  ['0.2', '2026-11-08', 'Plekken lichten hun pand op, dimmen, avondsfeer, rondleiding en mobiel.'],
+];

@@ -105,20 +105,8 @@ function loop(now) {
       if (r === false) anims.delete(f); else if (r === 'post') postDirty = true; else if (r !== 'none') { dirty = full = true; why('anim ' + (f.src || f.name || '?')); if (M.on) M.af[f.src || f.name || '?'] = (M.af[f.src || f.name || '?'] || 0) + 1; }
     }
   }
-  if (SP) { // 1b: schaduwkaart in delen; bewegen = afbreken (bij de volgende stilstand opnieuw)
-    if (moving || !sun.castShadow || driveCam) { SP = null; shadowDirty = true; }
-    else if (shStep()) {
-      const old = sun.shadow; sun.shadow = SP.sh; shSpare = old;
-      if (SH_XF && old.map) { U.tShOld.value = old.map.depthTexture || old.map.texture; U.uShOP.value = U.uPerM.value; U.uShOD.value = U.uDR.value; U.uShO.value = 0; shXfT = now; } // kruisvervagen: oude kaart blijft tot de volgende ronde in shSpare staan
-      U.uPerM.value = SP.perM; U.uDR.value = SP.dr; SP = null;
-      // omrekening nieuw → oud kader + infaden nieuw gebied meteen (vóór dit beeld), niet pas in het shFadeGo-blok ná draw: anders las het eerste beeld
-      // de oude kaart met de omrekening van de vorige ronde (= verschoven schaduw op volle sterkte → flits na elke stop, 0.9.2-test2)
-      U.uShX.value.copy(old.matrix).multiply(shInv.copy(sun.shadow.matrix).invert()); U.uShT.value = shCovers(old.matrix) ? 1 : 0;
-      shFadeOld = old.matrix.clone(); shFadeGo = true; dirty = full = true;
-    }
-  }
   if (!dirty) {
-    if (postDirty && isoCam() && (rtC || H.GPU)) { // verzoek B: onder WebGPU geen rtC; runPosts stuurt door naar gpuDraw(false)
+    if (postDirty && isoCam()) { // runPosts stuurt door naar gpuDraw(false)
       postDirty = false; DRAWS.post++; mBegin(false); runPosts(); mEnd(false); } // ±1 schermvullende pass per stap i.p.v. 2 scène-renders
     return;
   }
@@ -141,7 +129,7 @@ function loop(now) {
   // A2: iso op stand 700/2200 = gebakken zonschaduw (schaduwkaart niet bijwerken); dichterbij scherpe live schaduw. Contactschaduw in iso altijd (zodra gebakken)
   const bk = bakedFor(isoHalf()); // ?nobaked = A/B live schaduw; // rijden: altijd scherpe live schaduw
   if (bk !== U.uBaked.value) { U.uBaked.value = bk; if (!bk) shadowDirty = true; }
-  if (H.GPU) sun.shadow.intensity = bk ? 0 : 1; // ?webgpu: three-schaduw (PCF) zit in elk node-materiaal; gebakken → uit via intensity (uniform, geen hercompileren zoals castShadow)
+  sun.shadow.intensity = bk ? 0 : 1; // three-schaduw (PCF) zit in elk node-materiaal; gebakken → uit via intensity (uniform, geen hercompileren zoals castShadow)
   U.uBkAO.value = iso && U.uBk.value && fxOn.ao && !zuinigNow() ? 1 : 0; // Zuinig: geen contactschaduw (±6,5 ms GPU per beeld)
   // rijden: kader ligt vóór de auto; schaduwkaart (= hele stad nog eens tekenen) pas opnieuw als het zichtbare stuk (auto + DRV_SH m vooruit) er bijna uit valt
   // → rechtdoor rijden ±1× per 250–300 m, bocht van ±90° = 1×. Iso: per 20 m van het doel (zoals altijd)
@@ -159,12 +147,7 @@ function loop(now) {
   }
   if (!moving && !bk && (shadowDirty || key !== shadowKey)) { // tijdens bewegen blijft de schaduwkaart staan
     shadowDirty = false; shadowKey = key;
-    // 1b: gespreid (zie shStep): de nieuwe kaart komt in delen in een tweede schaduw-object; de vorige blijft zichtbaar tot hij klaar is
-    const spread = SHSPREAD && shHad && sun.castShadow && sun.visible && !driveCam && !!sun.shadow.map, live = sun.shadow;
-    U.uShO.value = 1; // shSpare (= kaart van het kruisvervagen) wordt zo overschreven
-    if (spread) { if (!shSpare) { shSpare = live.clone(); shSpare.blurSamples = live.blurSamples; } sun.shadow = shSpare; }
-    else { SP = null; renderer.shadowMap.needsUpdate = true;
-      shFadeOld = shHad ? sun.shadow.matrix.clone() : null; shFadeGo = true; } // matrix van de vorige kaart (verse kaart overschrijft hem in draw)
+    renderer.shadowMap.needsUpdate = true;
     const dx = controls.target.x - shLast.x, dz = controls.target.z - shLast.z; // schuifrichting sinds vorige stilstand (klein = vorige houden)
     if (shKeep && dx * dx + dz * dz > 400) shDir.set(dx, 0, dz).normalize();
     shKeep = true; shLast.copy(controls.target);
@@ -176,22 +159,12 @@ function loop(now) {
     sun.position.copy(shC).add(SUN_DIR.clone().normalize().multiplyScalar(R + 100));
     { const sc = sun.shadow.camera; sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 100; sc.far = 2 * R + 100; sc.updateProjectionMatrix(); }
     sun.shadow.bias = -(0.12 + tx * 0.5) / (2 * R); sun.shadow.normalBias = Math.min(1.5, 0.15 + tx * 0.4);
-    if (spread) { // werpers meteen rond het nieuwe kader (anders 400 ms later nóg een kaart), daarna stap voor stap tekenen
-      SP = { sh: shSpare, perM: 1 / (2 * S), dr: 2 * R, groups: null, lights: null, i: 0 }; sun.shadow = live;
-      updateDetail(); lastLod = now; shadowDirty = false;
-    } else { U.uPerM.value = 1 / (2 * S); U.uDR.value = 2 * R; }
+    U.uPerM.value = 1 / (2 * S); U.uDR.value = 2 * R;
   } else if (moving) dirty = true; // blijven tekenen tot stilstand, dan één keer met verse schaduw
   if (iso) { scene.fog.near = 1e7; scene.fog.far = 2e7; }
   else { scene.fog.near = Math.max(4000, dist * 2.5); scene.fog.far = scene.fog.near + 12000; }
   mBegin(true);
   draw(fullDraw);
-  if (shFadeGo) { // schaduwkaart is net ververst: nieuw gebied (buiten vorig kader) ±0,7 s laten opkomen, zoals de panden groeien
-    shFadeGo = false; shHad = true;
-    if (shFadeOld) U.uShX.value.copy(shFadeOld).multiply(shInv.copy(sun.shadow.matrix).invert()); else U.uShX.value.makeTranslation(9, 9, 0);
-    U.uShT.value = shFadeOld && shCovers(shFadeOld) ? 1 : 0; shFadeT = now;
-  }
-  if (U.uShT.value < 1) { U.uShT.value = Math.min(1, (now - shFadeT) / 700); full = dirty = true; }
-  if (U.uShO.value < 1) { const t = Math.min(1, (now - shXfT) / SH_XF_MS); U.uShO.value = t < 1 ? t * t * (3 - 2 * t) : 1; full = dirty = true; }
   saveView();
   emit('frame');
   mEnd(true);

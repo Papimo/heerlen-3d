@@ -10,17 +10,10 @@
   const TILT = { amt: 0.6, w0: 0.22, w1: 0.5, sat: 1.04, vig: 0.22 };
   let tiltOn = H.fxOn('randen'); // aan/uit via H.setFx('randen') (menu Sfeer, toets T)
 
-  // 102: dither (interleaved gradient noise, Jimenez) ±0,5/255 na de sRGB-omzetting, in de laatste pass voor het scherm (tilt order 20; staat tilt uit → wolkenpass). ?nodither = uit
-  const NOSPLIT = /[?&]nopostsplit\b/.test(location.search); // 82: oude volgorde (wolken vóór tilt, alles elke tik)
-  const DITHER = !/[?&]nodither\b/.test(location.search);
-  const DITHER_GLSL = DITHER ? 'gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * uDith;' : '';
-  const VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
   const camW = new THREE.Matrix4(), lrbt = new THREE.Vector4(), bal = new THREE.Vector4(0, -1e5, 0, 0);
 
-  // 82: wolken-ruis uit een getegelde 256²-textuur (R8, eenmalig in JS gebakken) i.p.v. 5-octaaf fbm per pixel: 2 samples (octaaf 0-2 en 3-4). ?nocloudtex = oude fbm
-  const CLOUDTEX = !/[?&]nocloudtex\b/.test(location.search);
+  // 82: wolken-ruis uit een getegelde 256²-textuur (R8, eenmalig in JS gebakken) i.p.v. 5-octaaf fbm per pixel: 2 samples (octaaf 0-2 en 3-4)
   const cloudNoise = (() => {
-    if (!CLOUDTEX) return null;
     const N = 256, out = new Uint8Array(N * N), acc = new Float32Array(N * N); let seed = 1234567;
     const rnd1 = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     [[8, 0.5], [16, 0.25], [32, 0.125]].forEach(([P, w]) => { // periodieke value-noise: rooster P×P, smoothstep-interpolatie (zelfde als vn() in de shader)
@@ -39,76 +32,20 @@
     return t;
   })();
   // ---------- W4: wolkschaduw (wereldpositie per pixel uit de diepte van de ortho-camera) + ballonschaduw ----------
-  const cloudM = new THREE.ShaderMaterial({ name: 'wolken',
-    uniforms: { tIn: { value: null }, tN: { value: null }, uTime: { value: 0 }, uMove: { value: 0 }, uCamW: { value: camW }, uLRBT: { value: lrbt }, uSun: { value: SUN },
-      uWind: { value: WIND.clone().multiplyScalar(CLOUD.speed) }, uScale: { value: CLOUD.scale }, uCov: { value: CLOUD.cov }, uSoft: { value: CLOUD.soft },
-      uDark: { value: CLOUD.dark }, uSunB: { value: CLOUD.sun }, uNight: { value: 0 }, uCloudY: { value: 1000 }, uBal: { value: bal }, uDith: { value: 0 }, tCN: { value: cloudNoise } },
-    vertexShader: VS,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform highp sampler2D tN; uniform sampler2D tCN; uniform mat4 uCamW; uniform vec4 uLRBT, uBal; uniform vec3 uSun; uniform vec2 uWind;
-      uniform float uTime, uMove, uScale, uCov, uSoft, uDark, uSunB, uNight, uCloudY, uDith;
-      float h(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      float fbm(vec2 p) { float a = 0.0, w = 0.5; mat2 r = mat2(0.8, -0.6, 0.6, 0.8); for (int i = 0; i < 5; i++) { if (uMove > 0.5 && i >= 3) { a += w * 0.75; break; } a += w * vn(p); p = r * p * 2.03 + 17.0; w *= 0.5; } return a; }
-      ${CLOUDTEX ? `float gPx = 0.0; // wereld-m per pixel / schaal: vaste afleiding (ortho) → mip-keuze ook binnen de if (textureGrad)
-      float cn(vec2 q) { // zelfde bereik als fbm: octaaf 0-2 uit sample 1 (0..0.875), octaaf 3-4 uit sample 2 (±0.047 gemiddeld; tijdens bewegen constant)
-        float g = gPx; vec2 gx = vec2(g, 0.0), gy = vec2(0.0, g);
-        float a = textureGrad(tCN, q / 8.0, gx / 8.0, gy / 8.0).r * 0.875;
-        if (uMove > 0.5) return a + 0.047;
-        mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-        return a + textureGrad(tCN, (r * r * r * q) * 1.0456 + 0.37, gx * 1.0456, gy * 1.0456).r * 0.875 * 0.107;
-      }` : ''}
-      ${H.NRM_GLSL}
-      void main() {
-        ${CLOUDTEX ? 'gPx = abs(uLRBT.y - uLRBT.x) * max(abs(dFdx(vUv.x)), abs(dFdy(vUv.x))) / uScale;' : ''}
-        vec4 c = texture2D(tIn, vUv); highp vec4 n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
-        if (n.g > 0.0) {
-          highp vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz; // 90: wereld-m → highp
-          float k = 1.0 - uNight * 0.75;
-          highp vec2 q = (wp.xz + uSun.xz / uSun.y * (uCloudY - wp.y) - uWind * uTime) / uScale; // langs de zonnestraal omhoog naar de wolk
-          float f = clamp((${CLOUDTEX ? 'cn' : 'fbm'}(q) - 0.48) * 5.0 + 0.5, 0.0, 1.0); // fbm zit dicht rond 0,5 → oprekken
-          float t = 1.0 - uCov, s = smoothstep(t - uSoft, t + uSoft + 0.002, f);
-          c.rgb *= mix(vec3(1.0), vec3(0.86, 0.9, 1.06) * (1.0 - uDark), s * k);
-          c.rgb *= mix(vec3(1.0), vec3(1.0 + uSunB, 1.0 + uSunB * 0.7, 1.0 + uSunB * 0.2), (1.0 - s) * k);
-          if (uBal.w > 0.0) { // ballon: zachte vlek waar de zonnestraal door de ballon gaat
-            float d = length(wp.xz + uSun.xz / uSun.y * (uBal.y - wp.y) - uBal.xz) / uBal.w;
-            c.rgb *= 1.0 - 0.22 * (1.0 - smoothstep(0.6, 1.0, d)) * step(wp.y, uBal.y);
-          }
-        }
-        gl_FragColor = c;
-        #include <colorspace_fragment>
-        ${DITHER_GLSL}
-      }`,
-    depthTest: false, depthWrite: false,
-  });
+  const CU = { uWind: { value: WIND.clone().multiplyScalar(CLOUD.speed) }, uScale: { value: CLOUD.scale }, uCov: { value: CLOUD.cov }, uSoft: { value: CLOUD.soft },
+    uDark: { value: CLOUD.dark }, uSunB: { value: CLOUD.sun }, uNight: { value: 0 }, uCloudY: { value: 1000 } };
   // ---------- T4: zachte randen boven/onder + warm vignet ----------
-  cloudM.fragmentShader = H.mp(cloudM.fragmentShader); // 90 halve precisie (kern/basis.js)
-  const tiltM = new THREE.ShaderMaterial({ name: 'randen',
-    uniforms: { tIn: { value: null }, uMove: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uAmt: { value: TILT.amt }, uW0: { value: TILT.w0 }, uW1: { value: TILT.w1 }, uSat: { value: TILT.sat }, uVig: { value: TILT.vig } },
-    vertexShader: VS,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform vec2 uRes; uniform float uMove, uAmt, uW0, uW1, uSat, uVig; const float uDith = 1.0;
-      void main() {
-        vec4 c = texture2D(tIn, vUv);
-        float r = smoothstep(uW0, uW1, abs(vUv.y - 0.5)) * uAmt * uRes.y / 100.0; // straal in px
-        if (r > 0.4) { vec4 a = vec4(0.0); float m = clamp(ceil(r * r * 0.8), 6.0, 24.0), sm = 1.0 / sqrt(m), n = 0.0; for (int i = 0; i < 24; i++) { if (float(i) >= m) break; n += 1.0; float t = float(i) * 2.39996, q = sqrt(float(i) + 0.5) * sm; a += texture2D(tIn, vUv + vec2(cos(t), sin(t)) * q * r / uRes); } c = a / n; /* monsters ∝ oppervlak straal (6–24, ±1 px tussenruimte): halve res zou een extra verkleinpass vragen */ /* 8 monsters tijdens bewegen gaf spookstrepen → altijd 24 */ /* 24 i.p.v. 40 monsters (draait bij elk wolkenbeeld) */ }
-        c.rgb = mix(vec3(dot(c.rgb, vec3(0.3, 0.59, 0.11))), c.rgb, uSat);
-        vec2 p = vUv - 0.5; c.rgb *= mix(vec3(1.0), vec3(0.72, 0.62, 0.52), smoothstep(0.25, 0.75, length(p * vec2(1.0, 1.25))) * uVig * 2.0);
-        gl_FragColor = c;
-        #include <colorspace_fragment>
-        ${DITHER_GLSL}
-      }`,
-    depthTest: false, depthWrite: false,
-  });
-  // WebGPU (H.GPU, stappenplan 7b): wolken + randen als TSL-stappen (kern/post.js gpuPipe). Ruis altijd uit cloudNoise-textuur; dither vervallen.
-  let cloudNoiseG = null;
+  const TU = { uAmt: { value: TILT.amt }, uW0: { value: TILT.w0 }, uW1: { value: TILT.w1 }, uSat: { value: TILT.sat }, uVig: { value: TILT.vig } };
+  // wolken + randen als TSL-stappen (kern/post.js gpuPipe). Dither (102) vervallen in stap 7.
   function cloudG(c, G) {
-    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, max, smoothstep, clamp, select, length, step } = T, U = cloudM.uniforms, n = o => H.tslU(o);
+    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, max, smoothstep, clamp, select, length, step } = T, U = CU, n = o => H.tslU(o);
     const camWU = T.uniform(camW), lr = T.uniform(lrbt), sun = T.uniform(SUN), wind = T.uniform(U.uWind.value), balU = T.uniform(bal);
     const sc = n(U.uScale), cov = n(U.uCov), soft = n(U.uSoft), dark = n(U.uDark), sunB = n(U.uSunB), night = n(U.uNight), cy = n(U.uCloudY);
-    const tx = T.texture(cloudNoiseG ||= cloudNoise || (() => { const t = new THREE.DataTexture(new Uint8Array([128]), 1, 1, THREE.RedFormat); t.needsUpdate = true; return t; })());
+    const tx = T.texture(cloudNoise);
     const d = G.d(), uv = G.uvGL, wp = camWU.mul(vec4(mix(lr.x, lr.y, uv.x), mix(lr.z, lr.w, uv.y), d.negate(), 1)).xyz;
     const k = night.mul(-0.75).add(1), sl = sun.xz.div(sun.y);
     const q = wp.xz.add(sl.mul(cy.sub(wp.y))).sub(wind.mul(G.time)).div(sc);
-    const r3 = vec2(q.x.mul(-0.352).add(q.y.mul(0.936)), q.x.mul(-0.936).sub(q.y.mul(0.352))); // (0,8 −0,6; 0,6 0,8)³ zoals cn() in GLSL
+    const r3 = vec2(q.x.mul(-0.352).add(q.y.mul(0.936)), q.x.mul(-0.936).sub(q.y.mul(0.352))); // (0,8 −0,6; 0,6 0,8)³ (rotatie tussen de octaven)
     const cn = tx.sample(q.div(8)).r.mul(0.875).add(select(G.moving.greaterThan(0.5), float(0.047), tx.sample(r3.mul(1.0456).add(0.37)).r.mul(0.875 * 0.107)));
     const f = clamp(cn.sub(0.48).mul(5).add(0.5), 0, 1), t = cov.oneMinus(), sh = smoothstep(t.sub(soft), t.add(soft).add(0.002), f);
     let o = c.rgb.mul(mix(vec3(1), vec3(0.86, 0.9, 1.06).mul(dark.oneMinus()), sh.mul(k)));
@@ -118,7 +55,7 @@
     return vec4(select(d.greaterThan(0), o, c.rgb), 1);
   }
   function tiltG(c, G) {
-    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, smoothstep, select, dot, length, abs } = T, U = tiltM.uniforms, n = o => H.tslU(o);
+    const T = THREE.TSL, { vec2, vec3, vec4, float, mix, smoothstep, select, dot, length, abs } = T, U = TU, n = o => H.tslU(o);
     const amt = n(U.uAmt), w0 = n(U.uW0), w1 = n(U.uW1), sat = n(U.uSat), vig = n(U.uVig), tx = G.tex(c), uv = G.uvGL;
     const r = smoothstep(w0, w1, abs(uv.y.sub(0.5))).mul(amt).mul(G.res.y).div(100); // straal in px
     let a = vec3(0); for (let i = 0; i < 16; i++) { const t = i * 2.39996, q = Math.sqrt(i + 0.5) / 4; a = a.add(tx.sample(G.uv.add(vec2(Math.cos(t) * q, Math.sin(t) * q).mul(r).div(G.res))).rgb); } // vast 16 monsters (WebGL: 6–24)
@@ -271,8 +208,7 @@
       cam.updateMatrixWorld(); camW.copy(cam.matrixWorld);
       const cx = (cam.right + cam.left) / 2, cy = (cam.top + cam.bottom) / 2, dx = (cam.right - cam.left) / (2 * cam.zoom), dy = (cam.top - cam.bottom) / (2 * cam.zoom);
       lrbt.set(cx - dx, cx + dx, cy - dy, cy + dy);
-      cloudM.uniforms.uDith.value = !NOSPLIT || !tiltPost?.enabled ? 1 : 0; // dither alleen als wolken de laatste pass zijn (82: wolken staan na tilt, tenzij laden-pass actief → dan dubbele ±0,5/255 dither, onschadelijk)
-      cloudM.uniforms.uNight.value = H.night(); cloudM.uniforms.uCloudY.value = target().y + CLOUD.height;
+      CU.uNight.value = H.night(); CU.uCloudY.value = target().y + CLOUD.height;
     }
   }
 
@@ -280,8 +216,8 @@
   H.on('terrain', () => { // eerste vak (niet pas bij 'loaded': laden gebeurt alleen in beeld)
     if (started) return; started = true;
     if (!o0) o0 = O();
-    cloudPost = H.addPost({ material: cloudM, gpu: cloudG, order: 10, timed: true, before: cloudCam, enabled: H.fxOn('wolken') });
-    tiltPost = H.addPost({ material: tiltM, gpu: tiltG, order: 20, still: true, enabled: tiltOn });
+    cloudPost = H.addPost({ gpu: cloudG, order: 10, timed: true, before: cloudCam, enabled: H.fxOn('wolken') });
+    tiltPost = H.addPost({ gpu: tiltG, order: 20, still: true, enabled: tiltOn });
     makeEvents();
     nextAt = performance.now() / 1000 + 12; // eerste keer snel, daarna af en toe
     H.animate(tick, 'lucht'); // wolken: alleen nabewerking opnieuw (scène-render hergebruikt), zie tick

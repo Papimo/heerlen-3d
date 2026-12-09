@@ -87,7 +87,7 @@ function treesFor(c) {
   const L = []; for (let k = 0; k < P.length; k += 3) L.push(P[k], P[k + 1], heightAt(P[k], P[k + 1]), P[k + 2]);
   if (!treeRes) {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    treeRes = { geo: [treeGeo(false), treeGeo(true)], geoLo: [treeGeo(false, true), treeGeo(true, true)], mat: shadeMat(m, 'tree') } // RECIPE tree in kern/shaders.js;
+    treeRes = { geo: [treeGeo(false), treeGeo(true)], geoLo: [treeGeo(false, true), treeGeo(true, true)], mat: shadeMat(m, 'tree') } // soort tree in kern/shaders.js mat();
   }
   const { geo, geoLo, mat } = treeRes;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();

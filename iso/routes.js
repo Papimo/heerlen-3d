@@ -16,59 +16,7 @@
 
   // ---------- materiaal: één shader, stijl via uSt; per mesh eigen uAB (A→B) en uSh (schaduw van het zwevende lint) ----------
   const SU = { uLkT: U.uLkT, uMpp: { value: 1 }, uNight: U.uNight || { value: 0 }, uSt: { value: 0 } };
-  const mkMat = (ab, sh) => new THREE.ShaderMaterial({
-    uniforms: { ...SU, uAB: { value: ab }, uSh: { value: sh } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `#include <common>
-      attribute vec2 aN; attribute vec3 aS; uniform float uMpp, uSt, uAB, uSh; varying vec3 vS;
-      void main() { // aS = (dwars −1..1, afstand m, masker 1 wandel / 2 fiets / 3 beide)
-        float w = uSt < 0.5 ? max(3.4, 4.0 * uMpp) : uSt < 3.5 ? max(2.2, 2.6 * uMpp) : max(1.6, 2.2 * uMpp); // halve breedte (m), ≥ ±4–8 px
-        if (uAB > 0.5) w *= uSt < 3.5 ? 1.9 : 2.4;
-        float lift = uSt > 3.5 && uSh < 0.5 ? max(uAB > 0.5 ? 9.0 : 3.5, (uAB > 0.5 ? 26.0 : 9.0) * uMpp) : 0.0; // Lint in de lucht: zweven (m)
-        if (uSh > 0.5) w *= 1.25;
-        vec3 p = position + vec3(aN.x, 0.0, aN.y) * aS.x * w + vec3(0.0, lift, 0.0); vS = aS;
-        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition; vMrtV = mvPosition.xyz; vMrtV.z += mrtOff();
-      }`,
-    fragmentShader: `#include <common>
-      uniform float uLkT, uNight, uSt, uAB, uSh; varying vec3 vS;
-      void main() {
-        float a = abs(vS.x), bike = vS.z > 1.5 && vS.z < 2.5 ? 1.0 : 0.0, both = vS.z > 2.5 ? 1.0 : 0.0;
-        vec3 c; float al;
-        if (uSh > 0.5) { // schaduw onder het zwevende lint
-          c = vec3(0.05, 0.06, 0.12); al = (1.0 - smoothstep(0.3, 1.0, a)) * (uAB > 0.5 ? 0.42 : 0.26);
-        } else if (uSt < 0.5) { // 0 · huidig: paden-lint (amber, gele kern, lopende lichtjes)
-          float core = 1.0 - smoothstep(0.14, 0.34, a), glow = 1.0 - smoothstep(0.25, 1.0, a);
-          c = mix(vec3(1.0, 0.3, 0.0), vec3(1.0, 0.78, 0.32), core);
-          if (bike > 0.5) c = mix(vec3(0.0, 0.45, 1.0), vec3(0.55, 0.85, 1.0), core);
-          al = max(core, glow * 0.8);
-          float d = fract((vS.y - uLkT * 4.0) / 30.0), b = smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(0.05, 0.16, d)); c = mix(c, vec3(1.0), b * 0.9); al = max(al, b * glow);
-          c *= 1.0 + uNight * 0.6;
-        } else if (uSt < 3.5) { // 3 · Lichtspoor
-          float core = 1.0 - smoothstep(0.08, 0.26, a), glow = pow(1.0 - smoothstep(0.0, 1.0, a), 1.6);
-          vec3 tint = mix(vec3(1.0, 0.62, 0.22), vec3(0.25, 0.9, 0.75), bike); tint = mix(tint, vec3(1.0, 0.9, 0.55), both);
-          if (uAB > 0.5) {
-            tint = vec3(1.0, 0.22, 0.42);
-            float d = fract((vS.y - uLkT * 22.0) / 70.0), pulse = smoothstep(0.0, 0.03, d) * (1.0 - smoothstep(0.03, 0.35, d)); // pulsen lopen van A naar B
-            c = mix(tint, vec3(1.0, 0.85, 0.9), core * 0.8 + pulse * 0.6); al = max(core, glow * (0.75 + pulse * 0.25));
-          } else { c = mix(tint, vec3(1.0, 0.95, 0.85), core * 0.6); al = max(core * 0.55, glow * 0.38); }
-          c *= 1.0 + uNight * (uAB > 0.5 ? 1.2 : 0.8);
-        } else { // 4 · Lint in de lucht: dichte band met donkere zoom en pijltjes
-          float edge = smoothstep(0.62, 0.8, a);
-          vec3 tint = mix(vec3(0.93, 0.36, 0.16), vec3(0.12, 0.6, 0.45), bike); tint = mix(tint, vec3(0.9, 0.62, 0.12), both);
-          if (uAB > 0.5) {
-            tint = vec3(0.95, 0.2, 0.38);
-            float d = fract((vS.y - uLkT * 6.0) / 24.0), ch = step(abs(a) * 0.35 + abs(d - 0.5) * 2.0, 0.42) * (1.0 - step(abs(a) * 0.35 + abs(d - 0.38) * 2.0, 0.42)); // chevron
-            tint = mix(tint, vec3(1.0), ch * 0.85);
-          }
-          c = mix(tint, tint * 0.35, edge); al = (1.0 - smoothstep(0.9, 1.0, a)) * (uAB > 0.5 ? 1.0 : 0.85);
-          c *= 1.0 + uNight * 0.5;
-        }
-        gl_FragColor = vec4(c, al);
-        #ifdef gl_FragColor
-        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z - 1.0); // diepte nodig: kern/post.js legt de bewegende laag alleen over waar die diepte > 0 en dichterbij is. 1 m naar voren (padMat: 25 m → vegen boven de lijn; 0 → lijn weg bij stilstand)
-        #endif
-        #include <colorspace_fragment>
-      }` });
-  // ?webgpu: zelfde lint als node-materiaal (ShaderMaterial bestaat daar niet); uAB/uSh zijn per materiaal vast → JS-takken
+  // uAB/uSh zijn per materiaal vast → JS-takken
   const mkMatG = (ab, sh) => {
     const L = H.gpuLib(), T = L.T, f = T.float, v3 = T.vec3, St = L.un(SU.uSt), Mpp = L.un(SU.uMpp), Ni = L.un(SU.uNight), LkT = L.un(SU.uLkT);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
@@ -109,7 +57,7 @@
     })();
     return m;
   };
-  const MAT = H.GPU ? { r: mkMatG(0, 0), rs: mkMatG(0, 1), ab: mkMatG(1, 0), abs: mkMatG(1, 1) } : { r: mkMat(0, 0), rs: mkMat(0, 1), ab: mkMat(1, 0), abs: mkMat(1, 1) };
+  const MAT = { r: mkMatG(0, 0), rs: mkMatG(0, 1), ab: mkMatG(1, 0), abs: mkMatG(1, 1) };
 
   // ---------- lint-geometrie uit lijnen [masker, x, y, …] (halve m t.o.v. origin) ----------
   function ribbon(lines, yOff) {

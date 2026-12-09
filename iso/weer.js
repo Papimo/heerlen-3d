@@ -10,42 +10,15 @@
 
   // ---------- nat + grijs: één nabewerking (na de wolkschaduw), stil (geen tijd) ----------
   const camW = new THREE.Matrix4(), lrbt = new THREE.Vector4();
-  const WU = { tIn: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uCamW: { value: camW }, uLRBT: { value: lrbt },
-    uWet: { value: 0 }, uGrey: { value: 0 }, uNight: { value: 0 }, uHor: U.uHor, uZen: U.uZen, uSat: U.uSat };
-  const wm = new THREE.ShaderMaterial({ name: 'weer', uniforms: WU, depthTest: false, depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `varying vec2 vUv; uniform sampler2D tIn; uniform highp sampler2D tN; uniform mat4 uCamW; uniform vec4 uLRBT;
-      uniform float uWet, uGrey, uNight, uSat; uniform vec3 uHor, uZen;
-      ${H.NRM_GLSL}
-      float h1(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
-      void main() {
-        vec4 c = texture2D(tIn, vUv); highp vec4 n = gFetch(tN, clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tN, 0) - 1));
-        float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-        c.rgb = mix(c.rgb, vec3(lum) * vec3(0.94, 0.97, 1.03), 0.42 * uGrey) * (1.0 - 0.16 * uGrey); // grijs weer: minder kleur, koeler, donkerder
-        if (n.g > 0.0 && uWet > 0.0) { // nat: vlak + grijs (asfalt, klinkers, platte daken) of rood fietsasfalt → donkerder, spiegelt de lucht; plassen als vlekken
-          highp vec3 wp = (uCamW * vec4(mix(uLRBT.x, uLRBT.y, vUv.x), mix(uLRBT.z, uLRBT.w, vUv.y), -n.g, 1.0)).xyz;
-          vec3 wn = normalize(mat3(uCamW) * nrmUnpack(n.r));
-          float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 1e-3) / max(uSat, 0.05); // verzadigingsschuif terugrekenen: anders is asfalt bij 150% niet 'grijs' → geen natte straten
-          float fl = smoothstep(0.86, 0.96, wn.y), grey = 1.0 - smoothstep(0.1, 0.2, sat);
-          float red = smoothstep(0.25, 0.4, sat) * step(c.g * 1.25, c.r) * step(c.b * 1.2, c.r) * (1.0 - smoothstep(0.55, 0.7, mx));
-          float w = uWet * fl * max(grey * smoothstep(0.08, 0.18, lum) * (1.0 - smoothstep(0.62, 0.8, lum)), red * 0.8);
-          float pud = smoothstep(0.6, 0.68, vn(wp.xz / 4.0) * 0.7 + vn(wp.xz / 1.3) * 0.3) * smoothstep(0.3, 0.8, uWet);
-          vec3 sky = mix(uHor, uZen, 0.3 + 0.35 * vn(wp.xz / 9.0)) * mix(1.0, 0.6, uNight);
-          c.rgb *= 1.0 - 0.36 * w;
-          c.rgb = mix(c.rgb, sky, w * (0.14 + 0.12 * vn(vec2(wp.x * 0.12, wp.z * 0.5)) + 0.62 * pud));
-        }
-        gl_FragColor = c;
-        #include <colorspace_fragment>
-      }` });
-  wm.fragmentShader = H.mp(wm.fragmentShader); // 90 halve precisie (kern/basis.js)
+  const WU = { uWet: { value: 0 }, uGrey: { value: 0 }, uNight: { value: 0 }, uHor: U.uHor, uZen: U.uZen, uSat: U.uSat };
   function wCam() {
     const cam = H.camera(); if (!cam?.isOrthographicCamera) return;
     cam.updateMatrixWorld(); camW.copy(cam.matrixWorld);
     const cx = (cam.right + cam.left) / 2, cy = (cam.top + cam.bottom) / 2, dx = (cam.right - cam.left) / (2 * cam.zoom), dy = (cam.top - cam.bottom) / (2 * cam.zoom);
     lrbt.set(cx - dx, cx + dx, cy - dy, cy + dy); WU.uNight.value = H.night();
   }
-  // WebGPU (H.GPU, stappenplan 7b): zelfde stap in TSL (kern/post.js gpuPipe); normaal = kijknormaal uit de G-buffer → wereld via G.nW
+  // TSL-stap (kern/post.js gpuPipe): grijs weer = minder kleur, koeler, donkerder; nat = vlak + grijs (asfalt, klinkers, platte daken) of rood fietsasfalt
+  // → donkerder, spiegelt de lucht, plassen als vlekken. Normaal = kijknormaal uit de G-buffer → wereld via G.nW
   function wG(c, G) {
     const T = THREE.TSL, { vec2, vec3, vec4, mix, max, min, smoothstep, dot, step, select, normalize } = T, n = o => H.tslU(o);
     const wet = n(WU.uWet), grey = n(WU.uGrey), night = n(WU.uNight), usat = n(WU.uSat), hor = T.uniform(WU.uHor.value), zen = T.uniform(WU.uZen.value), camWU = T.uniform(camW), lr = T.uniform(lrbt);
@@ -87,7 +60,7 @@
     const on = iso() && H.fxOn('weer');
     if (on) realWeather();
     const wet = on && RW ? RW.wet : 0, grey = on && RW ? RW.grey : 0, en = wet > 0 || grey > 0;
-    if (en && !post) post = H.addPost({ material: wm, gpu: wG, order: 12, still: true, before: wCam, enabled: true });
+    if (en && !post) post = H.addPost({ gpu: wG, order: 12, still: true, before: wCam, enabled: true });
     if (!post) return;
     if (post.enabled !== en || WU.uWet.value !== wet || WU.uGrey.value !== grey) { post.enabled = en; WU.uWet.value = wet; WU.uGrey.value = grey; H.redraw(); }
   }

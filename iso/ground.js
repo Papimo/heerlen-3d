@@ -804,8 +804,6 @@
 
   // ---------- grond-pass: mesh van bovenaf in één schermgroot doel (alleen iso) ----------
   const hex3 = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255].map(v => v.toFixed(4)).join(', '); };
-  const BIKE1 = hex3(ST.road.bike), BIKE2 = hex3(ST.area.fietsvlak), BIKE3 = hex3(ST.road.bikeX);
-  const W1 = hex3(ST.area.water), W2 = hex3(ST.area.zwembad), BASEV = hex3(ST.base);
   const SEAS = ['zomer', 'herfst', 'winter', 'lente'];
   const GT = { uClip: { value: new THREE.Vector4(-1e9, -1e9, 1e9, 1e9) }, uTpm: { value: 1 }, uCl: H.U?.uCl || { value: 0 }, uRgK: { value: 1 }, uSeason: { get value() { return Math.max(0, SEAS.indexOf(H.getSeason?.())); } } }; // velden kleuren mee (kern/palet.js SEASONS)
   if (PALQ) GT.uPal = { value: GK.tex }; // grondkleuren live
@@ -815,9 +813,9 @@
   const GMS = new URLSearchParams(location.search).has('nogmsaa') ? 4 : 0; // ?nogmsaa = oud gedrag (rtG MSAA 4× bij PR<1,5); standaard uit (terrein leest rtG bilineair)
   const NOGD = new URLSearchParams(location.search).has('nogdiscard'); // ?nogdiscard = oud gedrag (discard); anders alfa 0 (materiaal blendt zonder diepte → zelfde beeld, geen TBDR-straf)
   const OLDTRAM = new URLSearchParams(location.search).has('oudspoor'); // ?oudspoor = oud: in Strakke lijn geen spuitsporen (graan egaal)
-  // ---------- ?webgpu (stap 7c): GMAT als node-materiaal (TSL) — zelfde rekenwerk als de GLSL hieronder ----------
+  // ---------- GMAT als node-materiaal (TSL; GLSL-versie weg sinds v0.23.0) ----------
   // Vertex: vertexNode (grondrand buiten Strakke lijn → buiten beeld), fragment: fragmentNode = ruwe uitvoer (sRGB-waarden, terrein decodeert).
-  // uClip per vak via onObjectUpdate (userData.clip), i.p.v. onBeforeRender + uniformsNeedUpdate.
+  // uClip per vak via onObjectUpdate (userData.clip).
   function gpuGMat() {
     const T = THREE.TSL, f = v => T.float(v), un = o => T.uniform(o.value).onRenderUpdate(() => o.value);
     const FULL = new THREE.Vector4(-1e9, -1e9, 1e9, 1e9), uClip = T.uniform(new THREE.Vector4()).onObjectUpdate(({ object }) => object.userData.clip || FULL);
@@ -842,7 +840,7 @@
     const rowC = (s, P, w, aa) => { const d = T.abs(T.fract(s.div(P)).sub(0.5)).mul(P); return T.mix(f(w).div(P), T.smoothstep(f(w).mul(0.5).add(aa), f(w).mul(0.5).sub(aa), d), T.smoothstep(1.5, 4, uTpm.mul(P))); };
     const rowM = (s, P, w, aa) => T.select(uCl.greaterThan(0.5), f(w).div(P), rowC(s, P, w, aa));
     const v3 = (r, g, b) => T.vec3(r, g, b);
-    function crop(ci, s, n, aa, out) { // velden (BRP), = crop() in de GLSL
+    function crop(ci, s, n, aa, out) { // velden (BRP)
       const S = uSeason, vr = f(0.93).add(n.mul(0.14)), soil = v3(0.62, 0.49, 0.36).mul(vr), wet = soil.mul(0.84);
       const plough = T.mix(soil, wet.mul(0.82), rowM(s, 0.9, 0.42, aa)), tw = T.max(0.55, f(1.1).div(uTpm)), RC = OLDTRAM ? rowM : rowC;
       const tram = T.max(RC(s.add(0.9), 24, tw, aa), RC(s.sub(0.9), 24, tw, aa));
@@ -914,111 +912,7 @@
     })();
     return m;
   }
-  const GMAT = H && H.GPU ? gpuGMat() : new THREE.ShaderMaterial({
-    uniforms: GT, transparent: true, depthTest: false, depthWrite: false,
-    vertexShader: `attribute vec4 aC, aK; attribute vec2 aO; attribute float aU; uniform float uTpm, uCl;${PALQ ? ' uniform sampler2D uPal;' : ''}
-      varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
-      void main() {
-        vec2 p = position.xy;
-        if (aK.x < 2.5 || (aK.x > 3.5 && aK.x < 7.5) || aK.x > 21.5) p += aO * max(0.0, 0.025 * aK.w / uTpm - 0.1 * aK.z); // minPx: ver weg niet dunner dan zoveel texels
-        vP = p; vD = aO; vU = aU / 100.0; vC = aC; vKind = aK.x; vFine = aK.y;${PALQ ? `
-        if (aK.y > 1.5) { vFine = aK.y - 2.0; vC = vec4(texture2D(uPal, vec2((floor(aC.x * 255.0 + 0.5) + 0.5) / 256.0, 0.5)).rgb, aC.a); } // paletplek (grondkleuren live)` : ''}
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
-        if (aK.x > 29.5 && (${NOB2 ? 'true' : 'uCl < 0.5'})) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // B2: grondrand alleen in Strakke lijn (anders buiten beeld = geen pixelwerk)
-      }`,
-    fragmentShader: `uniform float uTpm, uSeason, uCl, uRgK; uniform vec4 uClip; varying vec4 vC; varying vec2 vP, vD; varying float vU, vKind, vFine;
-      float h12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1, 0)), f.x), mix(h12(i + vec2(0, 1)), h12(i + vec2(1, 1)), f.x), f.y); }
-      float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
-      // rij-masker: 1 op een rij (breedte w, periode P m); te klein in texels → gemiddelde dekking (geen flikkering ver weg)
-      float rowC(float s, float P, float w, float aa) { float d = abs(fract(s / P) - 0.5) * P; return mix(w / P, smoothstep(w * 0.5 + aa, w * 0.5 - aa, d), smoothstep(1.5, 4.0, P * uTpm)); }
-      float rowM(float s, float P, float w, float aa) { return uCl > 0.5 ? w / P : rowC(s, P, w, aa); } // schoon (Strakke lijn): fijne rijen egaal
-      // velden (BRP): ci = gewas (ST.crop soort − 8), s = afstand dwars op de rijen, n = ruis; sRGB. Seizoen 0 zomer · 1 herfst · 2 winter (kaal + ploegvoren) · 3 lente
-      vec3 crop(int ci, float s, float n, float aa) {
-        float S = uSeason, vr = 0.93 + 0.14 * n;
-        vec3 soil = vec3(0.62, 0.49, 0.36) * vr, wet = soil * 0.84;
-        vec3 plough = mix(soil, wet * 0.82, rowM(s, 0.9, 0.42, aa));
-        float tw = max(0.55, 1.1 / uTpm), tram = ${OLDTRAM ? 'max(rowM(s + 0.9, 24.0, tw, aa), rowM(s - 0.9, 24.0, tw, aa))' : 'max(rowC(s + 0.9, 24.0, tw, aa), rowC(s - 0.9, 24.0, tw, aa))'}; // spuitsporen graan (ver weg ≥ 1 texel)
-        if (ci == 0) { // graan
-          if (S < 0.5) { // rijp: diep goud, windgolven dwars op de rijen (licht/donker banden), vlekken, spuitsporen donker
-            float wv = uCl > 0.5 ? 0.5 : smoothstep(0.35, 0.65, sin(s / 9.0 + n * 5.0) * 0.5 + 0.5);
-            vec3 g = mix(vec3(0.80, 0.58, 0.17), vec3(0.98, 0.83, 0.38), wv) * (0.9 + 0.2 * n);
-            g = mix(g, vec3(0.70, 0.50, 0.16), 0.35 * rowM(s, 0.25, 0.09, aa));
-            return mix(g, vec3(0.47, 0.40, 0.22), 0.85 * tram); }
-          if (S < 1.5) return mix(vec3(0.86, 0.77, 0.54) * vr, vec3(0.72, 0.62, 0.42), 0.6 * rowM(s, 0.25, 0.1, aa));
-          if (S < 2.5) return mix(mix(wet, vec3(0.47, 0.66, 0.33), 0.3 + 0.45 * rowM(s, 0.25, 0.12, aa)), wet, 0.7 * tram); // wintertarwe komt op
-          return mix(mix(vec3(0.47, 0.72, 0.33) * vr, vec3(0.38, 0.62, 0.27), rowM(s, 0.25, 0.1, aa)), soil, 0.7 * tram);
-        }
-        if (ci == 1) { // mais
-          if (S < 0.5) return mix(vec3(0.22, 0.40, 0.15), vec3(0.38, 0.62, 0.24) * vr, rowM(s, 0.75, 0.55, aa));
-          if (S < 1.5) return mix(soil, vec3(0.80, 0.70, 0.47), 0.8 * rowM(s, 0.75, 0.14, aa)); // stoppels
-          if (S < 2.5) return plough;
-          return mix(soil, vec3(0.45, 0.66, 0.30), 0.7 * rowM(s, 0.75, 0.12, aa));
-        }
-        if (ci == 2) { // bieten (oogst laat → herfst nog loof)
-          if (S < 0.5) return mix(soil * 0.88, vec3(0.36, 0.62, 0.27) * vr, rowM(s, 0.5, 0.4, aa));
-          if (S < 1.5) return mix(soil, vec3(0.44, 0.60, 0.30) * vr, rowM(s, 0.5, 0.3, aa));
-          if (S < 2.5) return plough;
-          return mix(soil, vec3(0.50, 0.68, 0.34), 0.6 * rowM(s, 0.5, 0.1, aa));
-        }
-        if (ci == 3) { // aardappel: ruggen 0,75 m
-          vec3 rug = mix(soil * 0.82, soil * 1.1, rowM(s, 0.75, 0.42, aa));
-          if (S < 0.5) return mix(soil * 0.82, vec3(0.45, 0.64, 0.32) * vr, rowM(s, 0.75, 0.5, aa));
-          if (S < 2.5 && S > 1.5) return plough;
-          return rug;
-        }
-        if (ci == 4) { // overig bouwland
-          if (S < 0.5) return vec3(0.80, 0.73, 0.44) * vr;
-          if (S < 1.5) return mix(soil, soil * 0.9, rowM(s, 0.5, 0.2, aa));
-          if (S < 2.5) return plough;
-          return mix(soil, vec3(0.55, 0.72, 0.38) * vr, 0.6);
-        }
-        vec3 gr = vec3(0.62, 0.79, 0.47) * vr; // fruit/wijn/kerst: gras tussen de rijen (bomen/ranken in iso/farm.js); seizoen via seasonGround
-        if (ci == 5) return mix(gr, gr * 0.9, rowM(s, 6.0, 1.6, aa)); // boomstrook (gemaaid, iets donkerder)
-        if (ci == 6) return mix(gr, soil, rowM(s, 2.5, 0.8, aa));   // wijn: kale strook onder de ranken
-        return mix(gr, vec3(0.42, 0.55, 0.33), rowM(s, 1.6, 0.6, aa)); // kerstbomen
-      }
-      void main() {
-        if (vP.x < uClip.x || vP.y < uClip.y || vP.x >= uClip.z || vP.y >= uClip.w) { ${NOGD ? 'discard;' : 'gl_FragColor = vec4(0.0); return;'} } // B4: alleen binnen het eigen vak
-        vec4 c = vC; float k = floor(vKind + 0.5), fk = smoothstep(0.8, 1.0, uTpm), aa = 0.5 / uTpm;
-        if (vFine > 0.5) c.a *= fk;
-        ${PALQ ? '' : `{ vec3 b1 = c.rgb - vec3(${BIKE1}), b2 = c.rgb - vec3(${BIKE2}), b3 = c.rgb - vec3(${BIKE3}); // rood fietsasfalt (design/23 wegen)
-          if (min(dot(b1, b1), min(dot(b2, b2), dot(b3, b3))) < 0.004) c.rgb = dot(b3, b3) < 0.004 ? vec3(0.62, 0.2, 0.17) : vec3(0.71, 0.27, 0.22); }`}
-        if (k > 29.5) { c.a *= uRgK; // B2: grondrand (Strakke lijn), effen inkt; uRgK = sterkte
-        } else if (k > 22.5) { if (uCl < 0.5) { // ZOAB-korrel (snelweg/autoweg): fijne spikkels licht/donker, alleen dichtbij
-          vec2 q = floor(vP / 0.3); float g = h12(q) * 0.6 + h12(floor(vP / 1.1) + 9.1) * 0.4;
-          c.rgb *= 1.0 + fk * (g - 0.5) * 0.22; }
-        } else if (k > 21.5) { // blokmarkering 1 m / 3 m
-          if (mod(vU, 4.0) > 1.0) ${NOGD ? 'discard' : 'c.a = 0.0'};
-        } else if (k > 7.5) { // velden (BRP), rijen dwars op vD
-          c.rgb = crop(int(k - 7.5), dot(vP, vec2(-vD.y, vD.x)), uCl > 0.5 ? 0.5 : vn(vP / 9.0 + 3.7) * 0.6 + vn(vP / 2.7) * 0.4, aa);
-        } else if (k > 3.5) { // streepjes (DASH in ground.js)
-          float P = k < 4.5 ? 9.0 : k < 5.5 ? 12.0 : k < 6.5 ? 0.85 : 0.65, on = k < 5.5 ? 3.0 : k < 6.5 ? 0.3 : 0.27;
-          if (mod(vU, P) > on) ${NOGD ? 'discard' : 'c.a = 0.0'};
-        } else if (k > 2.5) { // maaistrepen 5 m (2,5 m lichter)
-          if (uCl < 0.5 && fract(dot(vP, vec2(-vD.y, vD.x)) / 5.0) < 0.5) c.rgb = min(c.rgb * 1.06, 1.0);
-        } else if (k > 0.5 && uCl < 0.5) { // gras: vlekken licht/donker/droog, dichtbij plukjes (en bloemetjes)
-          vec3 col = c.rgb; vec2 p = vP;
-          float n = vn(p / 8.0 + 13.1) * 0.65 + vn(p / 3.1 - 4.2) * 0.35, m = vn(p / 12.0 + 71.0);
-          c.rgb = mix(c.rgb, col * 0.88, 0.45 * smoothstep(0.42, 0.32, n));
-          c.rgb = mix(c.rgb, min(col * 1.07, 1.0), 0.45 * smoothstep(0.64, 0.74, n));
-          c.rgb = mix(c.rgb, min(col * 1.12, 1.0), 0.3 * smoothstep(0.7, 0.8, m));
-          if (fk > 0.0) {
-            vec2 g = floor(p / 4.2), o = g * 4.2 + vec2(h12(g), h12(g + 17.3)) * 4.2;
-            float d = seg(p, o, o + vec2((h12(g + 5.7) - 0.5) * 0.4, 0.5 + 0.5 * h12(g + 3.1)));
-            c.rgb = mix(c.rgb, col * 0.8, fk * smoothstep(0.09 + aa, 0.09 - aa, d));
-            if (k > 1.5) {
-              vec2 f = floor(p / 11.0), fc = f * 11.0 + 1.2 + vec2(h12(f + 2.2), h12(f + 9.4)) * 8.6;
-              float r = h12(f + 4.4); vec3 fl = r < 0.5 ? vec3(1.0, 0.98, 0.94) : r < 0.8 ? vec3(1.0, 0.847, 0.29) : vec3(0.914, 0.545, 0.69);
-              for (int i = 0; i < 4; i++) { vec2 dp = fc + (vec2(h12(f + float(i) * 3.1), h12(f + float(i) * 7.7 + 1.3)) - 0.5) * 2.4;
-                c.rgb = mix(c.rgb, fl, fk * smoothstep(0.22 + aa, 0.22 - aa, length(p - dp))); }
-            }
-          }
-        }
-        if (c.a < 0.004) ${NOGD ? 'discard' : 'c.a = 0.0'};
-        gl_FragColor = c; // sRGB-waarden ongewijzigd; terrein decodeert (grLin)
-      }`,
-  });
+  const GMAT = gpuGMat();
   const gScene = new THREE.Scene(), top = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 20000);
   const G = { mesh: null, ready: false, gen: null };
   const tmp = new THREE.Vector3(), dir = new THREE.Vector3(), fw = new THREE.Vector3(), pts = Array.from({ length: 8 }, () => new THREE.Vector3()), clr = new THREE.Color();
@@ -1063,9 +957,9 @@
     Object.assign(top, { left: L, right: R, bottom: B, top: T }); top.updateProjectionMatrix();
     // doel: breedte = scherm, hoogte 1,5× (grond loopt naar achter langer door dan het scherm hoog is). Alleen groeien (bewegen tekent op pixelratio 1 →
     // anders bij elk begin/einde opnieuw aanmaken). MSAA 4× alleen bij pixelratio < 1,5 (bij 1600×900 × 1,5: zonder ±20 MB, met ±100 MB).
-    const mx = Math.min(4096, (r.capabilities.maxTextureSize || 8192));
+    const mx = Math.min(4096, H.maxTex());
     let w = Math.min(mx, W), h = Math.min(mx, Math.ceil(Hh * 1.5 / 16) * 16);
-    if (!rtG) { rtG = new THREE.WebGLRenderTarget(w, h, { samples: r.capabilities.isWebGL2 && GMS && r.getPixelRatio() < 1.5 ? 4 : 0, depthBuffer: false }); GU.tGr.value = rtG.texture; }
+    if (!rtG) { rtG = new THREE.WebGLRenderTarget(w, h, { samples: GMS && r.getPixelRatio() < 1.5 ? 4 : 0, depthBuffer: false }); GU.tGr.value = rtG.texture; }
     else if (w > rtG.width || h > rtG.height) rtG.setSize(Math.max(w, rtG.width), Math.max(h, rtG.height));
     w = rtG.width; h = rtG.height;
     paint(L, R, B, T, w, h);
@@ -1087,8 +981,8 @@
     const f = new THREE.Vector3(Math.sin(qa * D.ang), 0, Math.cos(qa * D.ang)), c = D.size / 2 - D.back, cx = qx + f.x * c, cz = qz + f.z * c, hs = D.size / 2, tc = D.cam;
     tc.position.set(cx, 10000, cz); tc.up.copy(f); tc.lookAt(cx, 0, cz);
     Object.assign(tc, { left: -hs, right: hs, bottom: -hs, top: hs }); tc.updateProjectionMatrix(); tc.updateMatrixWorld();
-    const r = H.renderer, mx = Math.min(D.px, (r.capabilities.maxTextureSize || 8192));
-    if (!D.rt) { D.rt = new THREE.WebGLRenderTarget(mx, mx, { samples: r.capabilities.isWebGL2 ? D.ms : 0, depthBuffer: false }); GU['tGr' + D.u].value = D.rt.texture; }
+    const r = H.renderer, mx = Math.min(D.px, H.maxTex());
+    if (!D.rt) { D.rt = new THREE.WebGLRenderTarget(mx, mx, { samples: D.ms, depthBuffer: false }); GU['tGr' + D.u].value = D.rt.texture; }
     r.getClearColor(clr); const ca = r.getClearAlpha(), at = r.getRenderTarget();
     GT.uTpm.value = mx / D.size;
     r.setRenderTarget(D.rt); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(gScene, tc);
@@ -1110,8 +1004,8 @@
     const hs = DRV.size / 2;
     Object.assign(top, { left: -hs, right: hs, bottom: -hs, top: hs }); top.updateProjectionMatrix();
     // doel van de iso-camera hergebruiken als het groot genoeg is; anders 2048² (MSAA ×4 op 4096² zou ±270 MB kosten)
-    const r = H.renderer, mx = Math.min(2048, (r.capabilities.maxTextureSize || 8192));
-    if (!rtG) { rtG = new THREE.WebGLRenderTarget(mx, mx, { samples: r.capabilities.isWebGL2 && GMS && r.getPixelRatio() < 1.5 ? 4 : 0, depthBuffer: false }); GU.tGr.value = rtG.texture; }
+    const r = H.renderer, mx = Math.min(2048, H.maxTex());
+    if (!rtG) { rtG = new THREE.WebGLRenderTarget(mx, mx, { samples: GMS && r.getPixelRatio() < 1.5 ? 4 : 0, depthBuffer: false }); GU.tGr.value = rtG.texture; }
     else if (rtG.width < 1600 || rtG.height < 1600) rtG.setSize(Math.max(mx, rtG.width), Math.max(mx, rtG.height));
     paint(-hs, hs, -hs, hs, rtG.width, rtG.height);
   }
@@ -1167,7 +1061,6 @@
   function vakF(F, ix) { const o = Object.assign({}, F); for (const L of ['land', 'bgt', 'area', 'crop', 'pitch', 'line', 'cross', 'jn', 'isl', 'med', 'park', 'grave']) o[L] = ((ix && ix[L]) || []).map(n => F[L][n]); return o; }
   const VAK = H.VAK || !new URLSearchParams(location.search).has('nogrvak'); // fase 2: met per-vak data altijd per vak
   const GV = { m: new Map(), q: [], busy: null, w: null, F: null, IX: null, mb: 0, ms: 0, n: 0 }; // m: 'i_j' → mesh (null = leeg vak)
-  const clipOn = function () { GT.uClip.value.copy(this.userData.clip); GMAT.uniformsNeedUpdate = true; };
   function vakStart(t0) {
     G.gen = 'vak';
     const ready = how => { G.ready = true; console.info(`heerlen-3d grond: per vak${H.VAK ? ' uit data/v' : ''} (${how}), voorbereiden ${Math.round(performance.now() - t0)} ms`); for (const c of H.chunks.values()) if (c.gOn) vakWant(c); };
@@ -1185,7 +1078,7 @@
     return new Promise((ok, no) => {
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://');
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
-      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc || 'vendor/three.js', document.baseURI).href)});
+      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});
         const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null, F = null, IX = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
@@ -1251,7 +1144,7 @@
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + km / 2, y0 + km / 2, 0), km * 0.75); // alles buiten het vak wordt geknipt
         m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; // (x, y) → wereld (x, 0, −y)
         m.userData.clip = new THREE.Vector4(x0, y0, x0 + km, y0 + km); m.userData.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength) / 1048576;
-        m.onBeforeRender = clipOn; gScene.add(m); GV.mb += m.userData.mb;
+        gScene.add(m); GV.mb += m.userData.mb;
       }
       GV.m.set(key, m); GV.n++; if (b) GV.ms += performance.now() - b.t;
       gDirty = true; H.emit?.('ground', c); H.redraw();
@@ -1285,7 +1178,7 @@
     return new Promise((ok, no) => {
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://'); // importScripts van file:// mag niet vanuit een blob-worker
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
-      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc || 'vendor/three.js', document.baseURI).href)});
+      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});
         const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map();
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
@@ -1353,86 +1246,18 @@
   }
   GU.tGrN.value.needsUpdate = true; GU.tGrX.value.needsUpdate = true;
   GU.tGr.value.needsUpdate = true;
-  // looks (design/23, vast): water c (dieper donkerder, lichte oever, stille glinstering; niet bij winter = ijs) + helling (zonkant licht). Op de albedo, addLit (kern/licht.js) belicht daarna
-  const LK_WATER = `if (!(uSeason > 1.5 && uSeason < 2.5)) {
-            float deep = smoothstep(0.45, 1.0, s2 / 8.0), shore = 1.0 - smoothstep(0.55, 0.9, s1 / 8.0);
-            vec3 wc = diffuseColor.rgb;
-            wc = mix(wc, wc * vec3(0.5, 0.64, 0.8), deep);
-            wc = mix(wc, vec3(0.78, 0.88, 0.92), shore * 0.55);
-            vec3 V = normalize(cameraPosition - vGrW); float sp = pow(max(dot(reflect(-V, vec3(0.0, 1.0, 0.0)), uL), 0.0), 4.0);
-            float n = uCl > 0.5 ? 0.0 : grN(vGrW.xz * 0.9) * grN(vGrW.xz * 2.3); // schoon: geen glinstervlekjes
-            wc = mix(wc, vec3(1.6), smoothstep(0.36, 0.44, n) * (0.35 + 0.65 * sp) * (0.3 + 0.7 * deep));
-            diffuseColor.rgb = mix(diffuseColor.rgb, wc, grW); grK = 0.0;
-          }`;
   const HELWEG = new URLSearchParams(location.search).has('helweg'); // ?helweg = oud: helling-licht ook op wegen
   // Tredes (design/30 optie A): in Strakke lijn hoogtebanden van TR.step m (echte NAP-hoogte, niet de overdreven scènehoogte) + lijn op elke trede i.p.v. hellingslicht per driehoek. ?no16t = oud.
   const NO16T = new URLSearchParams(location.search).has('no16t');
-  const TR = { step: 5, con: 0.5, ls: 0.75, lw: 1 }; // keuze gebruiker: trede, kleurverschil banden, lijnsterkte, lijndikte
-  const f1 = v => (+v).toFixed(4), H0 = 80, EX = H.EXAG || 1;
-  const LK_TREDE = NO16T ? '' : `if (uCl > 0.5) {
-          highp float trD = (${f1(H0)} + (vGrW.y - ${f1(H0)}) / ${f1(EX)}) / ${f1(TR.step)}, trB = floor(trD);
-          float trT = clamp((trB * ${f1(TR.step)} - 30.0) / 140.0, 0.0, 1.0), trDry = 1.0 - grWat(grC);
-          diffuseColor.rgb *= mix(1.0, mix(1.0, mix(0.8, 1.18, trT) * (mod(trB, 2.0) < 0.5 ? 0.97 : 1.03), ${f1(TR.con * 2)}), trDry);
-          float trF = fwidth(trD), trE = 1.0 - smoothstep(trF * ${f1(0.6 * TR.lw)}, trF * ${f1(0.6 * TR.lw + 1)}, abs(fract(trD + 0.5) - 0.5));
-          trE *= smoothstep(0.0, 0.25, 0.02 / max(trF, 1e-4)); // ver weg op vlak land: lijnen niet laten dichtslibben
-          grLn = trE * trDry * ${f1(TR.ls)};
-        } else `;
-  const LK_LAND = `${LK_TREDE}{ // helling: zonkant lichter, schaduwkant donkerder (vlaknormaal uit de terreinpositie)
-          vec3 hn = normalize(cross(dFdx(vGrW), dFdy(vGrW))); if (hn.y < 0.0) hn = -hn;
-          ${HELWEG ? 'float hk = 1.6;' : 'float hk = 1.6 * smoothstep(0.035, 0.1, max(grC.r, max(grC.g, grC.b)) - min(grC.r, min(grC.g, grC.b)));'} // grijs (asfalt, beton, tegels) niet: driehoekjes van het AHN-talud gaven hoekige vlekken op de weg (0.13.2)
-          diffuseColor.rgb *= clamp(1.0 + hk * (dot(hn, uL) - uL.y), 0.55, 1.6);
-        }`;
-  H.patchTerrain('ground', s => {
-    Object.assign(s.uniforms, GU); H.seasonize?.(s, '');
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGrW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvGrW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vGrW; uniform sampler2D tGr, tGrN, tGrX; uniform mat4 uGrVP, uGrVPN, uGrVPX; uniform vec2 uGrM; uniform float uGrT, uGrTpm, uGrOn, uGrNOn, uGrXOn;
-      ${PALQ ? 'uniform vec3 uGrBase, uGrW1, uGrW2;\n      #define GR_BASE uGrBase' : `const vec3 GR_BASE = vec3(${BASEV});`}
-      float grH(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float grN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(grH(i), grH(i + vec2(1, 0)), f.x), mix(grH(i + vec2(0, 1)), grH(i + vec2(1, 1)), f.x), f.y); }
-      vec3 grAt(vec2 uv) { if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return GR_BASE; vec4 t = texture2D(tGr, uv); return t.rgb + GR_BASE * (1.0 - t.a); }
-      vec3 grLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
-      float grWat(vec3 c) { vec3 a = c - ${PALQ ? 'uGrW1' : `vec3(${W1})`}, b = c - ${PALQ ? 'uGrW2' : `vec3(${W2})`}; return 1.0 - smoothstep(0.03, 0.08, sqrt(min(dot(a, a), dot(b, b)))); }`)
-      // na color_fragment én na het iso-kaartfilter van terrMat (anders kleurt dat filter de grond mee)
-      .replace('#include <alphamap_fragment>', `float grK = 0.0, grLn = 0.0;
-      if (uIso > 0.5) {
-        highp vec2 grUv = (uGrVP * vec4(vGrW, 1.0)).xy * 0.5 + 0.5;
-        vec3 grC = uGrOn > 0.5 && grUv.x > 0.0 && grUv.y > 0.0 && grUv.x < 1.0 && grUv.y < 1.0 ? grAt(grUv) : GR_BASE; // buiten het doel (rijden: >560 m) geen uitgerekte randpixels
-        if (uGrNOn > 0.5) { highp vec2 nUv = (uGrVPN * vec4(vGrW, 1.0)).xy * 0.5 + 0.5; // rijden: scherp vak dichtbij, rand zacht overvloeien
-          vec2 e2 = min(nUv, 1.0 - nUv); float nk = smoothstep(0.0, 0.04, min(e2.x, e2.y));
-          if (nk > 0.0) { vec4 tn = texture2D(tGrN, nUv); grC = mix(grC, tn.rgb + GR_BASE * (1.0 - tn.a), nk); } }
-        if (uGrXOn > 0.5) { highp vec2 xUv = (uGrVPX * vec4(vGrW, 1.0)).xy * 0.5 + 0.5; // heel dichtbij (3 cm per texel)
-          vec2 e3 = min(xUv, 1.0 - xUv); float xk = smoothstep(0.0, 0.08, min(e3.x, e3.y));
-          if (xk > 0.0) { vec4 tx = texture2D(tGrX, xUv); grC = mix(grC, tx.rgb + GR_BASE * (1.0 - tx.a), xk); } }
-        diffuseColor.rgb = grLin(grC);
-        float grW = grWat(grC) * smoothstep(0.8, 1.0, uGrTpm) * uGrOn;
-        ${H.seasonize ? 'diffuseColor.rgb = seasonGround2(diffuseColor.rgb, grWat(grC), grC, vGrW.xz);' : ''}
-        if (grW > 0.0) { // schuimrand: aandeel water binnen 1,6 m (smal) en 8 m (geen schuim op smalle beken)
-          float s1 = 0.0, s2 = 0.0;
-          for (int i = 0; i < 8; i++) { float a = float(i) * 0.7853982; vec2 d = vec2(cos(a), sin(a)) * uGrM;
-            s1 += grWat(grAt(grUv + d * 1.6)); s2 += grWat(grAt(grUv + d * 8.0)); }
-          float wid = 0.3 + 0.08 * sin(uGrT * 1.4 + grN(vGrW.xz / 6.0) * 6.0);
-          grK = (1.0 - smoothstep(wid * 0.75, wid, s1 / 16.0)) * smoothstep(0.28, 0.42, s2 / 8.0) * 0.92 * grW;
-          ${H.seasonize ? LK_WATER : ''}
-        }
-        ${H.seasonize ? LK_LAND : ''}
-      }
-      #include <alphamap_fragment>`)
-      .replace('#include <opaque_fragment>', `if (grLn > 0.0) outgoingLight = mix(outgoingLight, vec3(0.015, 0.02, 0.033), grLn); // tredelijn (design/30: rgb 0.13/0.15/0.2 in sRGB)
-      if (grK > 0.0) {
-        float lit = dot(outgoingLight, vec3(0.3, 0.59, 0.11)) / max(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), 0.001);
-        outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0) * clamp(lit, 0.3, 1.1), grK);
-      }
-      #include <opaque_fragment>`);
-  });
+  // v0.22.1: ver uitgezoomd werden de tredes strepen (banden 0,97/1,03 + lijnen bleven tot ±6 px afstand) → beide uitdoven als treden < TRFADE px uit elkaar liggen. ?trold = oud
+  const TROLD = new URLSearchParams(location.search).has('trold'), TRFADE = [24, 10]; // vol bij ≥24 px, weg bij ≤10 px
 
-  // ---------- ?webgpu (stap 7c): terrein-grond als TSL-haak = tegenhanger van H.patchTerrain('ground') hierboven ----------
+  // ---------- terrein-grond als TSL-haak (looks design/23 water + helling, tredes design/30) ----------
   // Haakt in via A's H.gpuPatch('terrain', 'ground', { color, post }) (kern/shaders.js GPATCH; 'ground' zet A's terreinkaart-filter uit).
   // G7.albedo(c, x): na kaartkleur, vóór A's cel-licht (c = lineaire albedo) · G7.light(out, diff, x): na het licht (lineair; post rekent sRGB om).
-  // x = { T, p: wereldpositie (vec3), uL?: zonrichting (standaard U.uL), season(c, wat, grC, xz)?: A's seasonGround2 (alleen met H.seasonize) }.
+  // x = { T, p: wereldpositie (vec3), uL?: zonrichting (standaard U.uL), season(c, wat, grC, xz)?: A's seasonGround2 }.
   // Texturen rtG/N/X volgen GU.tGr*.value via setter (doelen worden later gemaakt/vergroot).
-  if (H && H.GPU) {
+  {
     const GTX = {}, T = THREE.TSL;
     for (const k of ['tGr', 'tGrN', 'tGrX']) { let v = GU[k].value; v.minFilter = v.magFilter = THREE.LinearFilter; const ns = GTX[k] = [];
       Object.defineProperty(GU[k], 'value', { get: () => v, set: t => { v = t; for (const n of ns) n.value = t; } }); }
@@ -1468,20 +1293,21 @@
       const wid = f(0.3).add(T.sin(u.Tt.mul(1.4).add(grN(p.xz.div(6)).mul(6))).mul(0.08));
       const winter = u.season.greaterThan(1.5).and(u.season.lessThan(2.5));
       const grK0 = f(1).sub(T.smoothstep(wid.mul(0.75), wid, s1.div(16))).mul(T.smoothstep(0.28, 0.42, s2.div(8))).mul(0.92).mul(grW);
-      return { u, grC, wat, grW, s1, s2, grK: H.seasonize ? T.select(winter, grK0, f(0)) : grK0 }; // met looks (LK_WATER): schuim alleen bij ijs (winter)
+      return { u, grC, wat, grW, s1, s2, grK: T.select(winter, grK0, f(0)) }; // met looks (LK_WATER): schuim alleen bij ijs (winter)
     })());
     // tredes (design/30, Strakke lijn): banden op echte NAP-hoogte + lijn per trede
     const trede = (x, s) => { const p = x.p, EXg = H.EXAG || 1, trD = f(80).add(p.y.sub(80).div(EXg)).div(5), trB = T.floor(trD), trDry = f(1).sub(s.wat);
-      const trT = T.clamp(trB.mul(5).sub(30).div(140), 0, 1), alt = T.select(T.mod(trB, 2).lessThan(0.5), f(0.97), f(1.03));
+      const trF = T.fwidth(trD), trK = TROLD ? f(1) : f(1).sub(T.smoothstep(1 / TRFADE[0], 1 / TRFADE[1], trF)); // v0.22.1 uitdoven, zie TRFADE
+      const trT = T.clamp(T.mix(trD.sub(0.5), trB, trK).mul(5).sub(30).div(140), 0, 1), alt = T.mix(f(1), T.select(T.mod(trB, 2).lessThan(0.5), f(0.97), f(1.03)), trK);
       const mul = T.mix(f(1), T.mix(f(1), T.mix(f(0.8), f(1.18), trT).mul(alt), 1.0), trDry);
-      const trF = T.fwidth(trD), trE = f(1).sub(T.smoothstep(trF.mul(0.6), trF.mul(1.6), T.abs(T.fract(trD.add(0.5)).sub(0.5)))).mul(T.smoothstep(0, 0.25, f(0.02).div(T.max(trF, 1e-4))));
+      const trE = f(1).sub(T.smoothstep(trF.mul(0.6), trF.mul(1.6), T.abs(T.fract(trD.add(0.5)).sub(0.5)))).mul(TROLD ? T.smoothstep(0, 0.25, f(0.02).div(T.max(trF, 1e-4))) : trK);
       return { mul, ln: trE.mul(trDry).mul(0.75) }; };
     const G7 = {
       albedo(c, x) {
         const s = st(x), { u } = s, p = x.p, uL = x.uL || un(H.U.uL);
         let d = grLin(s.grC);
         if (x.season) d = x.season(d, s.wat, s.grC, p.xz);
-        if (H.seasonize) { // LK_WATER (niet bij winter = ijs): dieper donkerder, lichte oever, glinstering
+        { // LK_WATER (niet bij winter = ijs): dieper donkerder, lichte oever, glinstering
           const deep = T.smoothstep(0.45, 1, s.s2.div(8)), shore = f(1).sub(T.smoothstep(0.55, 0.9, s.s1.div(8)));
           let wc = T.mix(d, d.mul(T.vec3(0.5, 0.64, 0.8)), deep); wc = T.mix(wc, T.vec3(0.78, 0.88, 0.92), shore.mul(0.55));
           const V = T.normalize(T.cameraPosition.sub(p)), sp = T.pow(T.max(T.dot(T.reflect(V.negate(), T.vec3(0, 1, 0)), uL), 0), 4);
@@ -1498,7 +1324,7 @@
         return T.select(u.iso.greaterThan(0.5), d, c);
       },
       light(out, diff, x) {
-        const s = st(x), { u } = s, ln = H.seasonize && !NO16T ? T.select(u.cl.greaterThan(0.5), trede(x, s).ln, f(0)) : f(0);
+        const s = st(x), { u } = s, ln = !NO16T ? T.select(u.cl.greaterThan(0.5), trede(x, s).ln, f(0)) : f(0);
         let o = T.mix(out, T.vec3(0.015, 0.02, 0.033), ln); // tredelijn
         const lit = T.dot(o, T.vec3(0.3, 0.59, 0.11)).div(T.max(T.dot(diff, T.vec3(0.3, 0.59, 0.11)), 0.001));
         o = T.mix(o, T.vec3(0.97, 0.99, 1).mul(T.clamp(lit, 0.3, 1.1)), s.grK); // schuimrand
@@ -1506,7 +1332,7 @@
       } };
     // A's haak (kern/shaders.js GPATCH): color(F) vóór A's cel-licht, post(F) erna op F.s (sRGB). x per F (zelfde Fn-bouw → color en post delen st(x)).
     // diff = albedo na deze stap (kopie, latere terreinstappen veranderen F.col niet meer voor de schuimverhouding). post rekent lineair terug (= oude light()).
-    const xOf = F => F._grX || (F._grX = { T, p: F.W, season: H.seasonize ? (c, wat, grC, xz) => F.L.seasonGround2(c, wat, grC, xz) : null });
+    const xOf = F => F._grX || (F._grX = { T, p: F.W, season: (c, wat, grC, xz) => F.L.seasonGround2(c, wat, grC, xz) });
     H.gpuPatch?.('terrain', 'ground', {
       color(F) { const x = xOf(F); F.col.assign(G7.albedo(F.col, x)); x.diff = F.col.toVar(); },
       post(F) { const x = xOf(F), lin = T.pow(T.max(F.s, 0), T.vec3(2.2)); F.s.assign(T.pow(T.max(G7.light(lin, x.diff, x), 0), T.vec3(1 / 2.2))); } });

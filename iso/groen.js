@@ -20,18 +20,12 @@
   function mats() {
     if (MAT) return;
     MAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'groen');
-    KROON = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); KROON.onBeforeCompile = s => H.leafNrm?.(s); H.celify(KROON, 'groenkroon'); // boomkroon: alleen silhouet
+    KROON = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); H.celify(KROON, 'groenkroon'); // boomkroon: alleen silhouet
     FLAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide }), 'groenflat');
     WATER = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide });
-    WATER.onBeforeCompile = s => { // plat, stil (water c, design/23): lichte glinstering op wereldpositie, geen tijd
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW;').replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW; float wH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          { highp vec2 q = floor(vWW.xz * 0.7); float g = wH(q) * wH(q + 17.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 0.97), step(0.86, g) * 0.6); }`);
-    };
-    H.celify(WATER, 'groenwater', L => { const T = L.T, wH = p => T.fract(T.sin(T.dot(p, T.vec2(12.9898, 78.233))).mul(43758.5453)); // ?webgpu: zelfde glinstering
+    H.celify(WATER, 'groenwater', L => { const T = L.T, wH = p => T.fract(T.sin(T.dot(p, T.vec2(12.9898, 78.233))).mul(43758.5453)); // plat, stil (water c, design/23): lichte glinstering op wereldpositie, geen tijd
       return { color(F) { const q = F.W.xz.mul(0.7).floor(), g = wH(q).mul(wH(q.add(17)));
-        F.col.assign(T.mix(F.col, T.vec3(0.86, 0.94, 0.97), T.step(0.86, g).mul(0.6))); } }; }); // na de eigen patch: celify wikkelt hem (stond ervoor → overschreven, water had geen cel-look/bake)
+        F.col.assign(T.mix(F.col, T.vec3(0.86, 0.94, 0.97), T.step(0.86, g).mul(0.6))); } }; });
   }
 
   // ---------- geometrie (vertexkleur, geen normals: flatShading) ----------

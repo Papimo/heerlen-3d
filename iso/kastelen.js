@@ -17,40 +17,12 @@
     MAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'kasteel');
     QUAY = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: true }), 'kade');
     WATER = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, side: THREE.DoubleSide });
-    WATER.onBeforeCompile = s => { // plat, stil (water c, design/23): lichte glinstering op wereldpositie, geen tijd
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW;').replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW; float wH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          { vec2 q = floor(vWW.xz * 0.7); float g = wH(q) * wH(q + 17.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.94, 0.97), step(0.86, g) * 0.6); }`);
-    };
-    H.celify(WATER, 'gracht', ({ T }) => ({ color: F => { // ?webgpu: zelfde glinstering in TSL
+    H.celify(WATER, 'gracht', ({ T }) => ({ color: F => { // plat, stil (water c, design/23): lichte glinstering op wereldpositie, geen tijd
       const q = F.W.xz.mul(0.7).floor(), wH = p => T.fract(T.sin(T.dot(p, T.vec2(12.9898, 78.233))).mul(43758.5453));
-      F.col.assign(T.mix(F.col, T.vec3(0.86, 0.94, 0.97), T.step(0.86, wH(q).mul(wH(q.add(17)))).mul(0.6))); } })); // na de eigen patch (stond ervoor → overschreven, geen cel-look/bake)
+      F.col.assign(T.mix(F.col, T.vec3(0.86, 0.94, 0.97), T.step(0.86, wH(q).mul(wH(q.add(17)))).mul(0.6))); } }));
     // gebouwen: vertexkleur + ramen in de shader. aWin.x: 0 geen · 1 ramen met mergelrand · 2 schietgaten · 3 ramen + speklagen; aWin.y = maaiveld
     BLD = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    BLD.onBeforeCompile = s => {
-      s.uniforms.uNight = U.uNight;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aWin; varying vec2 vWin; varying vec3 vBW;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvWin = aWin; vBW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWin; varying vec3 vBW; uniform float uNight; float bwGlow = 0.0;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-          if (vWin.x > 0.5) {
-            vec3 fn = normalize(cross(dFdx(vBW), dFdy(vBW)));
-            if (abs(fn.y) < 0.3) {
-              vec2 tg = normalize(vec2(-fn.z, fn.x)); float u = dot(vBW.xz, tg), y = vBW.y - vWin.y;
-              float k = vWin.x; vec3 GL = vec3(0.23, 0.25, 0.29), MG = vec3(0.93, 0.89, 0.80);
-              if (k > 2.5 && fract(y / 1.5) < 0.22 && y > 0.6) diffuseColor.rgb = mix(diffuseColor.rgb, MG, 0.85); // speklagen (mergel in baksteen)
-              float sp = k > 1.5 && k < 2.5 ? 5.5 : 3.3, fw = k > 1.5 && k < 2.5 ? 0.22 : 0.62, wh = k > 1.5 && k < 2.5 ? 1.2 : 1.8;
-              float du = abs(fract(u / sp) - 0.5) * sp, yy = mod(y - 1.1, 3.5);
-              bool inW = du < fw && yy < wh && y > 0.8 && y < 60.0;
-              bool inF = du < fw + 0.2 && yy < wh + 0.2 && y > 0.6 && !inW && k < 1.5;
-              if (inF) diffuseColor.rgb = MG;
-              if (inW) { diffuseColor.rgb = GL; bwGlow = step(0.5, fract(sin(dot(floor(vec2(u / sp, y / 3.5)), vec2(12.9898, 78.233))) * 43758.5453)); }
-            }
-          }`)
-        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.78, 0.46), bwGlow * uNight * 0.85);');
-    };
-    H.celify(BLD, 'kasteelbld', L => { const T = L.T, f = T.float, wv = T.varying(T.attribute('aWin', 'vec2')); let bw; // ?webgpu: ramen/schietgaten/speklagen in TSL
+    H.celify(BLD, 'kasteelbld', L => { const T = L.T, f = T.float, wv = T.varying(T.attribute('aWin', 'vec2')); let bw;
       return { color(F) {
         bw = f(0).toVar(); const n = F.Nf, MG = T.vec3(0.93, 0.89, 0.80);
         T.If(wv.x.greaterThan(0.5).and(n.y.abs().lessThan(0.3)), () => {

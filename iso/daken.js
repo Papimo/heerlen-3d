@@ -119,15 +119,7 @@
   // ---------- meshes (één per soort over alle vakken) ----------
   function material(k) {
     const K = KIND[k], m = new THREE.MeshLambertMaterial({ color: K.color, flatShading: true });
-    if (K.seam) m.onBeforeCompile = s => { // naden tussen de panelen in een reeks
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vPa, vLen;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLen = length(instanceMatrix[0].xyz); vPa = (position.x + 0.5) * vLen;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPa, vLen;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        { float q = (vPa + 0.08) / ${K.seam.toFixed(2)}, fw = fwidth(q);
-          float seam = 1.0 - step(0.073, fract(q)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.8, 0.82), mix(seam, 0.073, smoothstep(0.2, 0.6, fw)) * 0.8); }`);
-    };
-    H.celify?.(m, 'dak-' + k, K.seam && (L => { const T = L.T, f = T.float; // ?webgpu: naden; lengte per exemplaar uit aLen (flush), instanceMatrix is daar niet los te lezen
+    H.celify?.(m, 'dak-' + k, K.seam && (L => { const T = L.T, f = T.float; // naden tussen de panelen; lengte per exemplaar uit aLen (flush), instanceMatrix is daar niet los te lezen
       const vPa = T.varying(T.positionGeometry.x.add(0.5).mul(T.attribute('aLen', 'float')));
       return { color(F) { const q = vPa.add(0.08).div(K.seam), fw = T.fwidth(q), seam = f(1).sub(T.step(0.073, T.fract(q)));
         F.col.assign(T.mix(F.col, T.vec3(0.78, 0.8, 0.82), T.mix(seam, f(0.073), T.smoothstep(0.2, 0.6, fw)).mul(0.8))); } }; }));
@@ -141,7 +133,7 @@
         l.cap = Math.max(256, cnt * 1.5 | 0);
         l.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), l.mat ||= material(k), l.cap);
         if (KIND[k].colors) l.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.cap * 3), 3);
-        if (H.GPU && KIND[k].seam) l.mesh.geometry.setAttribute('aLen', new THREE.InstancedBufferAttribute(new Float32Array(l.cap), 1));
+        if (KIND[k].seam) l.mesh.geometry.setAttribute('aLen', new THREE.InstancedBufferAttribute(new Float32Array(l.cap), 1));
         l.mesh.name = 'dak-' + k; l.mesh.frustumCulled = false; l.mesh.castShadow = KIND[k].shadow; l.mesh.receiveShadow = true;
         H.scene.add(l.mesh);
       }

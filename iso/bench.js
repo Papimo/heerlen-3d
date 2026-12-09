@@ -12,15 +12,15 @@
     for (;;) { const t = await raf(); d.push(t - t0); t0 = t; if (t > end) break; }
     const m = med(d); hz = Math.round(1000 / m); hzBusy = false;
   };
-  const gl = () => H.renderer.getContext();
-  const ext = n => { try { return gl().getExtension(n); } catch (e) { return null; } };
+  const gl = () => H.renderer.backend?.gl || null; // alleen bij de WebGL-terugval (?webgl / geen WebGPU)
+  const ext = n => { try { return gl()?.getExtension(n) || null; } catch (e) { return null; } };
+  const gpuName = () => { const i = H.renderer.backend?.device?.adapterInfo, d = ext('WEBGL_debug_renderer_info');
+    return i ? [i.vendor, i.architecture, i.description].filter(Boolean).join(' ') || 'onbekend' : d ? gl().getParameter(d.UNMASKED_RENDERER_WEBGL) : 'onbekend'; };
   const browser = () => { const u = navigator.userAgent; return (navigator.brave ? ['Brave ' + (/Chrome\/[\d.]+/.exec(u) || [''])[0]] : null) || (/Edg\/[\d.]+/.exec(u) || /Firefox\/[\d.]+/.exec(u) || /Chrome\/[\d.]+/.exec(u) || (/Safari\//.test(u) && /Version\/[\d.]+/.exec(u)) || [u.slice(0, 40)])[0]; };
   const yn = v => v ? 'ja' : 'nee';
-  const backend = () => !H.GPU ? 'WebGL' : H.renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (terugval WebGPURenderer)'; // ?webgpu
-  H.benchInfo = () => { meetHz(); const w2 = H.renderer.capabilities.isWebGL2;
-    return `${H.GPU ? backend() + ' · ' : ''}scherm ${hz ? hz + ' Hz' : 'meet…'} · MRT ${yn(H.useMRT())} · float_blend ${yn(w2 && ext('EXT_float_blend'))} · ${browser()}${hlTxt()}${preTxt()}${tkTxt()}`; };
-  const tkTxt = () => { const t = H.tkStat?.(); return !t ? '' : ` · 81 tegels ${t.tegels}/${t.max}, raak ${t.hit} mis ${t.miss}, samengesteld ${t.samengesteld}, stroken ${t.stroken}, gewist ${t.gewist}×`; }; // iso/tegelkaart.js (?tk)
-  const preTxt = () => { const p = H.preStat?.(); return !p ? '' : !p.on ? ' · prepass uit (?nopre)' : ` · prepass ${p.n} obj, ${(p.tris / 1e6).toFixed(2)} M drieh.`; }; // diepte-prepass (kern/post.js), GPU-tijd = meter P 'diepte'
+  const backend = () => H.renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (' + (H.FWGL ? 'forceWebGL' : 'terugval WebGPURenderer') + ')';
+  H.benchInfo = () => { meetHz();
+    return `${backend()} · scherm ${hz ? hz + ' Hz' : 'meet…'} · ${browser()}${hlTxt()}`; };
   const hlTxt = () => { const s = H.hlodStat?.(); return s && s.vakken ? ` · 88 HLOD ${s.aan}/${s.vakken} vakken, ${(s.driehoeken / 1e3).toFixed(0)}k i.p.v. ${(s.i_p_v / 1e3).toFixed(0)}k drieh. (< ${s.drempel} px/m)` : ' · 88 HLOD uit'; };
 
   // B0 (stappenplan streamen): laadtijden, geheugen, scène-omvang, beelden/s bij stilstand. H.benchLoad() → tekstregels (ook voor tools/meet-*).
@@ -76,14 +76,10 @@
     if (running) return; running = true; btn.disabled = true; btn.textContent = 'Bench loopt…';
     btn.textContent = 'Bench: stilstand…'; await sleep(3000); const load = await H.benchLoad(); btn.textContent = 'Bench loopt…'; // B0: eerst laden/geheugen/stilstand (vóór het continu tekenen)
     const stop = H.addFrame(() => true); // continu tekenen
-    // GPU-tijd: één TIME_ELAPSED-query per beeld, loopt van rAF tot rAF
-    const mOn = H.meterEl?.()?.style.display !== 'none' && !!H.meterEl?.(); // meter (P) heeft eigen timer-query's: er mag er maar één tegelijk lopen
-    const g = gl(), tq = !H.GPU && H.renderer.capabilities.isWebGL2 && !mOn ? ext('EXT_disjoint_timer_query_webgl2') : null, qs = []; let cur = null; const gpuT = [];
-    const gpuOff = H.GPU ? H.onGpuMs?.(ms => gpuT.push(ms)) : null; // ?webgpu: timestamp per beeld (kern/lus.js H.gpuTs), mag naast meter P
-    const poll = () => { while (qs.length && g.getQueryParameter(qs[0], g.QUERY_RESULT_AVAILABLE)) { const q = qs.shift(); if (!g.getParameter(tq.GPU_DISJOINT_EXT)) gpuT.push(g.getQueryParameter(q, g.QUERY_RESULT) / 1e6); g.deleteQuery(q); } };
+    // GPU-tijd: timestamp per beeld (kern/lus.js H.gpuTs, trackTimestamp), mag naast meter P
+    const gpuT = [], gpuOff = H.onGpuMs?.(ms => gpuT.push(ms));
     let seg = null, last = 0, live = true;
     const tick = t => { if (!live) return; requestAnimationFrame(tick);
-      if (tq) { if (cur) { g.endQuery(tq.TIME_ELAPSED_EXT); qs.push(cur); } cur = g.createQuery(); g.beginQuery(tq.TIME_ELAPSED_EXT, cur); poll(); }
       if (seg) seg.gpuN = gpuT.length;
       if (last && seg) seg.dt.push(t - last); last = t; };
     await meetHz(); if (!hz) hz = 60;
@@ -91,9 +87,9 @@
     H.flyTo(x0[0], x0[1], { half: 700, ms: 600, arc: false }); await settle(1500);
     const segs = []; requestAnimationFrame(tick);
     for (const [name, fn] of ROUTE) { seg = { name, dt: [], g0: gpuT.length, gpuN: 0 }; segs.push(seg); last = 0; const t0 = performance.now(); await fn(); seg.s = (performance.now() - t0) / 1000; seg.g1 = gpuT.length; }
-    seg = null; live = false; await sleep(200); if (tq) { if (cur) g.endQuery(tq.TIME_ELAPSED_EXT); await sleep(300); poll(); }
+    seg = null; live = false; await sleep(500); // laatste timestamps binnen laten komen
     gpuOff?.(); stop(); running = false; btn.disabled = false; btn.textContent = 'Bench';
-    show(segs, gpuT, !!tq || !!gpuOff, load);
+    show(segs, gpuT, !!gpuOff, load);
   }
 
   function show(segs, gpuT, hasGpu, load = []) {
@@ -102,15 +98,15 @@
       return `${name}: mediaan ${f(med(dt))} ms · p95 ${f(med(dt, 0.95))} ms · ${f(dt.length / (tot / 1000))} fps · gemist ${drop}/${dt.length}` + (hasGpu ? ` · GPU mediaan ${f(med(gp))} ms p95 ${f(med(gp, 0.95))} ms` : ''); };
     const all = [].concat(...segs.map(s => s.dt)), out = [`Zuid-Limburg 3D bench — v${H.VERSION}`, '', 'Resultaat (CPU-beeldinterval via rAF; gemist = interval > 1,5× schermbeeld)'];
     for (const s of segs) out.push('  ' + line(s.name, s.dt, gpuT.slice(s.g0, s.g1)));
-    out.push('  ' + line('TOTAAL', all, gpuT), hasGpu ? '' : '  GPU-tijd: n.v.t. (Safari / geen timer-query, of meter P stond aan)', '');
+    out.push('  ' + line('TOTAAL', all, gpuT), hasGpu ? '' : '  GPU-tijd: n.v.t. (geen timestamp-query in deze browser)', '');
     if (load.length) out.push(...load, '');
-    const c = H.renderer.domElement, ca = gl().getContextAttributes?.() || {}, dbg = ext('WEBGL_debug_renderer_info'), w2 = H.renderer.capabilities.isWebGL2;
+    const c = H.renderer.domElement, ca = gl()?.getContextAttributes?.() || {};
     const flags = [...QS.keys()].filter(k => /^no/.test(k));
     out.push('Omgeving',
       `  versie: ${H.VERSION}`, `  renderer: ${backend()}`, `  browser: ${browser()}`, `  canvas: ${c.width}×${c.height} px (apparaat)`,
       `  devicePixelRatio: ${devicePixelRatio} · renderer pixelRatio: ${H.renderer.getPixelRatio()}`, `  scherm: ${hz} Hz`,
-      `  WebGL2: ${yn(w2)} · EXT_float_blend: ${yn(ext('EXT_float_blend'))} · MRT: ${yn(H.useMRT())}`, `  antialias canvas: ${yn(ca.antialias)} · Zuinig: ${yn(H.fxOn?.('zuinig'))}${navigator.getBattery ? ' (op accu = automatisch aan)' : ''}`,
-      `  ?no…-schakelaars: ${flags.length ? flags.join(', ') : 'geen'}`, `  tegelkaart (81):${tkTxt().replace(' · 81 tegels', '') || ' uit (?notk)'}`, `  diepte-prepass:${preTxt().replace(' · prepass', '') || ' n.v.t.'}`, `  GPU: ${dbg ? gl().getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'onbekend'}`);
+      `  antialias canvas (WebGL): ${yn(ca.antialias)} · Zuinig: ${yn(H.fxOn?.('zuinig'))}${navigator.getBattery ? ' (op accu = automatisch aan)' : ''}`,
+      `  ?no…-schakelaars: ${flags.length ? flags.join(', ') : 'geen'}`, `  GPU: ${gpuName()}`);
     if (!boxEl) {
       boxEl = document.createElement('div');
       boxEl.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:100;max-width:92vw;padding:10px 12px;background:rgba(20,18,16,.94);color:#f3ead8;border-radius:8px;font:12px/1.4 ui-monospace,monospace';

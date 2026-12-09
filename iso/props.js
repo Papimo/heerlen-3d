@@ -205,50 +205,17 @@
   const treeCol = !NO30 ? ((r, n) => n ? [0.36 + r() * 0.02, 0.45 + r() * 0.05, 0.24 + r() * 0.04] : [0.25 + r() * 0.03, 0.55 + r() * 0.08, 0.33 + r() * 0.05]) : ((r, n) => n ? [0.36 + r() * 0.04, 0.38, 0.22 + r() * 0.06] : (r() < 0.12 ? [0.06 + r() * 0.07, 0.6, 0.42 + r() * 0.08] : [0.22 + r() * 0.08, 0.46 + r() * 0.14, 0.3 + r() * 0.1])); // oud: ±12% herfst
 
   // ---------- materialen ----------
-  // props: kleur per exemplaar alleen waar aTint = 1, aGlow gloeit 's avonds; daarna cel-look van de app (celify na de eigen patch)
+  // props: kleur per exemplaar alleen waar aTint = 1, aGlow gloeit 's avonds; daarna cel-look van de app (celify)
   let PMAT = null, MIST = null;
   function mats() {
     if (PMAT) return;
     PMAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    PMAT.onBeforeCompile = s => {
-      s.uniforms.uNight = H.U.uNight;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint; attribute float aGlow; varying float vGlow;')
-        .replace('#include <color_vertex>', `#include <color_vertex>
-        #ifdef USE_INSTANCING_COLOR
-        vColor.rgb = mix(color, vColor.rgb, aTint);
-        #endif
-        vGlow = aGlow;`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight; varying float vGlow;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * max(vGlow, 0.0) * uNight * 1.8;');
-      H.leafNrm?.(s, 'vGlow < -0.5'); // boomkroon = glow -1 → alleen silhouet
-      H.seasonize?.(s, 'leaf'); // groen (kronen, hagen) kleurt mee met het seizoen
-    };
-    H.celify(PMAT, 'prop', L => { const T = L.T, tint = T.varying(T.attribute('aTint', 'float')), glow = T.varying(T.attribute('aGlow', 'float')); // ?webgpu: zelfde als de patch hierboven
-      L.leaf(PMAT, glow.lessThan(-0.5)); // boomkroon = glow -1 → alleen silhouet (= leafNrm)
+    H.celify(PMAT, 'prop', L => { const T = L.T, tint = T.varying(T.attribute('aTint', 'float')), glow = T.varying(T.attribute('aGlow', 'float'));
+      L.leaf(PMAT, glow.lessThan(-0.5)); // boomkroon = glow -1 → alleen silhouet
       return [{ color(F) { F.col.assign(T.mix(T.vertexColor().xyz.mul(T.materialColor), F.col, tint)); // instancekleur alleen waar aTint = 1
         F.em.assign(F.em.add(F.col.mul(T.max(glow, 0)).mul(L.un(H.U.uNight)).mul(1.8))); } }, L.seasonLeaf]; });
     // mist A: één vlak 0,6 m boven het kerkhof, ruis vast in de ruimte (geen tik), aE = 0 aan de rand → 1 vanaf 8 m binnen
-    MIST = new THREE.ShaderMaterial({
-      uniforms: { uA: { value: KV.mist.a }, uCol: { value: new THREE.Color('#b9c4da') }, uNight: H.U.uNight },
-      vertexShader: 'attribute float aE; varying float vE; varying vec2 vP; void main() { vE = aE; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying float vE; varying vec2 vP; uniform float uA, uNight; uniform vec3 uCol;
-        #ifdef gl_FragColor
-        layout(location = 1) out highp vec4 gNrm; // MRT van de app: alfa 0 → normaal/diepte blijven staan
-        #endif
-        float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-        float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-        void main() {
-          #ifdef gl_FragColor
-          gNrm = vec4(0.0);
-          #endif
-          vec2 p = vP * 0.045;
-          float n = vn(p) * 0.55 + vn(p * 2.3 + 7.1) * 0.3 + vn(p * 5.1 - 3.7) * 0.15;
-          gl_FragColor = vec4(uCol * mix(1.0, 0.55, uNight), uA * vE * smoothstep(0.32, 0.72, n));
-        }`,
-      transparent: true, depthWrite: false,
-    });
-    if (H.GPU) MIST = mistGPU(MIST.uniforms); // ?webgpu: ShaderMaterial bestaat daar niet → node-materiaal, zelfde ruis
+    MIST = mistGPU({ uA: { value: KV.mist.a }, uCol: { value: new THREE.Color('#b9c4da') }, uNight: H.U.uNight });
   }
   function mistGPU(u) {
     const L = H.gpuLib(), T = L.T, f = T.float, v2 = T.vec2, v4 = T.vec4;
@@ -258,7 +225,7 @@
     m.outputNode = T.Fn(() => { const p = T.varying(T.positionGeometry.xz).mul(0.045), aE = T.varying(T.attribute('aE', 'float'));
       const n = vn(p).mul(0.55).add(vn(p.mul(2.3).add(7.1)).mul(0.3)).add(vn(p.mul(5.1).sub(3.7)).mul(0.15));
       return v4(L.un(u.uCol).mul(T.mix(f(1), f(0.55), L.un(u.uNight))), L.un(u.uA).mul(aE).mul(T.smoothstep(0.32, 0.72, n))); })();
-    m.mrtNode = T.mrt({ output: T.output, normal: v4(0) }); // normaal/diepte blijven staan (alfa 0), zoals gNrm = 0 in GLSL
+    m.mrtNode = T.mrt({ output: T.output, normal: v4(0) }); // normaal/diepte blijven staan (alfa 0)
     return m;
   }
 
@@ -309,7 +276,7 @@
       }
       for (let k = 0; k < E.length; k += 4) add('trees', E, k, 4);
     }
-    // lantaarns buiten de gemeentegrens weg: hun lichtpoel (ShaderMaterial) wordt niet door de diorama-rand afgeknipt
+    // lantaarns buiten de gemeentegrens weg: hun lichtpoel wordt niet door de diorama-rand afgeknipt
     const RS = H.areaInfo.rings || [H.areaInfo.outline], R = RS[0], in1 = (R, x, y) => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
     const inside = (x, y) => RS.some(r => in1(r, x, y)); // los eiland (Valkenburg zonder Voerendaal) = 2 ringen
     for (let k = 0; k < P.lamps.length; k += 5) { add('lampsAll', P.lamps, k, 5); if (!R || inside(P.lamps[k], P.lamps[k + 1])) add('lamps', P.lamps, k, 5); } // lampsAll: B6 gemeente live opnieuw filteren

@@ -34,7 +34,7 @@ H.flyTo = (x, y, { dist = 320, polar, azim, ms = 1100, half, arc = true, zfx = f
   fly.arc = arc; fly.zfxWant = zfx && !arc && camera === ortho;
   // kortste draairichting
   let d = fly.sb.theta - fly.sa.theta; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; fly.sb.theta = fly.sa.theta + d;
-  fly.zfx = fly.zfxWant && Math.abs(d) < 1e-6 && Math.abs(fly.sb.phi - fly.sa.phi) < 1e-6; // 1a: zoomstap zonder draaien = beeld schalen (zoomDraw)
+  fly.zfx = fly.zfxWant && Math.abs(d) < 1e-6 && Math.abs(fly.sb.phi - fly.sa.phi) < 1e-6; // zoomstap zonder draaien (zoom als beeld vervallen in fase 3; vlag blijft voor H.lodPre)
   redraw();
 };
 // ---------- Eerste beeld (design/11_laden.html "Eerste beeld" 1+2): hoog boven een wolkendek, recht van boven; daalt (halve hoogte ×7 → 1)

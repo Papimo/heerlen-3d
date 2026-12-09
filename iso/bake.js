@@ -1,7 +1,7 @@
 // iso/bake.js — A2 gebakken licht. Per vak (1 km) één keer: zonschaduw + contactschaduw (AO) → atlas (RGBA8, 512 px/km ≈ 2 m).
 // Stap 1: diepte vanuit de zon (vak + rand, 2048²). Stap 2: van bovenaf → per texel zon zichtbaar + hoogte bovenste oppervlak.
 // Stap 3: contactschaduw uit hoogteverschillen rondom (tussendoel midRT). Stap 4: oplossen naar 'onder' en 'boven' (3×3 rondom: laagste/hoogste
-// oppervlak) → atlasplek (r AO onder · g AO boven · b zon onder · a zon boven). Shaders lezen dat met één lineaire lezing (kern/palet.js BAKE_GLSL).
+// oppervlak) → atlasplek (r AO onder · g AO boven · b zon onder · a zon boven). Shaders lezen dat met één lineaire lezing (kern/basis.js H.gpuBake, A: kern/shaders.js bake()).
 // Alleen in iso; stil: 1 vak per tik, bewegen: alleen nieuwe vakken, 1 stap per tik (B1) (dichtbij eerst). Zon staat vast (H.SUN_DIR); verandert die → H.rebake().
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H) return;
@@ -18,11 +18,11 @@
 
   function init() {
     const r = H.renderer, cs = H.areaInfo?.chunks || []; // alle vakken van de gemeente (plek in de atlas), ook als ze nog niet geladen zijn
-    if (!r || !r.capabilities.isWebGL2 || !cs.length) return false; // ?webgpu: shim in kern/pand.js init
+    if (!r || !cs.length) return false;
     const is = cs.map(c => c[0]), js = cs.map(c => c[1]);
     grid = { i0: Math.min(...is), j0: Math.min(...js) }; grid.ni = Math.max(...is) - grid.i0 + 1; grid.nj = Math.max(...js) - grid.j0 + 1;
     const sx = Math.ceil(Math.sqrt(cs.length)), sy = Math.ceil(cs.length / sx);
-    if (Math.max(sx, sy) * P > (r.capabilities.maxTextureSize || 8192)) return false; // WebGPU: standaardlimiet 8192
+    if (Math.max(sx, sy) * P > H.maxTex()) return false; // WebGPU: standaardlimiet 8192
     cs.forEach((c, n) => slot.set(c[0] + '_' + c[1], [n % sx, Math.floor(n / sx)]));
     const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false };
     atlas = new THREE.WebGLRenderTarget(sx * P, sy * P, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -32,91 +32,17 @@
     U.uBkI.value = idx; U.uBkR.value.set(grid.i0 * 1000 - O[0], grid.j0 * 1000 - O[1], P, 0); U.uBkN.value.set(grid.ni, grid.nj);
     lightCam = new THREE.OrthographicCamera(-LR, LR, LR, -LR, 3000, 5000);
     const hw = PM * TX / 2; topCam = new THREE.OrthographicCamera(-hw, hw, hw, -hw, 1, 6000); topCam.up.set(0, 0, -1); // beeld: x oost, y noord
-    if (GPU) gpuMats(); else {
-    depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
-    const vs = `varying vec3 vW; void main() { vec4 p = vec4(position, 1.0);
-      #ifdef USE_INSTANCING
-      p = instanceMatrix * p;
-      #endif
-      p = modelMatrix * p; vW = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }`;
-    topMat = new THREE.ShaderMaterial({ // zon zichtbaar (3×3 PCF, normaal-offset) + hoogte in 16 bit
-      uniforms: { tDep: { value: null }, uLVP: { value: new THREE.Matrix4() }, uSun: { value: new THREE.Vector3() }, uFlat: FLAT },
-      vertexShader: vs, side: THREE.DoubleSide,
-      fragmentShader: `varying vec3 vW; uniform highp sampler2D tDep; uniform mat4 uLVP; uniform vec3 uSun; uniform float uFlat;
-      void main() {
-        vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (n.y < 0.0) n = -n;
-        vec4 l = uLVP * vec4(vW + n * ${BKN} + uSun * ${BKS}, 1.0); vec3 s = l.xyz / l.w * 0.5 + 0.5;
-        float vis = 0.0; vec2 sg = vec2(0.0);
-        ${NO16B6 ? '' : `{ vec3 sx = dFdx(s), sy = dFdy(s); float dt = sx.x * sy.y - sx.y * sy.x; // B6: dieptevlak van de ontvanger (zie kern/licht.js shG)
-          if (abs(dt) > 1e-16) sg = vec2(sx.z * sy.y - sy.z * sx.y, sx.x * sy.z - sy.x * sx.z) / dt; }`}
-        float z0 = s.z - 0.00025 - min(0.5 * (abs(sg.x) + abs(sg.y)) / ${DS}.0, 0.001); // + texel-afronding × helling (max 2 m)
-        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) { vec2 o = vec2(x, y) / ${DS}.0;
-          vis += step(z0 + clamp(dot(sg, o), -0.002, 0.002), texture2D(tDep, s.xy + o).r); }
-        vis /= 9.0; if (uFlat > 0.5) vis = step(0.5, vis); // B3: harde rand
-        if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0)))) vis = 1.0;
-        float e = floor(clamp((vW.y + 100.0) / 1000.0, 0.0, 1.0) * 65535.0 + 0.5), hi = floor(e / 256.0);
-        gl_FragColor = vec4(vis, 0.0, hi / 255.0, (e - hi * 256.0) / 255.0);
-      }`,
-    });
-    aoMat = new THREE.ShaderMaterial({ // contactschaduw: hoe ver steekt de omgeving boven dit punt uit (24 monsters, 2–6 m, zacht)
-      uniforms: { tTop: { value: null }, uFlat: FLAT }, depthTest: false, depthWrite: false,
-      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform sampler2D tTop; uniform float uFlat;
-      float hOf(vec4 t, float d) { return t == vec4(0.0) ? d : (t.b * 65280.0 + t.a * 255.0) / 65535.0 * 1000.0 - 100.0; }
-      void main() {
-        ivec2 g = ivec2(gl_FragCoord.xy); // heel midRT (PM²); randen onnauwkeurig, stap 4 leest alleen ±1 rond het vak
-        vec4 t0 = texelFetch(tTop, g, 0); float h0 = hOf(t0, 0.0), occ = 0.0;
-        for (int r = 0; r < 3; r++) {
-          float rad = r == 0 ? 1.0 : r == 1 ? 2.0 : 3.0; // 2–6 m (was 4–14 m: brede vale vlekken)
-          for (int a = 0; a < 8; a++) {
-            float an = float(a) * 0.7854 + float(r) * 0.39;
-            ivec2 o = ivec2(round(vec2(cos(an), sin(an)) * rad));
-            float h = hOf(texelFetch(tTop, clamp(g + o, ivec2(0), ivec2(${PM - 1})), 0), h0);
-            occ += clamp((h - h0 - 0.3) / (rad * ${TX.toFixed(4)}), 0.0, 1.0);
-          }
-        }
-        gl_FragColor = t0 == vec4(0.0) ? vec4(0.0) : vec4(t0.r, uFlat > 0.5 ? 1.0 : 1.0 - 0.45 * occ / 24.0, t0.b, t0.a); // B3: Strakke lijn zonder AO
-      }`,
-    });
-    resMat = new THREE.ShaderMaterial({ // onder = waarden van texels rondom met (bijna) de laagste hoogte, boven = idem hoogste; eigen texel als die in de klasse valt
-      uniforms: { tMid: { value: null }, uOff: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false,
-      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: `uniform sampler2D tMid; uniform vec2 uOff;
-      float hOf(vec4 t) { return (t.b * 65280.0 + t.a * 255.0) / 65535.0 * 1000.0 - 100.0; }
-      void main() {
-        ivec2 g = ivec2(gl_FragCoord.xy - uOff) + ${M};
-        float mn = 1e9, mx = -1e9;
-        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-          vec4 t = texelFetch(tMid, g + ivec2(x, y), 0); if (t == vec4(0.0)) continue;
-          float h = hOf(t); mn = min(mn, h); mx = max(mx, h);
-        }
-        if (mn > 1e8) { gl_FragColor = vec4(1.0); return; }
-        vec4 t0 = texelFetch(tMid, g, 0); float h0 = t0 == vec4(0.0) ? 1e9 : hOf(t0);
-        vec2 lo = vec2(0.0), hi = vec2(0.0); float nl = 0.0, nh = 0.0;
-        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-          vec4 t = texelFetch(tMid, g + ivec2(x, y), 0); if (t == vec4(0.0)) continue;
-          float h = hOf(t);
-          if (h < mn + 1.5) { lo += t.gr; nl += 1.0; }
-          if (h > mx - 1.5) { hi += t.gr; nh += 1.0; }
-        }
-        lo /= nl; hi /= nh;
-        if (h0 < mn + 1.5) lo = t0.gr; // eigen texel hoort bij de klasse → niet uitsmeren
-        if (abs(h0) < 1e8 && h0 > mx - 1.5) hi = t0.gr;
-        gl_FragColor = vec4(lo.x, hi.x, lo.y, hi.y);
-      }`,
-    });
-    }
-    aoScene = new THREE.Scene(); resScene = new THREE.Scene(); aoCam = GPU ? new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) : new THREE.Camera(); // WebGPURenderer roept updateProjectionMatrix aan
-    if (GPU) H.gpuBakeTex?.(atlas.texture, idx); // kern/basis.js H.gpuBake (lezen in node-materialen)
+    gpuMats();
+    aoScene = new THREE.Scene(); resScene = new THREE.Scene(); aoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); // WebGPURenderer roept updateProjectionMatrix aan
+    H.gpuBakeTex?.(atlas.texture, idx); // kern/basis.js H.gpuBake (lezen in node-materialen)
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), aoMat); q.frustumCulled = false; aoScene.add(q);
     const q2 = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), resMat); q2.frustumCulled = false; resScene.add(q2);
     return true;
   }
-  // ---------- ?webgpu (stap 7c): dezelfde 4 stappen als node-materialen (TSL, fragmentNode = ruwe uitvoer) ----------
+  // ---------- de 4 stappen als node-materialen (TSL, fragmentNode = ruwe uitvoer; GLSL-versie weg sinds v0.23.0) ----------
   // Conventie three/TSL (WebGPU én WebGL2-terugval): beeld boven = rij 0 → screenCoordinate/load()/uv lopen overal van boven naar onder.
-  // Atlas: vakplek begint op rij sy·P van boven; stap 4 spiegelt binnen de plek (zuid op rij 0) → uv = (plek·P + l) / grootte, net als BAKE_GLSL (A: kern/shaders.js bake()).
-  // .uniforms = dezelfde namen als de ShaderMaterials (uniform-/textuurknopen hebben ook .value) → stepJob/targets ongewijzigd.
-  const GPU = !!H.GPU;
+  // Atlas: vakplek begint op rij sy·P van boven; stap 4 spiegelt binnen de plek (zuid op rij 0) → uv = (plek·P + l) / grootte (A: kern/shaders.js bake(), kern/basis.js H.gpuBake).
+  // .uniforms = uniform-/textuurknopen (hebben .value) → stepJob/targets zetten .value.
   function gpuMats() {
     const T = THREE.TSL, ph = new THREE.DataTexture(new Uint8Array(4), 1, 1); ph.needsUpdate = true;
     const tDep = T.texture(new THREE.DepthTexture(1, 1)), tTop = T.texture(ph), tMid = T.texture(ph.clone()); // echte doelen: targets()
@@ -183,7 +109,7 @@
   function targets() {
     if (depthRT) return;
     depthRT = new THREE.WebGLRenderTarget(DS, DS, { depthBuffer: true, generateMipmaps: false });
-    depthRT.depthTexture = new THREE.DepthTexture(DS, DS); depthRT.depthTexture.type = GPU ? THREE.FloatType : THREE.UnsignedIntType; // WebGPU: depth32float (24plus is daar niet nauwkeuriger)
+    depthRT.depthTexture = new THREE.DepthTexture(DS, DS); depthRT.depthTexture.type = THREE.FloatType; // WebGPU: depth32float (24plus is daar niet nauwkeuriger)
     const nb = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false };
     topRT = new THREE.WebGLRenderTarget(PM, PM, Object.assign({}, nb, { depthBuffer: true }));
     midRT = new THREE.WebGLRenderTarget(PM, PM, nb);
@@ -228,7 +154,7 @@
       }
       if (job.n === 2 && (all || !did)) { // 2 · van bovenaf: zon zichtbaar + hoogte
         topMat.uniforms.uLVP.value.multiplyMatrices(lightCam.projectionMatrix, lightCam.matrixWorldInverse); topMat.uniforms.uSun.value.copy(sun);
-        if (GPU) topMat.uniforms.uZ.value = r.coordinateSystem === THREE.WebGPUCoordinateSystem ? 1 : 0; // diepte 0…1 (WebGPU) of −1…1 (WebGL2-terugval)
+        topMat.uniforms.uZ.value = r.coordinateSystem === THREE.WebGPUCoordinateSystem ? 1 : 0; // diepte 0…1 (WebGPU) of −1…1 (WebGL2-terugval)
         topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
         scene.overrideMaterial = topMat; r.setRenderTarget(topRT); r.render(scene, topCam); job.n = 3;
       }
@@ -259,7 +185,7 @@
   }
   let rbN = 0;
 
-  // schaduw van een vers gebakken vak zacht laten opkomen (idx a: 0 → 255, gelezen in BAKE_GLSL bkTexel/bkFade)
+  // schaduw van een vers gebakken vak zacht laten opkomen (idx a: 0 → 255, gelezen in H.gpuBake/H.gpuBkFade)
   const FADE = 1.2, fading = new Map(); let fadeStop = null;
   function fadeStep(force) {
     for (const [k, [t0, d]] of fading) {

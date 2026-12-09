@@ -1,19 +1,18 @@
 // iso/diorama.js — stroom C (plan_iso.md): gemeente als uitgesneden plak, keuze design/4_diorama.html = optie 5 Schoolplaat · 250 m · schaduw in de lucht.
-// Alleen in iso. Haakt in via H3D: patchTerrain, U, on('chunk'|'terrain'|'layers'|'frame'), facesOf-gegevens per vak (c.bR/bW/nr/nw), heightAt, shadowDirty.
+// Alleen in iso. Haakt in via H3D: dioCut (terrein/grond AND-en hun maskNode zelf: kern/shaders.js, iso/ground.js), U, on('chunk'|'terrain'|'layers'|'frame'), facesOf-gegevens per vak (c.bR/bW/nr/nw), heightAt, shadowDirty.
 (() => {
   const H = typeof H3D !== "undefined" ? H3D : null; if (!H || !window.THREE) return;
   const DEPTH = 250, U = H.U;
   const C = { uMask: { value: null }, uMB: { value: new THREE.Vector4() }, uCut: { value: 0 } };
   let area, O, inMask = () => true, allIn = () => false, RING, wall, lid, shadowPlane, active = false, minH = 0;
   const mine = new Set(), patched = new WeakSet(), uncut = new WeakSet(), plainOf = new WeakMap();
-  // object helemaal binnen de grens → kopie van het materiaal zonder uitsnede: discard zet de vroege dieptetest uit (linten: ±5 ms GPU)
+  // object helemaal binnen de grens → kopie van het materiaal zonder uitsnede-masker (masker zet de vroege dieptetest uit; linten: ±5 ms GPU)
   function plain(m) {
     let c = plainOf.get(m); if (c) return c;
-    c = m.clone(); const d = m.userData.dioPrev;
-    if (H.GPU) { if (!m.isNodeMaterial) { for (const k of ['outputNode', 'setupPosition', 'mrtNode', 'colorNode', 'emissiveNode', 'positionNode', 'normalNode', 'onBeforeCompile']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; // clone() neemt eigen velden van gewone materialen niet mee
-        const key = m.userData.dioKey0 || m.customProgramCacheKey.bind(m); c.customProgramCacheKey = () => key() + '|plain'; }
-      c.maskNode = m.userData.dioMask0 ?? null; c.maskShadowNode = m.userData.dioMaskSh0 ?? null; c.userData.dioOrig = m; uncut.add(c); plainOf.set(m, c); return c; } // WebGPU: kopie zonder uitsnede-masker
-    c.onBeforeCompile = d ? d.prev : m.onBeforeCompile; c.customProgramCacheKey = d ? d.key : m.customProgramCacheKey.bind(m);
+    c = m.clone();
+    if (!m.isNodeMaterial) { for (const k of ['outputNode', 'setupPosition', 'mrtNode', 'colorNode', 'emissiveNode', 'positionNode', 'normalNode']) if (Object.prototype.hasOwnProperty.call(m, k)) c[k] = m[k]; // clone() neemt eigen velden van gewone materialen niet mee
+      const key = m.userData.dioKey0 || m.customProgramCacheKey.bind(m); c.customProgramCacheKey = () => key() + '|plain'; }
+    c.maskNode = m.userData.dioMask0 ?? null; c.maskShadowNode = m.userData.dioMaskSh0 ?? null; // kopie zonder uitsnede-masker
     c.userData.dioOrig = m; uncut.add(c); plainOf.set(m, c); return c;
   }
   const _bb = new THREE.Box3();
@@ -26,10 +25,7 @@
     return o.userData.dioIn;
   }
 
-  // ---------- masker: R = precies binnen de grens, G = 8 m ruimer (voor de lijnen-pass) ----------
-  const MASK_GLSL = `uniform sampler2D uMask; uniform vec4 uMB; uniform float uCut;
-    float dioIn(vec3 w, int ch) { vec2 m = (vec2(w.x, -w.z) - uMB.xy) * uMB.zw;
-      if (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) return 0.0; vec4 t = texture2D(uMask, m); return ch == 0 ? t.r : t.g; }`;
+  // ---------- masker: R = precies binnen de grens, G = 8 m ruimer ----------
   function makeMask() {
     const RS = area.rings || [area.outline]; let X0 = 1e9, X1 = -1e9, Y0 = 1e9, Y1 = -1e9; // los eiland = meerdere ringen (wand alleen om de eerste, makeRing)
     for (const [x, y] of RS.flat()) { X0 = Math.min(X0, x); X1 = Math.max(X1, x); Y0 = Math.min(Y0, y); Y1 = Math.max(Y1, y); }
@@ -52,78 +48,16 @@
     C.uMask.value = t; C.uMB.value.set(X0 - O[0], Y0 - O[1], 1 / (W * res), 1 / (Hh * res));
   }
 
-  // uitsnede in een standaard three-shader (ook InstancedMesh); twee keer aanroepen = geen effect
-  function addCut(s) {
-    if (s.fragmentShader.includes('dioIn(') || !s.vertexShader.includes('#include <project_vertex>') || !s.fragmentShader.includes('#include <clipping_planes_fragment>')) return;
-    Object.assign(s.uniforms, C);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCW;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-      { vec4 dp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-        dp = instanceMatrix * dp;
-        #endif
-        vCW = (modelMatrix * dp).xyz; }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCW;\n' + MASK_GLSL)
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uCut > 0.5 && dioIn(vCW, 0) < 0.5) discard;');
-  }
-  function cutMaterial(m) { // bestaand app-materiaal afknippen; cachekey meeverlengen (anders deelt het een programma met de ongepatchte versie)
-    if (!m || patched.has(m) || m.isShaderMaterial || uncut.has(m)) return; patched.add(m);
-    if (H.GPU) { // WebGPU: maskNode (+ schaduw maskShadowNode) i.p.v. discard-patch; ook gewone materialen (three neemt de velden over bij omzetten; v0.21.9: bomen/straatspul stonden buiten de kaart)
-      const k = H.dioCut(0); m.userData.dioMask0 = m.maskNode; m.userData.dioMaskSh0 = m.maskShadowNode;
-      m.maskNode = m.maskNode ? m.maskNode.and(k) : k; m.maskShadowNode = m.maskShadowNode ? m.maskShadowNode.and(k) : k;
-      if (!m.isNodeMaterial) { const key = m.customProgramCacheKey.bind(m); m.userData.dioKey0 = key; m.customProgramCacheKey = () => key() + '|dio'; } // sleutel negeert maskNode (zie wiki Valkuilen WebGPU)
-      m.needsUpdate = true; return; }
-    const prev = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m); m.userData.dioPrev = { prev, key };
-    m.onBeforeCompile = function (s, r) { prev.call(this, s, r); addCut(s); };
-    m.customProgramCacheKey = () => key() + '|dio';
+  function cutMaterial(m) { // app-materiaal afknippen: maskNode (+ schaduw maskShadowNode); ook gewone materialen (three neemt de velden over bij omzetten; v0.21.9)
+    if (!m || patched.has(m) || uncut.has(m)) return; patched.add(m);
+    const k = H.dioCut(0); m.userData.dioMask0 = m.maskNode; m.userData.dioMaskSh0 = m.maskShadowNode;
+    m.maskNode = m.maskNode ? m.maskNode.and(k) : k; m.maskShadowNode = m.maskShadowNode ? m.maskShadowNode.and(k) : k;
+    if (!m.isNodeMaterial) { const key = m.customProgramCacheKey.bind(m); m.userData.dioKey0 = key; m.customProgramCacheKey = () => key() + '|dio'; } // sleutel negeert maskNode (zie wiki Valkuilen WebGPU)
     m.needsUpdate = true;
   }
-  const depthCut = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); // schaduw buiten de grens weg
-  depthCut.onBeforeCompile = addCut; depthCut.customProgramCacheKey = () => 'dio-depth';
 
   // ---------- rand: strip langs de grens met aardlagen (schoolplaat) ----------
   const DIO = { uDepth: { value: DEPTH }, uBot: { value: 0 }, uNight: U.uNight, uLab: { value: null } };
-  const GLSL_N = `float dh(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-    float dn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dh(i), dh(i + vec2(1, 0)), f.x), mix(dh(i + vec2(0, 1)), dh(i + vec2(1, 1)), f.x), f.y); }`;
-  function strata(s) {
-    Object.assign(s.uniforms, DIO);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTop; attribute float aU; varying float vTop; varying float vU; varying vec3 vDW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvTop = aTop; vU = aU; vDW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying float vTop; varying float vU; varying vec3 vDW; uniform float uDepth, uBot, uNight; uniform sampler2D uLab;
-      ${GLSL_N}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        float D = uDepth, d = vTop - vDW.y;
-        float n1 = dn(vec2(vU / 160.0, 1.3)), wob = (n1 - 0.5) * 0.03 * D;
-        float b1 = 0.012 * D + 1.5, b2 = 0.075 * D + wob * 0.4, b3 = 0.15 * D + wob, b4 = 0.235 * D + wob * 0.8, b5 = 0.29 * D + wob * 1.2;
-        vec3 col, glow = vec3(0.0);
-        if (d < b1) col = vec3(0.42, 0.55, 0.22);        // zode
-        else if (d < b2) col = vec3(0.89, 0.69, 0.33);   // löss
-        else if (d < b3) col = vec3(0.69, 0.56, 0.41);   // Maasgrind
-        else if (d < b4) col = vec3(0.96, 0.9, 0.74);    // zilverzand
-        else if (d < b5) col = vec3(0.6, 0.42, 0.29);    // klei
-        else { // Carboon: schalie, zandsteenbanken, kolenlagen licht hellend, versprongen langs breuken
-          float bc = dot(vDW.xz, vec2(0.8, -0.6)) / 1700.0 + (n1 - 0.5) * 0.12, blk = floor(bc);
-          float s = vDW.y + 0.012 * dot(vDW.xz, vec2(0.6, 0.8)) + (dh(vec2(blk, 2.0)) - 0.5) * 0.3 * D;
-          float q = s / (0.085 * D), k = floor(q), f = fract(q), th = dh(vec2(k, 4.0)) > 0.4 ? 0.15 : 0.05;
-          col = vec3(0.4, 0.36, 0.33);
-          if (f > 0.45 && f < 0.62 && dh(vec2(k, 9.0)) > 0.5) col = vec3(0.6, 0.53, 0.43);
-          if (f < th) {
-            col = vec3(0.122, 0.11, 0.106);
-            float sp2 = step(0.985, dh(floor(vec2(vU, vDW.y) / 1.2))) * clamp(1.0 - fwidth(vU) / 2.5, 0.0, 1.0);
-            col += 0.25 * sp2; glow += vec3(0.9, 0.85, 0.7) * sp2 * (0.1 + 0.5 * uNight);
-          }
-          if (abs(bc - floor(bc + 0.5)) * 1700.0 < 2.5) col *= 0.55; // breuk
-        }
-        float lw = fwidth(d) * 1.3; // inktlijnen op de laaggrenzen
-        float e = min(min(abs(d - b1), abs(d - b2)), min(min(abs(d - b3), abs(d - b4)), abs(d - b5)));
-        if (e < lw) col = vec3(0.165, 0.141, 0.125);
-        float lu = mod(vU, 1400.0) - 120.0; // geschilderde namen, elke 1,4 km
-        if (lu > 0.0 && lu < 260.0) { vec4 lab = texture2D(uLab, vec2(lu / 260.0, 1.0 - d / (1.1 * D))); col = mix(col, lab.rgb, lab.a); }
-        diffuseColor.rgb = col; totalEmissiveRadiance += glow + col * 0.22 * uLvl; // rand = hoofdrol: schaduwkant niet grauw
-      }`);
-  }
   function labelTex() { // rijen op deel van de dikte → past bij elke dikte
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 1024;
     const x = cv.getContext('2d'), rows = [['löss', 0.044], ['Maasgrind', 0.112], ['zilverzand', 0.192], ['klei', 0.262], ['Carboon', 0.42], ['met kolenlagen', 0.47]];
@@ -131,8 +65,8 @@
     for (const [t, f] of rows) { const y = f / 1.1 * 1024; x.lineWidth = 7; x.strokeStyle = 'rgba(250,246,236,.85)'; x.strokeText(t, 256, y); x.fillStyle = '#2a2420'; x.fillText(t, 256, y); }
     const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; return tx;
   }
-  // WebGPU (H.GPU, stappenplan 7b): uitsnede als TSL-voorwaarde (true = tekenen) voor maskNode. ch 0 = precies binnen de grens, 1 = 8 m ruimer.
-  // Ook voor andermans materialen: terrein/grond AND-en hun maskNode met H.dioCut(0) (verzoek A/C); de lijnen-pass heeft geen eigen uitsnede meer nodig (MRT).
+  // uitsnede als TSL-voorwaarde (true = tekenen) voor maskNode. ch 0 = precies binnen de grens, 1 = 8 m ruimer.
+  // Ook voor andermans materialen: terrein/grond AND-en hun maskNode met H.dioCut(0); de lijnen-pass heeft geen eigen uitsnede nodig (MRT).
   let cutU = null;
   H.dioCut = (ch = 0) => {
     const T = THREE.TSL; cutU ||= { mask: T.texture(C.uMask.value || new THREE.Texture()).onRenderUpdate(() => C.uMask.value || undefined), mb: T.uniform(C.uMB.value), cut: H.tslU(C.uCut) };
@@ -140,7 +74,7 @@
     const inb = m.x.greaterThanEqual(0).and(m.y.greaterThanEqual(0)).and(m.x.lessThanEqual(1)).and(m.y.lessThanEqual(1));
     return cutU.cut.lessThan(0.5).or(inb.and(v.greaterThanEqual(0.5)));
   };
-  function strataG(m) { // = strata() in TSL: colorNode + emissiveNode (A's celify moet ze laten staan, verzoek)
+  function strataG(m) { // aardlagen (zode, löss, Maasgrind, zilverzand, klei, Carboon met kolenlagen + breuken), inktlijnen, geschilderde namen: colorNode + emissiveNode (A's celify laat ze staan)
     const T = THREE.TSL, { vec2, vec3, float, mix, min, abs, floor, fract, dot, step, clamp, select } = T, D = DEPTH, nt = H.tslU(DIO.uNight), lvl = H.tslU(U.uLvl || { value: 1 });
     const lab = T.texture(new THREE.Texture()).onRenderUpdate(() => DIO.uLab.value || undefined);
     const h = p => { let q = fract(p.xyx.mul(0.1031)); q = q.add(dot(q, q.yzx.add(33.33))); return fract(q.x.add(q.y).mul(q.z)); };
@@ -166,11 +100,10 @@
     col = select(lu.greaterThan(0).and(lu.lessThan(260)), mix(col, lb.rgb, lb.a), col); // geschilderde namen
     m.colorNode = col; m.emissiveNode = gl.add(col.mul(0.22).mul(lvl));
   }
-  const WALL = H.GPU ? new THREE.MeshLambertNodeMaterial({ color: '#ffffff', side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
-  if (H.GPU) strataG(WALL); else WALL.onBeforeCompile = strata;
-  H.celify(WALL, 'dio-wall'); // celify draait strata eerst, dan de cel-look (levert uLvl)
+  const WALL = new THREE.MeshLambertNodeMaterial({ color: '#ffffff', side: THREE.DoubleSide });
+  strataG(WALL); H.celify(WALL, 'dio-wall'); // cel-look (kern/shaders.js)
 
-  function makeRing() { // grens om de ±15 m, tegen de klok in → strip kijkt naar buiten (nodig: lijnen-pass is FrontSide)
+  function makeRing() { // grens om de ±15 m, tegen de klok in → strip kijkt naar buiten (normaal naar buiten)
     const o = area.outline.slice(); if (o[0][0] === o.at(-1)[0] && o[0][1] === o.at(-1)[1]) o.pop();
     let a = 0; for (let k = 0; k < o.length; k++) { const p = o[k], q = o[(k + 1) % o.length]; a += p[0] * q[1] - q[0] * p[1]; }
     if (a < 0) o.reverse();
@@ -223,18 +156,7 @@
     lid = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false })); lid.position.y = minH - 2; lid.castShadow = true;
     shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(90000, 90000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.2, color: '#1d2a3a' }));
     shadowPlane.receiveShadow = true; shadowPlane.position.y = bot - 0.15 * DEPTH;
-    // lijnen-pass van de app (scene.overrideMaterial) kent geen uitsnede → bij eerste gebruik masker-G-discard toevoegen (via het schaduwvlak: altijd in beeld)
-    if (!H.GPU) shadowPlane.onBeforeRender = (r, sc, cam, geo, mat) => { if (sc.overrideMaterial === mat && mat.isShaderMaterial && !mat.userData.dio) patchNRM(mat); };
     for (const m of [wall, lid, shadowPlane]) { m.visible = active; mine.add(m); H.scene.add(m); }
-  }
-  function patchNRM(m) {
-    m.userData.dio = 1;
-    const vs = m.vertexShader.replace('varying vec3 vV;', 'varying vec3 vV; varying vec3 vCW;').replace('vec4 mv = modelViewMatrix * p;', 'vCW = (modelMatrix * p).xyz; vec4 mv = modelViewMatrix * p;');
-    if (!vs.includes('vCW = ')) return; // NRM-shader veranderd → liever geen uitsnede in de lijnen dan een kapotte shader
-    Object.assign(m.uniforms, C);
-    m.vertexShader = vs;
-    m.fragmentShader = 'varying vec3 vCW;\n' + MASK_GLSL + '\n' + m.fragmentShader.replace('void main() {', 'void main() { if (uCut > 0.5 && dioIn(vCW, 1) < 0.5) discard;');
-    m.needsUpdate = true; H.shadowDirty();
   }
 
   // ---------- panden buiten de grens: driehoeken plat (per pand op zwaartepunt; ver-weg-variant per driehoek) ----------
@@ -274,10 +196,9 @@
   function scan() {
     nextScan = performance.now() + 3000;
     H.scene.traverse(o => {
-      if (!o.isMesh || mine.has(o) || o.userData.chunk) return; // vakken: terrein via patchTerrain, panden via cutChunk
-      if (!Array.isArray(o.material) && !o.material.isShaderMaterial && !uncut.has(o.material) && inside(o)) { o.material = plain(o.material); return; } // ShaderMaterial: clone kopieert uniforms (bv. uNight bevriest) en wordt toch niet afgeknipt
-      for (const m of [].concat(o.material)) cutMaterial(m);
-      if (o.castShadow && !o.customDepthMaterial && !H.GPU) o.customDepthMaterial = depthCut; // WebGPU: maskShadowNode (cutMaterial)
+      if (!o.isMesh || mine.has(o) || o.userData.chunk) return; // vakken: terrein via H.dioCut (eigenaar), panden via cutChunk
+      if (!Array.isArray(o.material) && !uncut.has(o.material) && inside(o)) { o.material = plain(o.material); return; }
+      for (const m of [].concat(o.material)) cutMaterial(m); // schaduw: maskShadowNode
     });
   }
 
@@ -294,8 +215,7 @@
   function init() {
     area = H.areaInfo; if (!area?.outline) return false;
     O = area.origin; makeMask(); makeRing();
-    H.patchTerrain('dio', addCut); // terrein + ondergrond (ground) buiten de grens weg
-    // WebGPU: terrein/grond knippen via H.dioCut(0) in hun maskNode (verzoek A/C)
+    // terrein/grond knippen zichzelf via H.dioCut(0) in hun maskNode (kern/shaders.js, iso/ground.js)
     return true;
   }
   let ok = false;

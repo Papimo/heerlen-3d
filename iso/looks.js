@@ -67,64 +67,21 @@
 
   // ---------- wolkenzee ----------
   let minH = Infinity;
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: { uLkT: U.uLkT, uNight: U.uNight || { value: 0 } },
-    vertexShader: '#include <common>\nvarying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition; vMrtV = mvPosition.xyz; vMrtV.z += mrtOff(); }',
-    fragmentShader: `#include <common>
-      uniform float uLkT, uNight; varying vec3 vW;
-      float h(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-      float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      void main() {
-        vec2 p = vW.xz / 420.0 + vec2(uLkT * 0.012, uLkT * 0.007);
-        float f = n(p) * 0.5 + n(p * 2.1 + 3.1) * 0.3 + n(p * 4.7 - 1.7) * 0.2;
-        float top = smoothstep(0.35, 0.75, f), band = floor(top * 3.0) / 3.0; // anime: 3 tinten met harde rand
-        vec3 c = mix(vec3(0.74, 0.8, 0.9), vec3(1.0, 0.99, 0.96), band);
-        c = mix(c, c * vec3(0.32, 0.36, 0.52), uNight);
-        gl_FragColor = vec4(c, 1.0);
-        #ifdef gl_FragColor
-        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z); // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
-        #endif
-        #include <colorspace_fragment>
-      }` }));
-  if (H.GPU) { // WebGPU (stappenplan 7b): zelfde wolkenzee als node-materiaal (positionWorld i.p.v. vW)
+  let sea; { // anime-wolkenzee: 3 tinten met harde rand, drijft mee op uLkT
     const T = THREE.TSL, { vec2, vec3, mix, smoothstep, floor } = T, lt = H.tslU(U.uLkT), nt = H.tslU(U.uNight || { value: 0 }), G = { h1: p => { let q = T.fract(p.xyx.mul(0.1031)); q = q.add(T.dot(q, q.yzx.add(33.33))); return T.fract(q.x.add(q.y).mul(q.z)); } };
     const n = p => { const i = floor(p), f0 = T.fract(p), f = f0.mul(f0).mul(f0.mul(-2).add(3)); return mix(mix(G.h1(i), G.h1(i.add(vec2(1, 0))), f.x), mix(G.h1(i.add(vec2(0, 1))), G.h1(i.add(vec2(1, 1))), f.x), f.y); };
     const p = T.positionWorld.xz.div(420).add(vec2(lt.mul(0.012), lt.mul(0.007))), f = n(p).mul(0.5).add(n(p.mul(2.1).add(3.1)).mul(0.3)).add(n(p.mul(4.7).sub(1.7)).mul(0.2));
     const c = mix(vec3(0.74, 0.8, 0.9), vec3(1.0, 0.99, 0.96), floor(smoothstep(0.35, 0.75, f).mul(3)).div(3));
-    const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = mix(c, c.mul(vec3(0.32, 0.36, 0.52)), nt); sea.material = m;
+    const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = mix(c, c.mul(vec3(0.32, 0.36, 0.52)), nt);
+    sea = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), m);
   }
   sea.visible = false; sea.frustumCulled = false; sea.renderOrder = -1;
   H.addDynamic(sea);
   function minOf(c) { for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const h = H.heightAt(c.x0 + i * 124, c.y0 + j * 124); if (h < minH) minH = h; } sea.position.y = minH - 60; }
 
   // ---------- wandelpaden (laag 'paden') ----------
-  let PADMAT_GPU = null;
   const PD = D.paden?.byChunk, padMeshes = new Map(), PU = { uLkT: U.uLkT, uMpp: { value: 1 }, uNight: U.uNight || { value: 0 } };
-  const padMat = new THREE.ShaderMaterial({
-    uniforms: PU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `#include <common>
-      attribute vec2 aN; attribute vec3 aS; uniform float uMpp; varying vec3 vS;
-      void main() { // aS = (dwars −1..1, afstand m, soort); breedte ≥ 3 px, zodat het ver uitgezoomd zichtbaar blijft
-        float w = max(aS.z > 0.5 ? 3.6 : 3.2, 4.0 * uMpp); // halve breedte incl. gloed (kern ±0,3 daarvan), minstens ±8 px breed
-        vec3 p = position + vec3(aN.x, 0.0, aN.y) * aS.x * w; vS = aS;
-        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mvPosition; vMrtV = mvPosition.xyz; vMrtV.z += mrtOff();
-      }`,
-    fragmentShader: `#include <common>
-      uniform float uLkT, uNight; varying vec3 vS;
-      void main() {
-        float a = abs(vS.x), core = 1.0 - smoothstep(0.14, 0.34, a), glow = 1.0 - smoothstep(0.25, 1.0, a);
-        vec3 c = mix(vec3(1.0, 0.3, 0.0), vec3(1.0, 0.78, 0.32), core); // lineair: fel amber met gele kern; veldweg roder
-        if (vS.z > 0.5) c = mix(vec3(0.95, 0.12, 0.02), vec3(1.0, 0.62, 0.3), core);
-        float al = max(core, glow * 0.8);
-        { float d = fract((vS.y - uLkT * 4.0) / 30.0); float b = smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(0.05, 0.16, d)); c = mix(c, vec3(1.0), b * 0.9); al = max(al, b * glow); } // lichtjes lopen mee (4 m/s)
-        c *= 1.0 + uNight * 0.6;
-        gl_FragColor = vec4(c, al);
-        #ifdef gl_FragColor
-        gNrm = gOut(normalize(cross(dFdx(vMrtV), dFdy(vMrtV))), mrtOff() - vMrtV.z - 25.0); // 25 m naar voren: schijnt door boomkruinen heen // MRT: 2e uitvoer (normaal + diepte), anders tekent de bewegende laag niets
-        #endif
-        #include <colorspace_fragment>
-      }` });
-  if (H.GPU) { // WebGPU (stappenplan 7b): padlint als node-materiaal; schrijft diepte (anders valt het buiten de bewegende-laag-samenvoeging, kern/post.js dynAt). 25 m-door-kruinen-truc vervallen
+  let padMat; { // padlint: aS = (dwars −1..1, afstand m, soort); breedte ≥ ±8 px. Schrijft diepte (anders valt het buiten de bewegende-laag-samenvoeging, kern/post.js dynAt)
     const T = THREE.TSL, { vec3, max, mix, smoothstep, abs, select, fract } = T, aN = T.attribute('aN', 'vec2'), aS = T.attribute('aS', 'vec3'), lt = H.tslU(PU.uLkT), mpp = H.tslU(PU.uMpp), nt = H.tslU(PU.uNight);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, side: THREE.DoubleSide });
     m.positionNode = T.positionLocal.add(vec3(aN.x, 0, aN.y).mul(aS.x).mul(max(select(aS.z.greaterThan(0.5), T.float(3.6), T.float(3.2)), mpp.mul(4))));
@@ -133,7 +90,7 @@
     const d = fract(aS.y.sub(lt.mul(4)).div(30)), b = smoothstep(0, 0.05, d).mul(smoothstep(0.05, 0.16, d).oneMinus()); // lichtjes lopen mee (4 m/s)
     c = mix(c, vec3(1), b.mul(0.9));
     m.colorNode = c.mul(nt.mul(0.6).add(1)); m.opacityNode = max(max(core, glow.mul(0.8)), b.mul(glow));
-    padMat.dispose(); PADMAT_GPU = m;
+    padMat = m;
   }
   function padChunk(c) {
     const k = chunkOf(c), L2 = H.VAK && c.vak !== undefined ? c.vak?.paden : (PD || window.H3D_DATA?.paden?.byChunk)?.[k]; if (!L2 || padMeshes.has(k)) return; // fase 2: paden van dit vak (c.vak.paden)
@@ -156,7 +113,7 @@
     if (!I.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aN', new THREE.Float32BufferAttribute(N, 2)); g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 3)); g.setIndex(I);
-    const m = new THREE.Mesh(g, PADMAT_GPU || padMat); m.frustumCulled = false; m.visible = padOn() && iso();
+    const m = new THREE.Mesh(g, padMat); m.frustumCulled = false; m.visible = padOn() && iso();
     padMeshes.set(k, m); H.addDynamic(m);
   }
 

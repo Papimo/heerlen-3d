@@ -75,19 +75,8 @@
   function mats() {
     if (FMAT) return;
     FMAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    FMAT.onBeforeCompile = s => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aTint; varying float vLeaf;')
-        .replace('#include <color_vertex>', `#include <color_vertex>
-        #ifdef USE_INSTANCING_COLOR
-        vColor.rgb = mix(color, vColor.rgb, min(aTint, 1.0));
-        #endif
-        vLeaf = aTint;`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeaf;');
-      H.leafNrm?.(s, 'vLeaf > 1.5');
-      H.seasonize?.(s, 'leaf'); // blad kleurt mee met het seizoen (alleen waar groen domineert)
-    };
-    H.celify(FMAT, 'farm', L => { const T = L.T, tint = T.varying(T.attribute('aTint', 'float')); // ?webgpu: instancekleur waar aTint ≥ 1
-      L.leaf(FMAT, tint.greaterThan(1.5)); // kroon → alleen silhouet (= leafNrm)
+    H.celify(FMAT, 'farm', L => { const T = L.T, tint = T.varying(T.attribute('aTint', 'float')); // instancekleur waar aTint ≥ 1
+      L.leaf(FMAT, tint.greaterThan(1.5)); // kroon → alleen silhouet
       return [{ color(F) { F.col.assign(T.mix(T.vertexColor().xyz.mul(T.materialColor), F.col, T.min(tint, 1))); } }, L.seasonLeaf]; });
   }
 
