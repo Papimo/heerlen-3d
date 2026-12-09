@@ -69,10 +69,10 @@ function gpuBase(G, fl) { // = post-fragmentshader (omlijning, Filmisch + gloed,
   if (fl.film) { // Filmisch: gloed op linsters (12 monsters, drempel 0,9), ACES-curve
     const rot = T.fract(T.sin(dot(G.uvGL, vec2(12.9898, 78.233))).mul(43758.5453)).mul(6.2831); let bl = vec3(0);
     for (let i = 0; i < 12; i++) { const an = rot.add(i * 2.39996), r = Math.sqrt((i + 0.5) / 12) * 22;
-      bl = bl.add(max(G.scene(G.at(T.cos(an).mul(r), T.sin(an).mul(r))).rgb.sub(0.9), 0)); }
-    c = c.add(bl.mul(4 / 12));
+      bl = bl.add(max(G.scene(G.at(T.cos(an).mul(r), T.sin(an).mul(r))).rgb.sub(0.95), 0)); }
+    c = c.add(bl.mul(2.5 / 12)); // 2026-12-09: drempel 0,9 → 0,95, sterkte 4 → 2,5 (minder waas)
     const x = c.mul(1.2), t = clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0, 1);
-    c = mix(vec3(dot(t, LUM)), t, 1.15);
+    c = mix(vec3(dot(t, LUM)), t, 1.05); // was 1.15 (samen met look-verzadiging te fel)
   }
   c = max(mix(vec3(dot(c, LUM)), c, u.sat), 0); // verzadiging
   { const lc = max(c, 0), mx = max(lc.r, max(lc.g, lc.b)).add(1e-4), mn = T.min(lc.r, T.min(lc.g, lc.b)), sv = mx.sub(mn).div(mx); // kleurkracht

@@ -250,7 +250,7 @@
   }
 
   // ---------- besturing: bouwen/zichtbaarheid op een timer (0,7 s), max 8 vakken per keer ----------
-  const CH = { beek: new Map(), vijver: new Map(), gaard: new Map(), blad: new Map() }; // soort → vak → {grp, seas} | null
+  const CH = { beek: new Map(), vijver: new Map(), gaard: new Map() }; // bladtapijt (BUILD.blad) uit sinds 2026-12-09 (gebruiker) // soort → vak → {grp, seas} | null
   let ROOT = null, seasonK = '', shown = null;
   function scan() {
     if (!O) { O = H.areaInfo?.origin; KM = H.areaInfo?.km || 1000; if (!O) return; }
@@ -260,7 +260,7 @@
       mats(); geos();
       if (!ROOT) { ROOT = new THREE.Group(); ROOT.name = 'groen'; H.scene.add(ROOT); shown = true; }
       const [tx, ty] = H.target(); let built = 0;
-      const todo = [...H.chunks].filter(([key, c]) => c.dem && !CH.blad.has(key)).map(([key]) => { const B = chunkBox(key); return [key, B, Math.hypot((B[0] + B[2]) / 2 - tx, (B[1] + B[3]) / 2 - ty)]; }).sort((a, b) => a[2] - b[2]);
+      const todo = [...H.chunks].filter(([key, c]) => c.dem && !CH.beek.has(key)).map(([key]) => { const B = chunkBox(key); return [key, B, Math.hypot((B[0] + B[2]) / 2 - tx, (B[1] + B[3]) / 2 - ty)]; }).sort((a, b) => a[2] - b[2]);
       for (const [key, B] of todo) {
         if (built >= 8) break;
         use(key); for (const k in CH) { if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { ROOT.add(e.grp); seasonApply(e); dirty = true; } }

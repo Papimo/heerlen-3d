@@ -86,7 +86,7 @@
       for (const [x, y, d] of b.post) put('post', x, y, d * R);
       for (const [x, y, d, m] of b.bike) for (let i = 0; i < m; i++) { const t = (i - (m - 1) / 2) * 0.8; put('rack', x + Math.cos(d * R) * t, y + Math.sin(d * R) * t, d * R); }
     }
-    { // stoepranden: per wegstuk links en rechts op de wegdekrand, weg bij knopen die meer wegen delen (kruising) binnen halve breedte + 1,8 m
+    if (/[?&]kerb\b/.test(location.search)) { // uit sinds 2026-12-09 (gebruiker), ?kerb = aan · stoepranden: per wegstuk links en rechts op de wegdekrand, weg bij knopen die meer wegen delen (kruising) binnen halve breedte + 1,8 m
       const cnt = new Map(), key = (x, y) => Math.round(x * 2) + ',' + Math.round(y * 2);
       for (const r of b.rd) for (let k = 0; k < r.a.length; k += 2) { const kk = key(r.a[k], r.a[k + 1]), e = cnt.get(kk); if (!e) cnt.set(kk, { n: 1, h: r.half, r }); else if (e.r !== r) { e.n++; e.h = Math.max(e.h, r.half); } }
       for (const r of b.rd) {

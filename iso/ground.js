@@ -48,6 +48,17 @@
       }
       return false;
     };
+    H.roadSnap = (x, y, m = 3) => { // dichtstbijzijnde wegas binnen halve breedte + m → [x, y, halve breedte] of null (bussen op de weg, iso/traffic.js)
+      if (!IDX) build();
+      const L = IDX.get(Math.floor(x / CELL) * 65536 + Math.floor(y / CELL)); if (!L) return null;
+      let best = null, bd = Infinity;
+      for (const [ax, ay, bx, by, , hb] of L) {
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+        const px = ax + dx * t, py = ay + dy * t, d = Math.hypot(px - x, py - y);
+        if (d <= hb + m && d < bd) { bd = d; best = [px, py, hb]; }
+      }
+      return best;
+    };
   }
   // Watermasker (regel gebruiker: waar water is staan geen bomen). H.waterNear(x, y, m) = RD-punt binnen ±m meter van water?
   // Raster 2 m in tegels van 40 m (alleen tegels met water). Bronnen: grond-water (vlakken, beken met breedte, BRP-sloten/poelen), BGT-water (komt na het

@@ -9,7 +9,7 @@
   if ((!T && !TR) || !H?.on || !H.addDynamic) return;
 
   const STEP = 5;                                   // m tussen routepunten (hoogte volgt het terrein)
-  const BUS = { len: 12, speed: 8, side: 1.8, per: 3500, max: 0, lift: 0.15 };     // per = m route per bus; max 0 = bussen voorlopig uit (gebruiker), was 50
+  const BUS = { len: 12, speed: 8, side: 1.4, per: 3500, max: 0, lift: 0.15 };     // per = m route per bus; max 0 = bussen voorlopig uit (gebruiker), was 50
   const TRAIN = { car: 26, gap: 1.2, cars: 3, speed: 14, max: 10, lift: 1.0 };
   const HIDE_HALF = 3500;                           // zichtbare halve hoogte (m) waarboven alles stil en weg is
   const BUS_COL = ['#e9e2d0', '#e9e2d0', '#b5543c', '#c9a04a', '#4f6f52', '#5f7f9e'].map(c => new THREE.Color(c));
@@ -25,7 +25,10 @@
       for (let s = 0; s < m; s++) { X.push(x0 + (x1 - x0) * s / m); Y.push(y0 + (y1 - y0) * s / m); B.push(br ? br[k + 1] : 0); } // segment k→k+1 hoort bij het wegstuk van punt k+1
     }
     X.push(xy[2 * n - 2]); Y.push(xy[2 * n - 1]); B.push(0);
-    const m = X.length, R = { P: new Float32Array(m * 3), n: m, len: (m - 1) * STEP, B, keys: new Set() };
+    let OF = null; // bus: punten op de wegas leggen (GTFS/OSM-lijn ligt er soms meters naast) + per punt ruimte naar rechts (halve breedte − halve bus)
+    if (r.bus && H.roadSnap) { OF = new Float32Array(X.length).fill(BUS.side);
+      for (let i = 0; i < X.length; i++) { if (B[i]) continue; const p = H.roadSnap(O[0] + X[i], O[1] + Y[i]); if (!p) continue; X[i] = p[0] - O[0]; Y[i] = p[1] - O[1]; OF[i] = Math.max(0, Math.min(BUS.side, p[2] - 1.4)); } }
+    const m = X.length, R = { P: new Float32Array(m * 3), n: m, len: (m - 1) * STEP, B, OF, keys: new Set() };
     for (let i = 0; i < m; i++) { R.P[i * 3] = X[i]; R.P[i * 3 + 2] = -Y[i]; R.keys.add(Math.floor((O[0] + X[i]) / km) + '_' + Math.floor((O[1] + Y[i]) / km)); }
     heights(R); ALLR.push(R);
     return R;
@@ -100,7 +103,7 @@
     O = H.areaInfo.origin; km = H.areaInfo.km || 1000;
     if (TR) return buildTransit();
     const busR = [], trainR = [];
-    for (const r of T.routes) { const R = sample(r); if (R && R.len > 300) (r.k === 'train' ? trainR : busR).push(R); }
+    for (const r of T.routes) { const R = sample(r.k === 'train' ? r : { ...r, bus: 1 }); if (R && R.len > 300) (r.k === 'train' ? trainR : busR).push(R); }
     // bussen: naar routelengte verdeeld, max BUS.max
     for (const R of busR) { const k = Math.max(1, Math.min(3, Math.round(R.len / BUS.per))); for (let i = 0; i < k; i++) buses.push({ R, s: R.len * (i + Math.random() * 0.5) / k, wait: 0, c: BUS_COL[Math.floor(Math.random() * BUS_COL.length)] }); }
     buses.sort(() => Math.random() - 0.5); buses = buses.slice(0, BUS.max);
@@ -122,6 +125,7 @@
     if (s - L / 2 < 0 || s + L / 2 > R.len) { mesh.setMatrixAt(i, HID); return false; }
     at(R, s + L / 2, _a); at(R, s - L / 2, _b);
     m4.lookAt(_a, _b, UP); // z-as = voor − achter = rijrichting
+    if (off && R.OF) off = Math.min(R.OF[Math.max(0, Math.min(R.n - 1, Math.round(s / STEP)))], R.OF[Math.max(0, Math.min(R.n - 1, Math.round((s + L / 2) / STEP)))]);
     if (off) { side.set(-(_a.z - _b.z), 0, _a.x - _b.x).normalize().multiplyScalar(off); _a.add(side); _b.add(side); }
     m4.setPosition((_a.x + _b.x) / 2, (_a.y + _b.y) / 2 + lift, (_a.z + _b.z) / 2);
     mesh.setMatrixAt(i, m4);
@@ -173,8 +177,9 @@
     RT = D.routes.map(r => ({ k: r[0], ref: r[1], name: r[2], c: r[3] ? new THREE.Color(r[3]) : BUS_COL[hash(r[1]) % BUS_COL.length], cars: r[0] === 'train' ? carsOf(r) : 0 }));
     groups = D.groups.map(([name, x, y, k]) => ({ name, x, y, k, h: hAt(O[0] + x, O[1] + y), dep: [] })); // h null = buiten de geladen vakken: geen bord, niet aanklikbaar
     // shapes → routepunten met hoogte; afstand in de data = langs de vereenvoudigde lijn → schalen naar onze bemonstering
-    const SH = D.shapes.map(xy => {
-      const R = xy.length >= 4 ? sample({ xy }) : null; if (!R) return null;
+    const busSh = new Set(); for (const p of D.pats) if (D.routes[p[0]]?.[0] !== 'train') busSh.add(p[1]);
+    const SH = D.shapes.map((xy, si) => {
+      const R = xy.length >= 4 ? sample({ xy, bus: busSh.has(si) }) : null; if (!R) return null;
       let L = 0; for (let k = 2; k < xy.length; k += 2) L += Math.hypot(xy[k] - xy[k - 2], xy[k + 1] - xy[k - 1]);
       R.f = L > 0 ? R.len / L : 1; return R;
     });

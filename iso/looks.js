@@ -2,7 +2,7 @@
 //  · tik: U.uLkT (wolkenzee, padlichtjes), alleen nabewerking ('post')
 //  · wegen c: abri's bij bushaltes (data/transit.js stops, richting uit de dichtstbijzijnde busroute)
 //  · rand c: wolkenzee onder het diorama (bewegende laag, vlak op laagste terrein − 60 m)
-//  · wandelpaden buiten de stad (data/paden.js) als lichtlint met lichtjes die over het pad lopen; aan/uit = laag 'paden' (menu Lagen, H.layerOn)
+//  · wandelpaden buiten de stad (data/paden.js) als spoor van voetstapjes; aan/uit = laag 'paden' (menu Lagen, H.layerOn)
 (() => {
   if (typeof H3D === 'undefined' || !H3D.on || !H3D.U?.uLkT) return;
   const H = H3D, U = H.U, D = window.H3D_DATA || {};
@@ -84,12 +84,15 @@
   let padMat; { // padlint: aS = (dwars −1..1, afstand m, soort); breedte ≥ ±8 px. Schrijft diepte (anders valt het buiten de bewegende-laag-samenvoeging, kern/post.js dynAt)
     const T = THREE.TSL, { vec3, max, mix, smoothstep, abs, select, fract } = T, aN = T.attribute('aN', 'vec2'), aS = T.attribute('aS', 'vec3'), lt = H.tslU(PU.uLkT), mpp = H.tslU(PU.uMpp), nt = H.tslU(PU.uNight);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, side: THREE.DoubleSide });
-    m.positionNode = T.positionLocal.add(vec3(aN.x, 0, aN.y).mul(aS.x).mul(max(select(aS.z.greaterThan(0.5), T.float(3.6), T.float(3.2)), mpp.mul(4))));
-    const a = abs(aS.x), core = smoothstep(0.14, 0.34, a).oneMinus(), glow = smoothstep(0.25, 1.0, a).oneMinus();
-    let c = select(aS.z.greaterThan(0.5), mix(vec3(0.95, 0.12, 0.02), vec3(1.0, 0.62, 0.3), core), mix(vec3(1.0, 0.3, 0.0), vec3(1.0, 0.78, 0.32), core));
-    const d = fract(aS.y.sub(lt.mul(4)).div(30)), b = smoothstep(0, 0.05, d).mul(smoothstep(0.05, 0.16, d).oneMinus()); // lichtjes lopen mee (4 m/s)
-    c = mix(c, vec3(1), b.mul(0.9));
-    m.colorNode = c.mul(nt.mul(0.6).add(1)); m.opacityNode = max(max(core, glow.mul(0.8)), b.mul(glow));
+    // voetstapjes (gebruiker 2026-12-09, was lichtlint + lopende lichtjes): om en om links/rechts, schalen mee bij uitzoomen (min. ±4 px)
+    const W = max(T.float(0.9), mpp.mul(4)), st = max(T.float(0.75), mpp.mul(7)); // halve lintbreedte, staplengte (m)
+    m.positionNode = T.positionLocal.add(vec3(aN.x, 0, aN.y).mul(aS.x).mul(W));
+    const ph = aS.y.div(st), lr = select(fract(T.floor(ph).mul(0.5)).greaterThan(0.25), T.float(1), T.float(-1));
+    const ex = fract(ph).sub(0.5).mul(st).div(st.mul(0.34)), ey = aS.x.mul(W).sub(lr.mul(W).mul(0.32)).div(W.mul(0.2));
+    const e = ex.mul(ex).add(ey.mul(ey)), foot = smoothstep(0.6, 1.0, e).oneMinus();
+    const day = select(aS.z.greaterThan(0.5), vec3(0.42, 0.2, 0.12), vec3(0.3, 0.22, 0.15)), night = vec3(1.0, 0.82, 0.55);
+    m.colorNode = mix(day, night, T.clamp(nt, 0, 1));
+    m.opacityNode = foot.mul(0.85);
     padMat = m;
   }
   function padChunk(c) {

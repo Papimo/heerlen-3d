@@ -21,7 +21,7 @@ const goalFor = m => m === 'dag' ? 0 : m === 'schemer' ? 0.5 : m === 'avond' ? 1
 // tegenlicht (design/27 § 4 c): zon 262° naast de kijkrichting van de standaard-kwartslag (= van achteren), dag 30° hoog (B.sun), vast in de wereld (draait niet mee, isoSun); B = Studio-licht (design/27 § 3 f)
 const ISO_L = {
   B: { sun: 30, sunC: '#ffffff', sunI: 0.8, sky: '#e6e6e6', gnd: '#d4d0c8', ambI: 0.62, hor: '#e3edf3', zen: '#7fb0e6', soft: 0.06, gloss: 1.5, glass: 1.3, mat: 1 },
-  E: { sun: 19, sunC: '#ffd3a0', sunI: 1.2, sky: '#86a7d6', gnd: '#9c8a72', ambI: 0.4, hor: '#f2dcc0', zen: '#7aa5dc', soft: 0.075, gloss: 1.0, glass: 1.1, mat: 1 }, // mat 1 sinds test12: baksteen + lateien ook in Filmisch (anders verdwenen details),
+  E: { sun: 24, sunC: '#ffdcb2', sunI: 1.15, sky: '#8fb0dc', gnd: '#a8987f', ambI: 0.48, /* 2026-12-09 optimaliseren: was zon 19, #ffd3a0, 1.2, #86a7d6, #9c8a72, 0.4 */ hor: '#f2dcc0', zen: '#7aa5dc', soft: 0.075, gloss: 1.0, glass: 1.1, mat: 1 }, // mat 1 sinds test12: baksteen + lateien ook in Filmisch (anders verdwenen details),
   eve: { sun: 6, sunC: '#ff8f52', sunI: 0.95, sky: '#4d5c94', gnd: '#3b3242', ambI: 0.34, hor: '#f2a070', zen: '#2c3a72' },
   night: { sun: 35, sunC: '#aebfff', sunI: 0.22, sky: '#3c4a78', gnd: '#24222c', ambI: 0.32, hor: '#1c2640', zen: '#070d22' } };
 let isoFilm = 0; // = fxOn.film (applyLook)
