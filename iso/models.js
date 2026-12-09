@@ -236,6 +236,79 @@
     return { ...best, ground, H: top - ground, hullRD: hs };
   }
 
+  // ---------- Maankwartier (keuze design/33_maankwartier.html: Maquette · Zandsteen A · detail C · Maantoren A) ----------
+  // Getrapte schijven uit 3D BAG LoD2.2 (data/maankwartier.js ← tools/build-maankwartier.cjs, H3D.mkData): lokaal (e, n) t.o.v. origin, z = NAP.
+  // Scène-y = NAP + optilling zoals kern/muren.js build: (EXAG − 1)·(maaiveld − H0), per pand.
+  const MKPAL = { lo: ['#ebe1cc', '#e3d6bc', '#efe7d6', '#ddcfb3', '#e8dcc3'], roof: '#c6bdac', band: '#f8f3e8', win: '#3e3b42', arch: '#55483d', steel: '#8c949c', deck: '#d8ccb6' };
+  const MK_H0 = 80; // = H0 in kern/vakken.js
+  const flatG = g => g.index ? g.toNonIndexed() : g;
+  function shapeOf(poly) { // [buiten, gat…] in (e, n)
+    const sh = new THREE.Shape(poly[0].map(([e, n]) => new THREE.Vector2(e, n)));
+    for (const h of poly.slice(1)) sh.holes.push(new THREE.Path(h.map(([e, n]) => new THREE.Vector2(e, n))));
+    return sh;
+  }
+  const slabG = (poly, y0, y1) => new THREE.ExtrudeGeometry(shapeOf(poly), { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2).translate(0, y0, 0);
+  const capG = (poly, y) => new THREE.ShapeGeometry(shapeOf(poly)).rotateX(-Math.PI / 2).translate(0, y, 0);
+  function onWall(g, a, d, u0, y0, c, glow = 0) { // 2D-vorm (u langs de rand, v omhoog) op een gevel; a = beginpunt (e, n), d = richting
+    const X = V3(d[0], 0, -d[1]), Y = V3(0, 1, 0), Z = V3(d[1], 0, d[0]);
+    const m = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(a[0] + d[0] * u0 + d[1] * 0.06, y0, -(a[1] + d[1] * u0) + d[0] * 0.06);
+    return { g: flatG(g).applyMatrix4(m), c: new THREE.Color(c), glow };
+  }
+  function archShape(w, h) { // rechthoek met halve cirkel erop, voet op 0, midden op u = 0
+    const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, h); s.absarc(0, h, w / 2, 0, Math.PI, false); s.lineTo(-w / 2, 0);
+    return new THREE.ShapeGeometry(s, 6);
+  }
+  function maankwartier(D) {
+    const P = MKPAL, parts = [], R = rng(7), lift = g => (H.EXAG - 1) * (g - MK_H0);
+    for (const pd of Object.values(D.panden)) {
+      const dy = lift(pd.ground), gr = pd.ground + dy; let prev = gr - 3;
+      pd.levels.forEach((lv, k) => {
+        const y0 = prev, y1 = lv.z + dy;
+        for (const poly of lv.polys) {
+          parts.push({ g: flatG(slabG(poly, y0, y1)), c: new THREE.Color(P.lo[Math.floor(R() * P.lo.length)]), glow: 0 });
+          parts.push({ g: flatG(capG(poly, y1 + 0.03)), c: new THREE.Color(P.roof), glow: 0 });
+          for (const ring of poly) for (let i = 0; i < ring.length; i++) {
+            const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1.5) continue;
+            const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+            if (y1 - y0 > 2.5) parts.push(onWall(new THREE.PlaneGeometry(L, 0.55).translate(L / 2, 0, 0), a, d, 0, y1 - 0.3, P.band)); // rand bovenop elke trede
+            let yWin = Math.max(y0, gr) + 1.0;
+            if (k === 0 && y1 - gr > 6 && L > 5) { // bogen in de onderbouw
+              const ah = Math.min(5.5, y1 - gr - 2.2), aw = Math.min(3.4, ah * 0.6), step = aw + 1.4, n = Math.floor((L - 1) / step);
+              for (let q = 0; q < n; q++) parts.push(onWall(archShape(aw, ah - aw / 2), a, d, (L - n * step) / 2 + step * (q + 0.5), gr + 0.2, P.arch, 0.35));
+              yWin = gr + ah + 1.6;
+            }
+            if (L > 2.6) for (let y = yWin; y < y1 - 2.2; y += 3.2) { // onregelmatige ramen
+              const n = Math.floor(L / 2.8);
+              for (let q = 0; q < n; q++) {
+                if (R() < 0.38) continue;
+                const w = 0.9 + R() * 0.8, h = 1.4 + R() * 0.7, u = (q + 0.5) * L / n + (R() - 0.5) * 0.5;
+                parts.push(onWall(new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0), a, d, u, y + R() * 0.3, P.win, 1));
+              }
+            }
+          }
+        }
+        prev = y1;
+      });
+    }
+    { // Plaat: plein over het spoor tussen station en kantoren, op vloerhoogte station
+      const s = D.panden.station, ka = D.panden.kantoor;
+      if (s && ka) { const z = s.levels[0].z + lift(s.ground), hl = hull([s, ka].flatMap(p => p.levels[0].polys.flatMap(q => q[0])));
+        parts.push({ g: flatG(slabG([hl], z - 1.6, z - 0.05)), c: new THREE.Color(P.deck), glow: 0 }); }
+    }
+    const t = D.tower, nd = D.panden.noord;
+    if (t && nd) { // Maantoren A: stalen vakwerk + spiegelbol (heliostaat)
+      const dy = lift(nd.ground), x = t.e, z = -t.n, y0 = nd.ground + 12 + dy, top = t.top + dy - 2.6, r = 1.6, legs = [[-r, -r], [r, -r], [r, r], [-r, r]];
+      for (const [a, b] of legs) parts.push(rod([x + a, y0, z + b], [x + a * 0.55, top, z + b * 0.55], 0.18, P.steel));
+      const lvl = Math.max(2, Math.round((top - y0) / 4));
+      for (let k = 0; k <= lvl; k++) { const f = k / lvl, y = y0 + (top - y0) * f, s = 1 - 0.45 * f;
+        for (let q = 0; q < 4; q++) { const [a, b] = legs[q], [c, d] = legs[(q + 1) % 4];
+          parts.push(rod([x + a * s, y, z + b * s], [x + c * s, y, z + d * s], 0.1, P.steel));
+          if (k < lvl) { const s2 = 1 - 0.45 * (k + 1) / lvl, y2 = y0 + (top - y0) * (k + 1) / lvl; parts.push(rod([x + a * s, y, z + b * s], [x + c * s2, y2, z + d * s2], 0.07, P.steel)); } } }
+      parts.push(part(new THREE.SphereGeometry(2.3, 16, 12), '#eef3f6', { p: [x, top + 2.3, z], glow: 0.25 }));
+    }
+    return mesh(parts);
+  }
+
   // ---------- plaatsen ----------
   const root = new THREE.Group(); root.name = 'models';
   function group(X, Y, ang, base) {
@@ -264,6 +337,17 @@
       const g = PANDEN[id](f); MOD.set(id, g); root.add(g); H.hideBuilding(id); done();
     }
   }
+  let mkDone = false; // Maankwartier: één model voor 4 BAG-panden, gebouwd zodra het eerste vak ervan er is; blijft staan (verbergen geldt ook voor later geladen vakken)
+  function mkTry() { // data/maankwartier.js laadt uitgesteld (H3Dw, na deze module) → bij elk vak/einde laden alle geladen vakken nakijken
+    const D = H.mkData; if (mkDone || !D || !H.areaInfo || !H.chunks) return;
+    const ids = new Set(Object.values(D.panden).map(p => pad(p.id)));
+    if (![...H.chunks.values()].some(c => c.mesh && c.ids?.some(id => ids.has(pad(id))))) return;
+    mkDone = true; start();
+    const O = H.areaInfo.origin, g = new THREE.Group(); g.name = 'maankwartier';
+    g.position.set(D.origin[0] - O[0], 0, -(D.origin[1] - O[1])); g.add(maankwartier(D)); root.add(g);
+    for (const id of ids) H.hideBuilding(id);
+    done();
+  }
   function onTerrain() {
     if (shaftDone || !H.areaInfo || !H.chunks.get(Math.floor(SPOT_S[0] / H.areaInfo.km) + '_' + Math.floor(SPOT_S[1] / H.areaInfo.km))?.dem) return;
     shaftDone = true; start();
@@ -287,11 +371,11 @@
     wheels.forEach((w, k) => { w.rotation.z = (k % 2 ? -1 : 1) * wAng; });
     return 'post';
   }
-  H.on('chunk', onChunk); H.on('terrain', onTerrain);
+  H.on('chunk', onChunk); H.on('terrain', onTerrain); H.on('chunk', mkTry); H.on('loaded', mkTry); H.on('grown', mkTry);
   H.on('unchunk', c => { // B3: vak ontladen (schachtbok blijft staan: klein, één keer gebouwd met eigen wielen-animatie)
     let ch = false;
     for (const id0 of c.ids || []) { const id = pad(id0), g = MOD.get(id); if (!g) continue; root.remove(g); MOD.delete(id); todo.add(id); ch = true; } // terug op de lijst: bij herladen opnieuw bouwen + pand verbergen
     if (ch) done();
   });
-  if (H.chunks) { for (const c of H.chunks.values()) onChunk(c); onTerrain(); } // module later geladen dan de eerste vakken
+  if (H.chunks) { for (const c of H.chunks.values()) onChunk(c); onTerrain(); mkTry(); } // module later geladen dan de eerste vakken
 })();
