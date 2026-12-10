@@ -140,6 +140,8 @@ H.cullAdd = im => {
   if (!CULL || !H.gpuReady || !H.CMP || !im?.isInstancedMesh || im.userData.cull || Array.isArray(im.material)) return im;
   const n = im.instanceMatrix.count, g0 = im.geometry; if (!n) return im;
   const iA = []; for (const k in g0.attributes) { const a = g0.attributes[k]; if (a.isInstancedBufferAttribute) { if (!cullTY[a.itemSize] || a.count < n) return im; iA.push(k); } }
+  const nSB = 4 + 3 * ((im.instanceColor ? 1 : 0) + iA.length), maxSB = renderer.backend?.device?.limits?.maxStorageBuffersPerShaderStage ?? 8;
+  if (nSB > maxSB) return im; // v0.24.1: compute-stap heeft 1+C+A invoer, 1 teller, 2×(1+C+A) uitvoer; standaard-limiet 8 → anders ongeldige pijplijn (kaart leeg)
   const T = THREE.TSL, U = cullU(), SIA = THREE.StorageInstancedBufferAttribute;
   const S = { im, n, iA, srcA: iA.map(k => g0.attributes[k]), hasC: !!im.instanceColor, wrap: new Map(), k: null, vA: iA.map(() => -1), vM: -1, vC: -1 };
   S.sM = new SIA(new Float32Array(n * 16), 16); S.sC = S.hasC ? new SIA(new Float32Array(n * 4), 4) : null;

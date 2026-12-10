@@ -86,10 +86,12 @@ H.animate = (fn, src) => { // src = naam in de meter (wie vraagt hele beelden)
     return r;
   };
   if (src) w.src = src; anims.add(w); redraw(); return () => anims.delete(w); };
-// B2 (?nocompile = uit): object met een nieuwe materiaalsoort → eerst compileAsync in de context van de scène-pass (doel + MRT van GP.sp, kern/post.js),
+// B2 (?precompile = aan): object met een nieuwe materiaalsoort → eerst compileAsync in de context van de scène-pass (doel + MRT van GP.sp, kern/post.js),
 // zolang buiten alle lagen (layers.mask = 0; zichtbaarheid niet, die is van kern/hlod.js/tegels.js); three tekent het pas als de pipeline klaar is
 // → geen hapering bij het eerste vak met nieuwe materialen. Daarna laag terug + redraw. Schaduw- en bewegende-laag-pipelines compileren nog bij eerste gebruik.
-const PRECOMP = !QS.has('nocompile'), seenMat = new WeakSet();
+// v0.24.1: standaard UIT (?precompile = aan). three r187 bouwt de shaders in compileAsync pas na een await (getForRenderAsync), en MRTNode.setup leest dan
+// renderer.getRenderTarget() — dat is dan al teruggezet → shader met 1 uitgang voor het 2-kleurendoel van GP.sp → 'Color target has no corresponding fragment output', kaart leeg.
+const PRECOMP = QS.has('precompile'), seenMat = new WeakSet();
 H.precompile = (...objs) => {
   if (!PRECOMP || !H.gpuReady || !GP.sp || !renderer.compileAsync) return;
   const hid = [];

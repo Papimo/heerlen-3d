@@ -1187,7 +1187,7 @@
       if (o?.ni) {
         const g = new THREE.BufferGeometry(), at = (a, k, nm) => new THREE.BufferAttribute(a, k, nm).onUpload(function () { this.array = null; });
         g.setAttribute('position', at(o.P, 2)); g.setAttribute('aC', at(o.C, 4, true)); g.setAttribute('aK', at(o.K, 4, false));
-        g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1)); if (o.S) g.setAttribute('aS', at(o.S, 2));
+        g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(new Float32Array(o.U), 1, false)); /* v0.24.1: Uint16 → three-GLSL declareert int, WebGL bindt float → ?webgl leeg */ g.setIndex(at(o.I, 1)); if (o.S) g.setAttribute('aS', at(o.S, 2));
         const km = H.areaInfo.km, x0 = c.i * km - X0, y0 = c.j * km - Y0;
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + km / 2, y0 + km / 2, 0), km * 0.75); // alles buiten het vak wordt geknipt
         m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; // (x, y) → wereld (x, 0, −y)
@@ -1261,7 +1261,7 @@
     const g = new THREE.BufferGeometry();
     const at = (a, k, nm) => new THREE.BufferAttribute(a, k, nm).onUpload(function () { this.array = null; }); // JS-kopie weg na upload
     g.setAttribute('position', at(o.P, 2)); g.setAttribute('aC', at(o.C, 4, true)); g.setAttribute('aK', at(o.K, 4, false));
-    g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(o.U, 1, false)); g.setIndex(at(o.I, 1)); if (o.S) g.setAttribute('aS', at(o.S, 2));
+    g.setAttribute('aO', at(o.O, 2, true)); g.setAttribute('aU', at(new Float32Array(o.U), 1, false)); /* v0.24.1: Uint16 → three-GLSL declareert int, WebGL bindt float → ?webgl leeg */ g.setIndex(at(o.I, 1)); if (o.S) g.setAttribute('aS', at(o.S, 2));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     const m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.frustumCulled = false; gScene.add(m); // (x, y) → wereld (x, 0, −y)
     G.mesh = m; G.ready = true; gDirty = true;
