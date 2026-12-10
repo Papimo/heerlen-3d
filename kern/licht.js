@@ -10,5 +10,5 @@ H.setSky = (v, keep) => { if (SKY_STYLES.includes(v)) U.uSkyS.value = SKY_STYLES
 // kleurlijsten (hex, sRGB) voor de TSL-paletten in kern/shaders.js; design/15_anime.html kleur C "Mix op bouwjaar", design/16 bedrijfspanden
 const W_BRICK = ['#c4836a', '#b5745c', '#d59c7e', '#ead8c2', '#e4cfae', '#c99a7c'], W_PALE = ['#e9d9b8', '#dcc79a', '#e3b99a', '#c9d1b4', '#bfcbd3', '#e6dccb', '#d8bfa0'];
 const W_MOD = ['#c9a86e', '#a7826a', '#8f6f6a', '#b99a7a']; // jaren 70/80-baksteen: geelbruin, paarsbruin
-const R_OLD = ['#a8463a', '#b5503d', '#93412f'], R_MID = ['#d06a3e', '#de7c48', '#c75f38'], R_NEW = ['#454952', '#5a616c', '#6f7378'];
+const R_OLD = OUDKLEUR ? ['#a8463a', '#b5503d', '#93412f'] : ['#a2564a', '#ad5f4d', '#8f4d3d'], R_MID = OUDKLEUR ? ['#d06a3e', '#de7c48', '#c75f38'] : ['#c2725a', '#cb7f5f', '#b86a50'], R_NEW = ['#454952', '#5a616c', '#6f7378'];
 const MIJN = ['#6b4a36', '#a8432e', '#c8963a', '#5f6b3a', '#4a5f72', '#7a4e5e', '#2f5f6b', '#b5713a'];

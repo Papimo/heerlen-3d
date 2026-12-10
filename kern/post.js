@@ -154,7 +154,7 @@ function gpuPipe(full) {
 // Scène + nabewerking via RenderPipeline (gpuPipe); GPU-tijd via timestamp-queries (meter P). full = false: alleen nabewerking (scène hergebruikt)
 function gpuDraw(full = true) {
   if (!H.gpuReady) return; // renderer.init() loopt nog (kern/pand.js); daarna redraw()
-  if (renderer.shadowMap.needsUpdate) { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = false; }
+  if (renderer.shadowMap.needsUpdate) { if (H.shOn !== false) sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = false; }
   const pp = isoCam() && !QS.has('nopost');
   if (isoCam() && preScene.length && (full || !pp || !GP.drawn)) for (const fn of preScene) fn(camera); // grond-pass (iso/ground.js gPass) e.d.; niet bij alleen-nabewerking (scène hergebruikt)
   camera.layers.enable(1); // bewegende laag tekent gewoon mee (geen los doel)

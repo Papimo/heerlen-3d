@@ -38,6 +38,13 @@ if (!OUDKLEUR) {
   try { if (!localStorage.getItem('h3d.look8')) { localStorage.setItem('h3d.look8', '1'); // eenmalig: bewaarde Strakke-lijn-waarden van bestaande bezoekers → rustig
     if (localStorage.getItem('h3d.lookp') === 'lijn') { localStorage.setItem('h3d.sat', CALM.sat); localStorage.setItem('h3d.tone', JSON.stringify({ con: CALM.con, bri: CALM.bri, warm: CALM.warm, vib: CALM.vib })); } } } catch {}
 }
+// R3 (v0.26): gras/bos rustiger. Grond-groen (ground.js G30 #86c95e/#4f9e4c + berm/sport/akker-groen) rendert nog te fel/minty: verzadiging ×0,6, lichtheid ×0,78 (drempel: ≥ ~0,80 rendert weer licht-neon, zie Leerpunten) op elk
+// groen grondkleur-standaardwaarde; eigen keuzes (h3d.grond) gaan voor. Wacht tot H.grondKleur bestaat (ground.js bouwt later). Oud: ?oudkleur. Roodtinten daken: kern/licht.js R_OLD/R_MID.
+if (!OUDKLEUR) { const calmG = hex => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!(g > r + 0.03 && g > b + 0.03) || !d) return null; let s = d / (1 - Math.abs(2 * l - 1)), h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; s *= 0.6; const l2 = l * 0.78, c = (1 - Math.abs(2 * l2 - 1)) * s, x = c * (1 - Math.abs(h % 2 - 1)), m = l2 - c / 2, i = Math.floor(h), q = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][i % 6];
+    return '#' + q.map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join(''); };
+  const t = setInterval(() => { if (!H.grondKleur || !H.grondSoorten) return; clearInterval(t); let saved = false; try { saved = !!localStorage.getItem('h3d.grond'); } catch {} if (saved) return;
+    const o = {}; for (const s of H.grondSoorten()) { if (s.cur !== s.def || /water|zwembad|beek|heide/.test(s.k)) continue; const c = calmG(s.def); if (c) o[s.k] = c; } H.grondKleur(o, true); }, 500); }
 // seizoenen (knop in Sfeer): één uniform, geen animatie; 0 zomer · 1 herfst · 2 winter · 3 lente. Kleuren in kern/shaders.js (TSL).
 const SEASONS = ['zomer', 'herfst', 'winter', 'lente'];
 U.uSeason = { value: 0 };

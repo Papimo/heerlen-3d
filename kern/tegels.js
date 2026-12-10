@@ -22,7 +22,8 @@ H.lens = lens;
 const treeDist = d => camera === ortho && !QS.has('treedist') ? isoHalf() / TAN21 : d; // gelijkwaardige afstand voor bomen/straatmeubilair (?treedist = oud: per vak)
 H.treeDist = treeDist;
 // ---------- Snelheid: ver weg lichte gebouwen, schaduw alleen rond het doel ----------
-const LO_FAR = 2300, SHADOW_OFF = 3600;
+const LO_FAR = 2300, SHADOW_OFF = 3600, OLD_SH = QS.has('oudschaduw');
+H.shOn = true;
 // iso: welke muurstukken naar de camera wijzen (bit 0 = altijd, bit 1+q = richting q); tijdens draaien/vliegen alles
 function isoWallMask() {
   if (camera !== ortho || fly || intro) return WALL_ALL;
@@ -92,8 +93,9 @@ function updateDetail() {
   const mv = moveNow; // tijdens bewegen alleen grover (goedkoper) maken; fijner, schaduw en emit('detail') pas bij stilstand
   let ch = setWallMask(isoWallMask());
   const dist = viewDist();
-  const shadows = !QS.has('noshadow') && (U.uBaked.value > 0.5 || sun.castShadow ? dist < SHADOW_OFF + 300 : dist < SHADOW_OFF - 300); // marge: niet steeds wisselen; ?noshadow = test (strepen op mobiel)
-  if (shadows !== sun.castShadow && !mv) { sun.castShadow = shadows; ch = true; }
+  const shadows = !QS.has('noshadow') && (U.uBaked.value > 0.5 || H.shOn ? dist < SHADOW_OFF + 300 : dist < SHADOW_OFF - 300); // marge: niet steeds wisselen; ?noshadow = test (strepen op mobiel)
+  // R1: sun.castShadow wisselen = lichtsleutel van three verandert → ALLE render-objecten + B3-bundels opnieuw (±1,4 s hapering bij de kwartslag, ~900 shaders bouwen). Daarom blijft castShadow aan; H.shOn (uniform 'on' in kern/pand.js + gpuDraw in kern/post.js) schakelt de schaduw. ?oudschaduw = oud (castShadow wisselen)
+  if (shadows !== H.shOn && !mv) { H.shOn = shadows; if (OLD_SH) sun.castShadow = shadows; ch = true; }
   const S = shadowExt() + 200;
   // iso: één terreinstap voor alle vakken naar pixels per meter (ortho = overal dezelfde schaal): rastercel 10 m ≥ ±6 px, anders grover
   // (fijn terrein ver uitgezoomd = piepkleine driehoeken, kostte ±25 ms GPU op Iris Pro)

@@ -56,7 +56,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const DBG_U = { value: new THREE.Vector2(1, 1) }; // schakelaars omlijning (x = vlaklijnen, y = dieptelijnen), kern/post.js
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.25.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.26.0'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -126,7 +126,7 @@ function init() {
   // Let op: sun.shadow niet verwisselen; de knoop houdt het schaduw-object van nu vast.
   {
     const T = THREE.TSL, SN = T.shadow(sun); sun.shadow.shadowNode = SN;
-    const on = T.uniform(1).onRenderUpdate(() => sun.castShadow && sun.visible ? 1 : 0), rcv = T.uniform(1).onObjectUpdate(({ object }) => object.receiveShadow ? 1 : 0);
+    const on = T.uniform(1).onRenderUpdate(() => H.shOn !== false && sun.castShadow && sun.visible ? 1 : 0), rcv = T.uniform(1).onObjectUpdate(({ object }) => object.receiveShadow ? 1 : 0);
     H.gpuSunSh = () => T.mix(T.float(1), T.float(SN), on.mul(rcv)); // F (wereldpositie) niet nodig: ShadowNode leest positionWorld/normalWorld zelf
   }
 
