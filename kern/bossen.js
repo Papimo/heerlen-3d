@@ -4,7 +4,7 @@
 const NO30T = /[?&]no30\b/.test(location.search), TREE30 = (r, n) => n ? [0.36 + r() * 0.02, 0.45 + r() * 0.05, 0.24 + r() * 0.04] : [0.25 + r() * 0.03, 0.55 + r() * 0.08, 0.33 + r() * 0.05];
 // ---------- Bossen: bomen per vak als InstancedMesh; ver weg minder bomen (willekeurige volgorde → eerste n = gelijkmatige uitdunning) ----------
 const TREE_SP = 10; // m tussen bomen (raster met verspringing)
-const TREE_BLK = 3; // bomen per vak in 3×3 blokken (eigen InstancedMesh → culling per blok)
+const TREE_BLK = QS.has('treeblk') ? Math.max(1, +QS.get('treeblk') || 3) : 1; // bomen per vak in n×n blokken (eigen InstancedMesh → culling per blok). v0.25 P1.2: standaard 1 (blokken kostten 389 meshes; GPU is niet de rem, CPU per mesh wel); ?treeblk=3 = v0.24
 // lo = ver weg / klein in beeld (< TREE_LO_PPM px per m): alleen kroon, octaëder/5-kant (8 of 5 driehoeken i.p.v. 30/17). Onderkanten open (nooit zichtbaar).
 const TREE_LO_PPM = 1.5;
 H.treeLo = d => dbs.y / (2 * d * TAN21) < TREE_LO_PPM; // iso/props.js: zelfde grens voor straatbomen
@@ -132,13 +132,14 @@ function treesFor(c) {
 // hun buffers en telt ze (atomicAdd in de indirect-buffer). LoD: iso (ortho) = keuze van de bron (geometry === geoLo, zoals 105 zonder ploppen);
 // perspectief = per exemplaar op afstand, met ±10% gespikkelde band (geen harde rand). Teller vóór elke compute op 0 via queue.writeBuffer.
 // Alleen WebGPU-backend (H.CMP); ?nocull = oud. Instanced geometrie-attributen (aTA) gaan mee (itemSize 1/2/4).
+const CULLMIN = QS.has('cullmin') ? +QS.get('cullmin') || 0 : 1500; // P1.1 v0.25: bronnen met minder exemplaren niet via B4 (2 proxy-meshes + compute per bron kosten meer dan ze besparen); gemeten (bench): 60 → 38-40 fps, 200 → 40, 500 → 42, 1500+ → 44 (=B4 vrijwel uit; GPU 4,3 → 5,3 ms, ruim binnen budget); ?cullmin=0 = alles via B4 (v0.24), ?cullmin=60 = P1.1
 const CULL = !QS.has('nocull'), CULLS = new Set(), CULL_L = 3; H.CULL_L = CULL_L;
 let CU = null, cullCamV = 0; const cullCamK = new Float64Array(33), cullFr = new THREE.Frustum(), cullPM = new THREE.Matrix4();
 const cullTY = [null, 'float', 'vec2', null, 'vec4'];
 function cullU() { const T = THREE.TSL; return CU ||= { pl: [0, 1, 2, 3, 4, 5].map(() => T.uniform(new THREE.Vector4())), cam: T.uniform(new THREE.Vector3()), dLo: T.uniform(1e9) }; }
 H.cullAdd = im => {
   if (!CULL || !H.gpuReady || !H.CMP || !im?.isInstancedMesh || im.userData.cull || Array.isArray(im.material)) return im;
-  const n = im.instanceMatrix.count, g0 = im.geometry; if (!n) return im;
+  const n = im.instanceMatrix.count, g0 = im.geometry; if (!n || n < CULLMIN) return im;
   const iA = []; for (const k in g0.attributes) { const a = g0.attributes[k]; if (a.isInstancedBufferAttribute) { if (!cullTY[a.itemSize] || a.count < n) return im; iA.push(k); } }
   const nSB = 4 + 3 * ((im.instanceColor ? 1 : 0) + iA.length), maxSB = renderer.backend?.device?.limits?.maxStorageBuffersPerShaderStage ?? 8;
   if (nSB > maxSB) return im; // v0.24.1: compute-stap heeft 1+C+A invoer, 1 teller, 2×(1+C+A) uitvoer; standaard-limiet 8 → anders ongeldige pijplijn (kaart leeg)

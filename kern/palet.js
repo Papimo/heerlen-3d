@@ -30,6 +30,14 @@ Object.assign(U, { uL: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: ne
   uPerM: { value: 1 / 1400 }, uDR: { value: 3000 }, uFilm: { value: 0 }, uSat: { value: 1.5 }, uCon: { value: 1 }, uBri: { value: 1 }, uWarm: { value: 0 }, uVib: { value: 0 }, uAq: { value: new THREE.Vector3(0.7, 1, 1.25) } }); // uVib = kleurkracht (groen/oranje extra), uAq = aquarel (papier, donkere randen, verzadiging) → iso/stijl.js
 // A2 gebakken licht (iso/bake.js vult de atlas): uBk = atlas (R zon zichtbaar · G contactschaduw · BA hoogte), uBkI = vak → atlasplek
 Object.assign(U, { uBk: { value: null }, uBkI: { value: null }, uBkR: { value: new THREE.Vector4(0, 0, 512, 0) }, uBkN: { value: new THREE.Vector2(0, 0) }, uBaked: { value: 0 }, uBkAO: { value: 0 } });
+// P5 rustige kleurkracht (v0.25, stappenplan P5): Strakke lijn stond op sat 1,35 / vib 0,4 / bri 1,08 → in lineaire ruimte (post.js gpuGrade) duwt dat gras en daken naar neon;
+// de zon+lucht-belichting (~1,3×) maakt gras al lichter dan zijn palet. Calm = sat 1 · vib 0 · bri 0,93 · con 0,98 · warm 0. Oud: ?oudkleur. LOOKS.lijn (kern/lagen.js, P2) kan dit later overnemen.
+const CALM = { sat: 1, vib: 0, bri: 0.93, con: 0.98, warm: 0 }, OUDKLEUR = /[?&]oudkleur\b/.test(location.search);
+if (!OUDKLEUR) {
+  H.on('lookp', k => { if (k !== 'lijn') return; H.setSat(CALM.sat); for (const t of ['con', 'bri', 'warm', 'vib']) H.setTone(t, CALM[t]); }); // kiezen/omzetten naar Strakke lijn
+  try { if (!localStorage.getItem('h3d.look8')) { localStorage.setItem('h3d.look8', '1'); // eenmalig: bewaarde Strakke-lijn-waarden van bestaande bezoekers → rustig
+    if (localStorage.getItem('h3d.lookp') === 'lijn') { localStorage.setItem('h3d.sat', CALM.sat); localStorage.setItem('h3d.tone', JSON.stringify({ con: CALM.con, bri: CALM.bri, warm: CALM.warm, vib: CALM.vib })); } } } catch {}
+}
 // seizoenen (knop in Sfeer): één uniform, geen animatie; 0 zomer · 1 herfst · 2 winter · 3 lente. Kleuren in kern/shaders.js (TSL).
 const SEASONS = ['zomer', 'herfst', 'winter', 'lente'];
 U.uSeason = { value: 0 };

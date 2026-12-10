@@ -539,7 +539,9 @@
     for (const f of F.area) if (isWat(f)) { x.fillStyle = ST.area[f.c]; path(x, f.rs); x.fill('evenodd'); }
     // B2: look Strakke lijn — rand om gras en water (lijnsoort 30: GMAT toont hem alleen bij uCl, ?no16b2 = uit). Randen die twee vlakken van dezelfde groep delen niet.
     {
-      const q = v => Math.round(v * 10), ek = (a, k, m) => { const i = q(a[k]) + ',' + q(a[k + 1]), j = q(a[m]) + ',' + q(a[m + 1]); return i < j ? i + ';' + j : j + ';' + i; };
+      // P3.3: randsleutel numeriek (punt → klein nummer via Map op getal, rand = min·2^26 + max) i.p.v. strings per rand (zelfde uitkomst, geen vlag)
+      const PI = new Map(), pid = (a, k) => { const pk = Math.round(a[k] * 10) * 8388608 + Math.round(a[k + 1] * 10); let i = PI.get(pk); if (i === undefined) PI.set(pk, i = PI.size); return i; };
+      const ek = (a, k, m) => { const i = pid(a, k), j = pid(a, m); return i < j ? i * 67108864 + j : j * 67108864 + i; };
       const edgeRuns = rss => {
         const N = new Map(), out = [];
         for (const rs of rss) for (const a of rs) for (let k = 0, n = a.length; k < n; k += 2) { const e = ek(a, k, (k + 2) % n); N.set(e, (N.get(e) || 0) + 1); }
@@ -726,7 +728,7 @@
       v(x, y, s, ox, oy, u, sx, sy) {
         if (n === cap) { cap *= 2; P = g(P, 2, cap); C = g(C, 4, cap); K = g(K, 4, cap); O = g(O, 2, cap); U = g(U, 1, cap); if (S) S = g(S, 2, cap); }
         if (S && sx !== undefined) { S[2 * n] = sx; S[2 * n + 1] = sy; }
-        P[2 * n] = x; P[2 * n + 1] = y; C.set(s.c, 4 * n);
+        P[2 * n] = x; P[2 * n + 1] = y; { const c = s.c, j = 4 * n; C[j] = c[0]; C[j + 1] = c[1]; C[j + 2] = c[2]; C[j + 3] = c[3]; } // P3.3: geen C.set per hoekpunt
         K[4 * n] = s.k; K[4 * n + 1] = s.f; K[4 * n + 2] = s.hw; K[4 * n + 3] = s.mp;
         O[2 * n] = Math.round(ox * 127); O[2 * n + 1] = Math.round(oy * 127); U[n] = u; return n++;
       },
@@ -1107,6 +1109,7 @@
     return IX;
   }
   function vakF(F, ix) { const o = Object.assign({}, F); for (const L of ['land', 'bgt', 'area', 'crop', 'pitch', 'line', 'cross', 'jn', 'isl', 'med', 'park', 'grave']) o[L] = ((ix && ix[L]) || []).map(n => F[L][n]); return o; }
+  const GROND_OUD = new URLSearchParams(location.search).has('grondoud');
   const VAK = H.VAK || !new URLSearchParams(location.search).has('nogrvak'); // fase 2: met per-vak data altijd per vak
   const GV = { m: new Map(), q: [], busy: null, w: null, F: null, IX: null, mb: 0, ms: 0, n: 0 }; // m: 'i_j' → mesh (null = leeg vak)
   function vakStart(t0) {
@@ -1173,7 +1176,8 @@
     const tick = () => {
       if (GV.busy !== tok) return; // vak intussen ontladen
       const t = performance.now();
-      try { while (performance.now() - t < 12) if (gen.next().done) return vakDone(key, B.out()); }
+      const bud = GROND_OUD ? 12 : H.moving?.() ? 4 : 12; // P3.3: tijdens bewegen 4 ms-happen (anders 12 ms per beeld kwijt); ?grondoud = altijd 12
+      try { while (performance.now() - t < bud) if (gen.next().done) return vakDone(key, B.out()); }
       catch (e) { console.error('heerlen-3d grond, vak', key, e); return vakDone(key, null); }
       setTimeout(tick, 0);
     };

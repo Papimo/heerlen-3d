@@ -71,6 +71,17 @@
     ['pan op 220 (4 s)', async () => { await pan('a', 4000); }],
   ];
 
+  // P3.0: lange taken (>50 ms) + long-animation-frame (met script-herkomst) per routestap
+  const LT = [], LAF = [];
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) LT.push({ t: e.startTime, d: e.duration }); }).observe({ type: 'longtask', buffered: true }); } catch (e) {}
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) LAF.push({ t: e.startTime, d: e.duration, bl: e.blockingDuration, s: (e.scripts || []).map(x => ({ n: (x.sourceFunctionName || x.invoker || '?') + ' @ ' + (x.sourceURL || '').split('/').slice(-2).join('/') + ':' + (x.sourceCharPosition ?? ''), d: x.duration, f: x.forcedStyleAndLayoutDuration })) }); }).observe({ type: 'long-animation-frame', buffered: true }); } catch (e) {}
+  const ltTxt = s => { const a = LT.filter(x => x.t >= s.p0 && x.t <= s.p1); if (!a.length) return '';
+    const sum = a.reduce((p, x) => p + x.d, 0), mx = Math.max(...a.map(x => x.d)); return ` · lange taken ${a.length}× (som ${sum.toFixed(0)} ms, max ${mx.toFixed(0)} ms)`; };
+  const lafTxt = segs => { const out = [], tot = new Map();
+    for (const s of segs) for (const e of LAF.filter(x => x.t >= s.p0 && x.t <= s.p1 && x.d > 100)) { out.push(`  ${s.name}: beeld ${e.d.toFixed(0)} ms @ ${(e.t - s.p0).toFixed(0)} ms (abs ${e.t.toFixed(0)}): ` + e.s.sort((a, b) => b.d - a.d).slice(0, 3).map(x => `${x.n} ${x.d.toFixed(0)} ms`).join(' | '));
+      for (const x of e.s) tot.set(x.n, (tot.get(x.n) || 0) + x.d); }
+    return out.length ? ['Trage beelden >100 ms (long-animation-frame)', ...out.slice(0, 25), '  totaal per bron: ' + [...tot].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => `${k} ${v.toFixed(0)} ms`).join(' | '), ''] : []; };
+
   let running = false, boxEl;
   async function run() {
     if (running) return; running = true; btn.disabled = true; btn.textContent = 'Bench loopt…';
@@ -86,7 +97,7 @@
     const x0 = H.areaInfo?.origin || H.toRD(H.controls.target); // start: stand 700 op vast punt (midden gebied), elke run gelijk
     H.flyTo(x0[0], x0[1], { half: 700, ms: 600, arc: false }); await settle(1500);
     const segs = []; requestAnimationFrame(tick);
-    for (const [name, fn] of ROUTE) { seg = { name, dt: [], g0: gpuT.length, gpuN: 0 }; segs.push(seg); last = 0; const t0 = performance.now(); await fn(); seg.s = (performance.now() - t0) / 1000; seg.g1 = gpuT.length; }
+    for (const [name, fn] of ROUTE) { seg = { name, dt: [], g0: gpuT.length, gpuN: 0, p0: performance.now() }; segs.push(seg); last = 0; const t0 = performance.now(); await fn(); seg.s = (performance.now() - t0) / 1000; seg.p1 = performance.now(); seg.g1 = gpuT.length; }
     seg = null; live = false; await sleep(500); // laatste timestamps binnen laten komen
     gpuOff?.(); stop(); running = false; btn.disabled = false; btn.textContent = 'Bench';
     show(segs, gpuT, !!gpuOff, load);
@@ -95,10 +106,11 @@
   function show(segs, gpuT, hasGpu, load = []) {
     const f = v => isFinite(v) ? v.toFixed(1) : '–', disp = 1000 / hz;
     const line = (name, dt, gp, s) => { const drop = dt.filter(d => d > 1.5 * disp).length, tot = dt.reduce((a, b) => a + b, 0);
-      return `${name}: mediaan ${f(med(dt))} ms · p95 ${f(med(dt, 0.95))} ms · ${f(dt.length / (tot / 1000))} fps · gemist ${drop}/${dt.length}` + (hasGpu ? ` · GPU mediaan ${f(med(gp))} ms p95 ${f(med(gp, 0.95))} ms` : ''); };
+      return `${name}: mediaan ${f(med(dt))} ms · p95 ${f(med(dt, 0.95))} ms · ${f(dt.length / (tot / 1000))} fps · gemist ${drop}/${dt.length}` + (hasGpu ? ` · GPU mediaan ${f(med(gp))} ms p95 ${f(med(gp, 0.95))} ms` : '') + (s ? ltTxt(s) : ''); };
     const all = [].concat(...segs.map(s => s.dt)), out = [`Zuid-Limburg 3D bench — v${H.VERSION}`, '', 'Resultaat (CPU-beeldinterval via rAF; gemist = interval > 1,5× schermbeeld)'];
-    for (const s of segs) out.push('  ' + line(s.name, s.dt, gpuT.slice(s.g0, s.g1)));
-    out.push('  ' + line('TOTAAL', all, gpuT), hasGpu ? '' : '  GPU-tijd: n.v.t. (geen timestamp-query in deze browser)', '');
+    for (const s of segs) out.push('  ' + line(s.name, s.dt, gpuT.slice(s.g0, s.g1), s));
+    out.push('  ' + line('TOTAAL', all, gpuT, { p0: segs[0].p0, p1: segs[segs.length - 1].p1 }), hasGpu ? '' : '  GPU-tijd: n.v.t. (geen timestamp-query in deze browser)', '');
+    out.push(...lafTxt(segs));
     if (load.length) out.push(...load, '');
     const c = H.renderer.domElement, ca = gl()?.getContextAttributes?.() || {};
     const flags = [...QS.keys()].filter(k => /^no/.test(k));

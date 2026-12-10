@@ -4,6 +4,7 @@
 // Ver weg (zoals straatmeubilair, iso/props.js detail) en buiten de rijafstand verborgen.
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null, GD = window.H3D_DATA?.ground;
+  const fz = o => H.freeze && !/[?&]nofz\b/.test(location.search) ? H.freeze(o) : o; // P1.4 v0.25: statisch → matrixAutoUpdate uit (kern/pand.js H.freeze); ?nofz = oud
   if (!H || !H.on || (!GD?.line && !H.VAK)) return;
   const split = (lines, q) => { // fase 2: ook per vak (c.vak.ground.line: alle lijnen die het vak raken → genoeg voor paaltjes ín het vak)
     const S = { q, MAIN: [], LINKS: [], segs: null };
@@ -88,7 +89,7 @@
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeVertexNormals(); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat); m.castShadow = false; m.receiveShadow = true; m.name = 'vangrail';
-    group.add(m); VAK.set(c, { c, mesh: m }); detail(VAK.get(c));
+    group.add(fz(m)); VAK.set(c, { c, mesh: m }); detail(VAK.get(c));
   }
   function detail(v) {
     const drv = !!H.driving?.(), d = H.treeDist ? H.treeDist(H.chunkDist(v.c) * H.lens()) : 0;

@@ -9,6 +9,8 @@
   // groepen per grootte in beeld (px per m, startzoom ±2): kleiner dan een pixel kost wel GPU-werk maar is niet te zien.
   // midden 'gm' = goot + boeiboord als één blok (5–10 px/m), fijn 'f' = losse goot/boeiboord/regenpijp/koepel/ontluchting (≥ 10). Ver weg: geschilderd boeiboord (GEV_WALL).
   // Alleen de oude set werpt schaduw (?nodetailtier = oud: alles tot NEAR, boeiboord met schaduw).
+  const fz = o => H.freeze && !/[?&]nofz\b/.test(location.search) ? H.freeze(o) : o; // P1.4 v0.25: statisch → matrixAutoUpdate uit (kern/pand.js H.freeze); ?nofz = oud
+  const CUL = im => { if (/[?&]woncull\b/.test(location.search)) H.cullAdd?.(im); }; // P1.3 v0.25: B4 voor woning-/dakdetail-bronnen alleen met ?woncull (gemeten: +246 meshes, +143 MB heap, geen fps-winst → standaard uit)
   const TIER = !/[?&]nodetailtier\b/.test(location.search);
   const KIND = TIER ? { gm: { shadow: false, ppm: 5, max: 10 }, f: { shadow: false, ppm: 10 } } : { sh: { shadow: true }, ns: { shadow: false } };
   const SH = TIER ? 'f' : 'sh', NS = TIER ? 'f' : 'ns';
@@ -140,7 +142,7 @@
       const im = new THREE.InstancedMesh(GEO, MATS[k] ||= material(k), cnt);
       im.instanceMatrix.array.set(l.m); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.c), 3);
       im.computeBoundingSphere(); im.name = 'woning-' + grp + '-' + k; im.castShadow = KIND[k].shadow; im.receiveShadow = true;
-      H.scene.add(im); v.m[k] = im; l.m = []; l.c = [];
+      H.scene.add(fz(im)); CUL(im); v.m[k] = im; l.m = []; l.c = [];
     }
     VAK.set(c.i + '_' + c.j + '_' + grp + '_' + opt, v); show(v); H.shadowDirty?.(); H.redraw?.();
   }

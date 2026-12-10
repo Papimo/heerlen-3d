@@ -1,6 +1,7 @@
 // Wat is er nieuw (klik op "Zuid-Limburg" linksboven, ui.js openReleases). Nieuwste bovenaan; gewone taal, geen techniek.
 // Bij elke release een regel erbij (skill release / wiki Status is de technische versie).
 window.H3D_RELEASES = [
+  ['0.25', '2026-12-10', 'Vloeiender: pannen, zoomen en draaien gaan tot twee keer zo soepel (minder losse onderdelen per beeld). Op de telefoon is de kaart scherper. Rustigere kleuren: gras en daken niet meer neon.'],
   ['0.24.1', '2026-12-10', 'Reparatie: de kaart bleef na 0.24 leeg. Hij laadt weer, ook in browsers zonder WebGPU.'],
   ['0.24', '2026-12-09', 'Onder de motorkap sneller: bomen, straatmeubilair en panden worden slimmer getekend (de grafische kaart beslist zelf wat in beeld is), bewegende dingen kosten minder en schaduwen worden op de grafische kaart berekend.'],
   ['0.23.4', '2026-12-09', 'Het Maankwartier bij station Heerlen staat er nu als eigen maquette: zandstenen citadel met bogen, ramen, het plein over het spoor en de Maantoren met spiegelbol.'],

@@ -11,6 +11,8 @@
   const L = {}; for (const k in KIND) L[k] = { m: [], c: [] }; // verzamelt de instanties van het vak dat nu gescand wordt
   const done = new Set(), queue = [];
   const V = new THREE.Vector3(), S = new THREE.Vector3(), Q = new THREE.Quaternion(), M = new THREE.Matrix4(), CO = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+  const fz = o => H.freeze && !/[?&]nofz\b/.test(location.search) ? H.freeze(o) : o; // P1.4 v0.25: statisch → matrixAutoUpdate uit (kern/pand.js H.freeze); ?nofz = oud
+  const CUL = im => { if (/[?&]woncull\b/.test(location.search)) H.cullAdd?.(im); }; // P1.3 v0.25: B4 voor woning-/dakdetail-bronnen alleen met ?woncull (gemeten: +246 meshes, +143 MB heap, geen fps-winst → standaard uit)
   const TIER = !/[?&]nodetailtier\b/.test(location.search); // ?nodetailtier = oud (alles tot NEAR)
   const on = () => (H.getMode ? H.getMode() === 'iso' : true) && H.U?.uAnime?.value > 0.5 && H.U?.uDak?.value > 0.5;
   const rnd = (s, k) => { const x = Math.sin(s * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -93,7 +95,7 @@
       im.instanceMatrix.array.set(l.m);
       if (KIND[k].colors) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.c), 3);
       im.computeBoundingSphere(); im.name = 'dakdetail-' + k; im.castShadow = KIND[k].shadow; im.receiveShadow = true;
-      H.scene.add(im); v.m[k] = im; l.m = []; l.c = [];
+      H.scene.add(fz(im)); CUL(im); v.m[k] = im; l.m = []; l.c = [];
     }
     VAK.set(c.i + '_' + c.j, v); show(v); H.shadowDirty?.(); H.redraw?.();
   }

@@ -29,6 +29,9 @@ function keyPan(now) {
   controls.autoRotate = false;
 }
 // perf 85 (?nocap = uit): 120 Hz-scherm (gemeten uit rAF-afstand ≥ ±95 Hz) tijdens bewegen/groeien/intro max ±60 beelden/s; Retina iso PR 1,25 i.p.v. 1,5
+const OUDPR = QS.has('oudpr'); let apT = 0, apN = 0, prAdjT = 0, isoPR = devicePixelRatio >= 2 ? (matchMedia('(pointer:coarse)').matches ? 2 : 1.5) : 1.5;
+try { const o = +localStorage.getItem('h3d.isopr'); if (o >= 1.25 && o <= isoPR) isoPR = o; } catch {}
+H.isoPR = () => isoPR; // meting/diagnose
 const CAP = !QS.has('nocap'); let rafDt = 16.7, rafLast = 0, capLast = 0;
 let drawSoft = false; // 81: full = 1 = 'zacht' hele beeld (alleen stilstand-overgang/pixelratio, inhoud gelijk) → iso/tegelkaart.js mag uit tegels samenstellen
 const DRAWS = { full: 0, part: 0, post: 0 }; H.draws = () => DRAWS; // B0: tellers (scène-render heel/deel, alleen posts) → beelden/s bij stilstand
@@ -72,7 +75,9 @@ function loop(now) {
   const moving = now - moveT < 250;
   if (moving !== moveNow) { moveNow = moving; dirty = true; if (!full) full = 1; if (!moving) { lastLod = 0; emit('still'); } } // stilstand: scherp + detail/tegels/grond bijwerken
   // iso: canvas blijft op max 1,5 (omlijning + nabewerking zijn per pixel); kleiner tekenen tijdens bewegen gebeurt in draw() → geen canvas-herallocatie
-  const prW = zuinigNow() ? 1 : isoCam() ? Math.min(PR, CAP && devicePixelRatio >= 2 ? 1.25 : 1.5) : moving ? PR_MOVE : PR; // Zuinig: altijd 1 (scherp scherm = tot 4× minder pixels)
+  // P4.1 (?oudpr = oud): iso op scherp scherm: vaste pixelratio, start scherp (touch: tot 2, anders 1,5) en zakt zelf (2 → 1,75 → 1,5 → 1,25) als bewegen > 26 ms/beeld kost; geen wissel bij elke beweging (kost hertekenen van alle doelen)
+  if (!OUDPR && moving && !intro && isoCam() && !zuinigNow() && !document.hidden && now - prAdjT > 1500) { apT += dt; apN++; if (apT > 1500 && apN >= 8) { if (apT / apN > 26 && isoPR > 1.25) { isoPR = Math.max(1.25, isoPR - 0.25); try { localStorage.setItem('h3d.isopr', isoPR); } catch {} } apT = apN = 0; prAdjT = now; } }
+  const prW = zuinigNow() ? 1 : isoCam() ? (OUDPR ? Math.min(PR, CAP && devicePixelRatio >= 2 ? 1.25 : 1.5) : Math.min(PR, isoPR)) : moving ? PR_MOVE : PR; // Zuinig: altijd 1 (scherp scherm = tot 4× minder pixels)
   // traag? tijdens slepen/zoomen (niet de intro) beelden per seconde tellen; 4 s gemiddeld < 20/s → één keer 'slow' (ui.js stelt Zuinig voor)
   if (moving && moveNow && !intro && !zuinigNow() && !slowSaid && !document.hidden) { slowT += dt; slowN++; if (slowT > 4000) { if (slowN * 1000 / slowT < 20) { slowSaid = true; emit('slow', Math.round(slowN * 1000 / slowT)); } slowT = slowN = 0; } }
   if (renderer.getPixelRatio() !== prW) { renderer.setPixelRatio(prW); dirty = true; if (!full) full = 1; }

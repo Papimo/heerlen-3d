@@ -6,6 +6,7 @@
 // Alles in RD-meters; wereld = (x − O0, h, −(y − O1)). Riet/eenden/bomen ×1,3–2 groter dan echt (anders < 1 px in iso).
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null;
+  const fz = o => H.freeze && !/[?&]nofz\b/.test(location.search) ? H.freeze(o) : o; // P1.4 v0.25: statisch → matrixAutoUpdate uit (kern/pand.js H.freeze); ?nofz = oud
   if (!H?.on || !H.celify) return;
   let O = null, KM = 1000;
   const iso = () => H.getMode?.() === 'iso';
@@ -263,7 +264,7 @@
       const todo = [...H.chunks].filter(([key, c]) => c.dem && !CH.beek.has(key)).map(([key]) => { const B = chunkBox(key); return [key, B, Math.hypot((B[0] + B[2]) / 2 - tx, (B[1] + B[3]) / 2 - ty)]; }).sort((a, b) => a[2] - b[2]);
       for (const [key, B] of todo) {
         if (built >= 8) break;
-        use(key); for (const k in CH) { if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { ROOT.add(e.grp); seasonApply(e); dirty = true; } }
+        use(key); for (const k in CH) { if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { ROOT.add(fz(e.grp)); seasonApply(e); dirty = true; } }
         built++;
       }
       const sz = season(); if (sz !== seasonK) { seasonK = sz; for (const k in CH) for (const e of CH[k].values()) if (e) seasonApply(e); dirty = true; }
