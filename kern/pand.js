@@ -56,7 +56,7 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const DBG_U = { value: new THREE.Vector2(1, 1) }; // schakelaars omlijning (x = vlaklijnen, y = dieptelijnen), kern/post.js
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.26.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.27.0'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
@@ -74,6 +74,19 @@ if (QS.has('nieuwrefresh') && THREE.NodeMaterialObserver && THREE.UniformNode &&
     return nr.call(this, ro, nf);
   };
 }
+// G (v0.27, ?oudupload = uit): WebGPURenderer roept attribute.onUploadCallback nooit aan (WebGLRenderer wel) → `attr.onUpload(function () { this.array = null; })`
+// in iso/ground.js e.d. deed niets en de JS-kopie bleef staan. Nu na het aanmaken van de GPU-buffer (synchroon: WebGPU mappedAtCreation / gl.bufferData).
+// three leest daarna nog array.constructor / BYTES_PER_ELEMENT (vertex-indeling, index-type) → null wordt een lege array van hetzelfde type; count blijft.
+// H.dropOnUpload(geo): alle attributen + index van een geometrie zo loslaten (alleen voor geometrie die de CPU daarna niet meer leest!).
+const dropArr = function () { this.array = new this.array.constructor(0); };
+H.dropOnUpload = g => { if (!g || QS.has('oudupload')) return g; for (const k in g.attributes) g.attributes[k].onUploadCallback = dropArr; if (g.index) g.index.onUploadCallback = dropArr; return g; };
+function uploadHook(be) {
+  const base = THREE.BufferAttribute.prototype.onUploadCallback;
+  for (const k of ['createAttribute', 'createIndexAttribute']) { const f = be[k]; if (!f) continue;
+    be[k] = function (a, ...r) { const out = f.call(this, a, ...r), C = a.array?.constructor; // na de aanroep: three kan het type omzetten (Uint16 → Uint32)
+      if (a.onUploadCallback && a.onUploadCallback !== base) { a.onUploadCallback(); if (!a.array && C) a.array = new C(0); }
+      return out; }; }
+}
 function init() {
   const el = document.getElementById('view');
   try {
@@ -81,6 +94,7 @@ function init() {
     const fwgl = H.FWGL ?? (QS.has('webgl') || !navigator.gpu);
     renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance', forceWebGL: !!fwgl, trackTimestamp: true });
     renderer.init().then(() => { H.gpuReady = true;
+      if (!QS.has('oudupload')) uploadHook(renderer.backend);
       H.CMP = !!renderer.backend.isWebGPUBackend; // B4/B5: compute + storage alleen op de WebGPU-backend
       if (PSTORE && !H.CMP) { PSTORE = false; const d = PAND.data; PAND.buf = null; if (d) { PAND.data = d; pandMake(PAND.rows); } H.gpuReAll?.(); } // toch WebGL2: terug naar textuur
       console.info('heerlen-3d: backend ' + (renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (forceWebGL)')); redraw(); })

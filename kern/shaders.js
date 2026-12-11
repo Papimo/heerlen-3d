@@ -285,38 +285,64 @@ function mkGpuLib() {
   const treeGrow = { pre: p => { const a = T.attribute('aTA', 'float'), tt = un(TREE_U.uTT);
     return p.mul(sm3(T.select(a.lessThan(0), a.negate().sub(tt).div(0.3), tt.sub(a).div(TREE_FADE)).clamp(0, 1))); } };
   // ---- seizoenen (seasonLeaf/seasonRoof; seasonGround/2 voor de grond, chat C) ----
+  // R5 seizoenvarianten (?seiz=0|a|b, kern/palet.js H.seizV; design/r5_seizoenen.html). '0' = v0.26. Vaste getallen per variant → geen extra werk per pixel.
+  const SZT = { '0': { hp: [[0.3, [0.42, 0.11, 0.025]], [0.48, [0.58, 0.25, 0.03]], [0.64, [0.80, 0.55, 0.05]], [0.74, [0.55, 0.05, 0.02]], [0.84, [0.62, 0.42, 0.05]]], hpE: [1.05, 0.95, 0.6], hpS: 1, hpK: 1,
+      gH: [1.3, 1, 0.55], gHk: 0.75, fG: [1.25, 1, 0.5], fL: [[0.36, 0.13, 0.03], [0.62, 0.33, 0.05]], fSt: 0.82, fS: [[0.7, 0.3, 0.04], [0.75, 0.55, 0.08]], fSk: 0.7,
+      wTc: 0.9, wTl: 0.95, wR: 1, wRp: 0, wG: 1, wU: 0.93, wPd: 0.8, wPs: 0.6, wPp: 0, wW: 1, wSn: [0.80, 0.84, 0.90],
+      lB: 0.14, lW: 0, lP: [0.92, 0.55, 0.66], lL: [1.15, 1.35, 0.75], gL: [1.05, 1.15, 0.85], lD: 0 },
+    a: { // rustig/realistisch: herfst bruin-oker met nog wat groen, winter = rijp (dun wit, wegen schoon), lente zacht + bloesem
+      hp: [[0.22, [0.30, 0.12, 0.035]], [0.42, [0.40, 0.22, 0.05]], [0.5, [0.50, 0.33, 0.07]], [0.58, [0.46, 0.10, 0.03]], [0.76, [0.27, 0.22, 0.06]]], hpE: [0.95, 0.95, 0.7], hpS: 0.85, hpK: 0.85,
+      gH: [1.06, 0.97, 0.78], gHk: 0.7, fG: [1.06, 0.97, 0.78], fL: [[0.30, 0.15, 0.06], [0.50, 0.32, 0.10]], fSt: 0.9, fS: [[0.50, 0.24, 0.06], [0.60, 0.42, 0.12]], fSk: 0.5,
+      wTc: 0.3, wTl: 0.4, wR: 0.45, wRp: 0, wG: 0.7, wU: 0.62, wPd: 0.9, wPs: 0, wPp: 0, wW: 0.35, wSn: [0.80, 0.84, 0.88],
+      lB: 0.17, lW: 0.08, lP: [0.9, 0.62, 0.70], lL: [1.02, 1.1, 0.88], gL: [1.0, 1.04, 0.95], lD: 0.985 },
+    b: { // uitgesproken: herfst rood-koper-oranje (weinig geel), winter = dooi (sneeuw in plekken), lente vol bloesem + bloemen
+      hp: [[0.25, [0.50, 0.07, 0.025]], [0.45, [0.62, 0.20, 0.03]], [0.62, [0.72, 0.34, 0.04]], [0.72, [0.66, 0.46, 0.06]], [0.86, [0.32, 0.13, 0.04]]], hpE: [1, 0.9, 0.6], hpS: 1, hpK: 0.78,
+      gH: [1.14, 0.96, 0.64], gHk: 0.75, fG: [1.14, 0.96, 0.64], fL: [[0.42, 0.12, 0.03], [0.62, 0.28, 0.05]], fSt: 0.8, fS: [[0.70, 0.22, 0.04], [0.72, 0.42, 0.06]], fSk: 0.7,
+      wTc: 0.6, wTl: 0.6, wR: 1, wRp: 38, wG: 0.85, wU: 0.93, wPd: 0.85, wPs: 0.5, wPp: 22, wW: 0.6, wSn: [0.82, 0.85, 0.90],
+      lB: 0.3, lW: 0.13, lP: [0.92, 0.58, 0.68], lL: [1.05, 1.15, 0.84], gL: [1.02, 1.07, 0.92], lD: 0.96 } };
+  // standaard (gebruiker 2026-12-12, design/r5): herfst B, winter B, lente 0 (schemer A in kern/palet.js); ?seiz=0 = v0.26, ?seiz=a|b = hele variant
+  const SZ = H.seizV ? { ...SZT[H.seizV] } : { ...SZT['0'] };
+  if (!H.seizV) for (const k of ['hp', 'hpE', 'hpS', 'hpK', 'gH', 'gHk', 'fG', 'fL', 'fSt', 'fS', 'fSk', 'wTc', 'wTl', 'wR', 'wRp', 'wG', 'wU', 'wPd', 'wPs', 'wPp', 'wW', 'wSn']) SZ[k] = SZT.b[k];
+  SZ.wSn = v3(...SZ.wSn);
   const seasonLeaf = { color(F) { const S = un(U.uSeason);
     T.If(S.greaterThan(0.5), () => {
       const c = F.col.toVar(), up = F.Nf.y.abs(), leaf = T.smoothstep(0, 0.015, c.y.sub(T.max(c.x, c.z))), r = snHash(c), lum = T.dot(c, v3(0.2126, 0.7152, 0.0722));
       const con = c.z.greaterThan(c.x.mul(1.05)), o = v3(0).toVar(); // naaldbomen (blauwgroen)
       T.If(S.lessThan(1.5), () => { // herfst: plukken van ±80 m per soort
         const n = snN(F.W.xz.div(85)).mul(0.75).add(r.mul(0.25));
-        const hp = T.select(n.lessThan(0.3), v3(0.42, 0.11, 0.025), T.select(n.lessThan(0.48), v3(0.58, 0.25, 0.03), T.select(n.lessThan(0.64), v3(0.80, 0.55, 0.05), T.select(n.lessThan(0.74), v3(0.55, 0.05, 0.02), T.select(n.lessThan(0.84), v3(0.62, 0.42, 0.05), c.mul(v3(1.05, 0.95, 0.6)))))));
-        o.assign(hp.mul(lum.mul(2.2).add(0.6)).mul(snHash(c.add(3.1)).mul(0.2).add(0.9)));
+        const hp = SZ.hp.reduceRight((e, [t, k]) => T.select(n.lessThan(t), v3(...k), e), c.mul(v3(...SZ.hpE)));
+        o.assign(hp.mul(lum.mul(2.2).add(0.6)).mul(snHash(c.add(3.1)).mul(0.2).add(0.9)).mul(SZ.hpK));
+        if (SZ.hpS < 1) o.assign(T.mix(v3(T.dot(o, v3(0.2126, 0.7152, 0.0722))), o, SZ.hpS));
         F.col.assign(T.select(con, c.mul(v3(0.92, 0.95, 0.9)), T.mix(c, o, leaf)));
       }).ElseIf(S.lessThan(2.5), () => { // winter: naald donkergroen met sneeuw, loof kaal en wit bestoven
-        o.assign(T.select(con, T.mix(c.mul(v3(0.55, 0.7, 0.65)), SN.mul(1.04), T.smoothstep(0.35, 0.7, up).mul(0.9)), T.mix(v3(0.075, 0.064, 0.056).mul(r.mul(0.4).add(0.8)), SN.mul(1.04), T.smoothstep(0.15, 0.5, up).mul(0.95))));
+        o.assign(T.select(con, T.mix(c.mul(v3(0.55, 0.7, 0.65)), SN.mul(1.04), T.smoothstep(0.35, 0.7, up).mul(SZ.wTc)), T.mix(v3(0.075, 0.064, 0.056).mul(r.mul(0.4).add(0.8)), SN.mul(1.04), T.smoothstep(0.15, 0.5, up).mul(SZ.wTl))));
         F.col.assign(T.mix(c, o, leaf));
-      }).Else(() => { F.col.assign(T.mix(c, T.select(r.lessThan(0.14), v3(0.92, 0.55, 0.66), c.mul(v3(1.15, 1.35, 0.75))), leaf)); });
+      }).Else(() => { F.col.assign(T.mix(c, T.select(r.lessThan(SZ.lB), T.select(r.lessThan(SZ.lW), v3(0.9, 0.87, 0.84), v3(...SZ.lP)), c.mul(v3(...SZ.lL))), leaf)); });
     }); } };
   const seasonRoof = { color(F) { const S = un(U.uSeason);
     T.If(S.greaterThan(1.5).and(S.lessThan(2.5)), () => { const n = snN(F.W.xz.div(7));
-      F.col.assign(T.mix(F.col, SN.mul(n.mul(0.04).add(1.02)), T.smoothstep(0.12, 0.4, F.Nf.y.abs()).mul(n.mul(0.1).add(0.9)))); }); } };
+      const k = SZ.wRp ? T.smoothstep(0.3, 0.46, snN(F.W.xz.div(SZ.wRp))).mul(0.95) : f(SZ.wR); // B: dooi = sneeuw op een deel van de daken
+      F.col.assign(T.mix(F.col, SN.mul(n.mul(0.04).add(1.02)), T.smoothstep(0.12, 0.4, F.Nf.y.abs()).mul(n.mul(0.1).add(0.9)).mul(k))); }); } };
   const seasonGround = (c, wat) => { const S = un(U.uSeason), g = T.smoothstep(0, 0.02, c.y.sub(T.max(c.x, c.z)));
-    return T.select(S.lessThan(0.5), c, T.select(S.lessThan(1.5), T.mix(c, c.mul(v3(1.3, 1, 0.55)), g.mul(0.75)), T.select(S.lessThan(2.5), T.mix(c, SN, g.mul(0.7).add(0.22).mul(f(1).sub(wat))), T.mix(c, c.mul(v3(1.05, 1.15, 0.85)), g)))); };
+    return T.select(S.lessThan(0.5), c, T.select(S.lessThan(1.5), T.mix(c, c.mul(v3(...SZ.gH)), g.mul(SZ.gHk)), T.select(S.lessThan(2.5), T.mix(c, SZ.wSn, g.mul(0.7).add(0.22).mul(f(1).sub(wat)).mul(SZ.wG)), T.mix(c, c.mul(v3(...SZ.gL)), g)))); };
   const seasonGround2 = (c, wat, s, p) => { // binnen Fn; c lineair, s = sRGB-kleur grondlaag, p = wereld-xz
     const S = un(U.uSeason), Wn = S.greaterThan(1.5).and(S.lessThan(2.5)), Fa = S.greaterThan(0.5).and(S.lessThan(1.5)), o = seasonGround(c, wat).toVar();
     const sat = T.max(s.x, T.max(s.y, s.z)).sub(T.min(s.x, T.min(s.y, s.z))), g = T.smoothstep(0, 0.03, s.y.sub(T.max(s.x, s.z))), n = snN(p.div(9)).mul(0.6).add(snN(p.div(2.3)).mul(0.4));
     T.If(Wn, () => {
-      const paved = f(1).sub(T.smoothstep(0.05, 0.12, sat)), sn = SN.mul(n.mul(0.08).add(0.97));
-      o.assign(T.select(wat.greaterThan(0.5), T.mix(v3(0.62, 0.72, 0.80), v3(0.85, 0.9, 0.95), T.smoothstep(0.55, 0.75, snN(p.div(4)))).mul(n.mul(0.08).add(0.92)),
-        T.mix(T.mix(c, sn, 0.93), T.mix(c.mul(0.8), sn, T.smoothstep(0.62, 0.8, n).mul(0.6)), paved)));
+      const paved = f(1).sub(T.smoothstep(0.05, 0.12, sat)), sn = SZ.wSn.mul(n.mul(0.08).add(0.97));
+      const ice = T.mix(v3(0.62, 0.72, 0.80), v3(0.85, 0.9, 0.95), T.smoothstep(0.55, 0.75, snN(p.div(4)))).mul(n.mul(0.08).add(0.92));
+      const pk = SZ.wPp ? T.smoothstep(0.28, 0.5, snN(p.div(SZ.wPp)).mul(0.75).add(n.mul(0.25))) : f(1); // B: dooi = sneeuw in plekken
+      o.assign(T.select(wat.greaterThan(0.5), T.mix(c, ice, SZ.wW),
+        T.mix(T.mix(c, sn, pk.mul(SZ.wU)), T.mix(c.mul(SZ.wPd), sn, T.smoothstep(0.62, 0.8, n).mul(SZ.wPs).mul(pk)), paved)));
     }).ElseIf(Fa.and(wat.lessThanEqual(0.5)), () => {
-      const bos = g.mul(f(1).sub(T.smoothstep(0.62, 0.72, s.y))), lt = T.mix(v3(0.36, 0.13, 0.03), v3(0.62, 0.33, 0.05), n);
-      const c1 = T.mix(T.mix(c, c.mul(v3(1.25, 1, 0.5)), g.mul(0.6)), lt, bos.mul(0.8)), cl = p.div(0.9).floor();
-      const sp = T.step(0.82, snHash(v3(cl, 4.2))).mul(g).mul(f(1).sub(bos));
-      o.assign(T.mix(c1, T.mix(v3(0.7, 0.3, 0.04), v3(0.75, 0.55, 0.08), snHash(v3(cl, 8.1))), sp.mul(0.7)));
+      const bos = g.mul(f(1).sub(T.smoothstep(0.62, 0.72, s.y))), lt = T.mix(v3(...SZ.fL[0]), v3(...SZ.fL[1]), n);
+      const c1 = T.mix(T.mix(c, c.mul(v3(...SZ.fG)), g.mul(0.6)), lt, bos.mul(0.8)), cl = p.div(0.9).floor();
+      const sp = T.step(SZ.fSt, snHash(v3(cl, 4.2))).mul(g).mul(f(1).sub(bos));
+      o.assign(T.mix(c1, T.mix(v3(...SZ.fS[0]), v3(...SZ.fS[1]), snHash(v3(cl, 8.1))), sp.mul(SZ.fSk)));
     });
+    if (SZ.lD) T.If(S.greaterThan(2.5).and(wat.lessThanEqual(0.5)), () => { // lente: paardenbloemen/madeliefjes in het gras
+      const cl = p.div(0.7).floor(), sp = T.step(SZ.lD, snHash(v3(cl, 5.3))).mul(g);
+      o.assign(T.mix(o, T.select(snHash(v3(cl, 9.7)).lessThan(0.7), v3(0.80, 0.66, 0.08), v3(0.9, 0.9, 0.86)), sp.mul(0.8))); });
     return o; };
 
   // ---- gebakken licht (iso/bake.js atlas) ----

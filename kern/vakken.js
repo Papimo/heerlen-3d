@@ -140,7 +140,23 @@ function vakDrop(key) { const d = H.vakData.get(key); if (d) { vakCount(d, -1); 
 function lsTerrain(i, j, c) { const e = LS.get(i + '_' + j); if (!e) return; lsBusy--; if (c) { e.s = 2; e.c = c; e.t2 = performance.now(); } else { e.s = 3; if (++lsDone === LS.size) allLoaded(); } }
 function lsBuild(e) { e.s = 3; lsDone++; lsB = performance.now(); try { e.c._bld(); } catch (err) { console.error('vak', e.i, e.j, err); } e.c._bld = null; if (lsDone === LS.size) allLoaded(); }
 function lsVisFn(cam) { cam.updateMatrixWorld(); lsM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); lsFr.setFromProjectionMatrix(lsM); const f = lsFr.clone(); return e => f.intersectsBox(e.box); }
+// v0.27 G: 'chunk'-luisteraars (iso/*.js: props, models, diorama, …) niet allemaal in het beeld van lsBuild, maar per beeld
+// met tijdsbudget (CHQ_MS) uit een wachtrij; volgende lsBuild pas als de rij leeg is. ?oudspreid = oud (alles in één taak).
+const OUDSPREID = QS.has('oudspreid'), CHQ = [], CHQ_MS = 4;
+function chunkEmit(c) {
+  if (OUDSPREID) return emit('chunk', c);
+  if (!('chunk' in TL)) TL.chunk = performance.now();
+  for (const fn of H.listeners.chunk || []) CHQ.push(fn, c);
+}
+function chunkPump() {
+  if (!CHQ.length) return;
+  const t0 = performance.now();
+  do { const fn = CHQ.shift(), c = CHQ.shift(); if (H.chunks.get(c.i + '_' + c.j) !== c) continue; try { fn(c); } catch (err) { console.error('vak', c.i, c.j, err); } }
+  while (CHQ.length && performance.now() - t0 < CHQ_MS);
+  redraw();
+}
 function loadTick(now) {
+  chunkPump();
   if (LS.size && LOAD.dropR < Infinity && now - lsDrop > LOAD.dropGap && !moveNow && !intro && !fly) dropFar(now);
   if (!LS.size || lsDone === LS.size) return;
   const dt = (now - (lsTick || now)) / 1000; lsTick = now;
@@ -160,7 +176,7 @@ function loadTick(now) {
   const gOk = e => !H.groundReady || H.groundReady(e.c) || now - e.t2 > LOAD.gWait;
   const waitT = vis.some(e => e.s < 2 || (e.s === 2 && !gOk(e)));
   const hold = intro && !intro.go; // intro wacht nog: eerst alleen terrein, panden pas als de wolken opengaan (groeien dan in beeld)
-  if (!hold && now - lsB > LOAD.bGap && (!waitT || now - lsB > LOAD.bForce)) { const e = near(vis.filter(e => e.s === 2 && gOk(e))); if (e) lsBuild(e); }
+  if (!hold && !CHQ.length && now - lsB > LOAD.bGap && (!waitT || now - lsB > LOAD.bForce)) { const e = near(vis.filter(e => e.s === 2 && gOk(e))); if (e) lsBuild(e); }
   // voortgangsbalk alleen bij het eerste beeld (daarna laat de lijntekening zien wat er nog komt)
   if (lsFirst) {
     const inNow = all.filter(e => inV(e)), n = inNow.filter(e => e.s === 3).length, k = n + '/' + inNow.length;
@@ -171,7 +187,7 @@ function loadTick(now) {
   if (LOAD.fill && !vis.length && now - lsStill > LOAD.fillIdle && (!H.isAwake || H.isAwake() || QS.has('nostil'))) { // achtergrond: één ding tegelijk, dichtbij eerst
     const tx = controls.target.x, tz = controls.target.z, R2 = LOAD.fillR ** 2, inR = e => (e.cx - tx) ** 2 + (e.cz - tz) ** 2 < R2;
     const e2 = near(all.filter(e => e.s === 2 && gOk(e) && inR(e)));
-    if (e2 && now - lsB > LOAD.bForce) lsBuild(e2);
+    if (e2 && !CHQ.length && now - lsB > LOAD.bForce) lsBuild(e2);
     else if (!lsBusy) { const e0 = near(all.filter(e => e.s === 0 && inR(e))); if (e0) lsRequest(e0); }
   }
 }
@@ -248,7 +264,7 @@ function dropChunk(e) {
   const gone = o => { if (!o) return; o.parent?.remove(o); };
   if (c.mesh) { gone(c.mesh); c.mesh.geometry.dispose(); }
   if (c.lo) { gone(c.lo); c.lo.geometry.dispose(); }
-  if (c.terrain) { gone(c.terrain); const g = c.terrain.geometry; g.index = null; g.dispose(); c.terrain.material.map?.dispose(); c.terrain.material.dispose(); } // index = gedeelde terrIndex: niet mee weggooien
+  if (c.terrain) { gone(c.terrain); const g = c.terrain.geometry; g.index = null; g.dispose(); if (!c.terrain.material.userData.shared) { c.terrain.material.map?.dispose(); c.terrain.material.dispose(); } } // G: gedeeld terreinmateriaal (kern/muren.js terrMatFor) niet weggooien // index = gedeelde terrIndex: niet mee weggooien
   for (const im of c.trees || []) { gone(im); H.treesUndry?.(im); im.dispose(); H.disposeShared(im.geoHi, im.geoLo); const L = layerObjs.bomen, k = L ? L.indexOf(im) : -1; if (k >= 0) L.splice(k, 1); } // own(): gedeelde treeGeo-buffers blijven, eigen aTA + omhulsel weg
   if (c.bundle) { gone(c.bundle); BUNS.delete(c.bundle); c.bundle = null; } // B3: lege bundel weg (kinderen zijn hierboven al los)
   dropVakLayers(key);

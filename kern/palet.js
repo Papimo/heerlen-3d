@@ -5,6 +5,33 @@
 const PALETS = {
   '0': { dakR: '#d0705a', dakB: '#7c8a99', dakO: '#d0705a', gevel: '#f6f2ea', grond: '#efebe2', gras: '#b5d69a', bos: '#8fbf7e', akker: '#e8dca6', water: '#7fb8dc', weg: '#c4c6c9', pad: '#e8e2d6', inkt: '#4a5260' },
 };
+// ---------- R4 kleurrichtingen (ronde 3 K, design/r4_kleuren.html): ?kleur=a|b|c|d, gebruiker koos C (2026-12-11) = standaard. Wens: realistisch maar levendig.
+// pal = basispalet-afwijkingen (→ ground.js ST, daken uPalR), g30 = ground.js G30-groepen, grond(k, kleur) = extra per grondsoort, dak = kern/licht.js R_OLD/R_MID/R_NEW,
+// tone = nabewerking (niet bewaard), licht = kern/klok.js ISO_L.B, shc = cel-schaduwkleur (kern/gevels.js SHC_DAY). C = gemeten uit luchtfoto's (PDOK winter: daken/straten, Sentinel-2 zomer: groen/akker), lichter + iets verzadigder.
+const KLEUREN = {
+  a: { naam: 'Zomerdag NL', pal: { water: '#5a9fd0', akker: '#e0cc84', weg: '#b4b2ae', pad: '#ddd3c1' },
+    g30: { gras: '#9cc46e', bos: '#578e4a', pave: '#dcd2bf', park: '#b4b0a8', grond: '#e8e1d0' },
+    dak: { old: ['#9e3f31', '#ab4a3a', '#8b3a2d'], mid: ['#b4523b', '#c05e44', '#a54a35'], nw: ['#3b3e44', '#4a4e55', '#5c6067'] },
+    tone: { sat: 0.95, con: 1.03, bri: 0.95, warm: 0.02, vib: 0 } },
+  b: { naam: 'Gouden uur', pal: { water: '#5a9fd0', akker: '#e4cb7c', weg: '#b8b2aa', pad: '#e0d3bd' },
+    g30: { gras: '#93bd55', bos: '#4b843d', pave: '#e0d3bb', park: '#b8b2a8', grond: '#ebe1cc' },
+    dak: { old: ['#9e3f31', '#ab4a3a', '#8b3a2d'], mid: ['#b4523b', '#c05e44', '#a54a35'], nw: ['#3b3e44', '#4a4e55', '#5c6067'] },
+    tone: { sat: 0.97, con: 1.08, bri: 0.97, warm: 0.13, vib: 0 },
+    licht: { sun: 22, sunC: '#ffd6a0', sunI: 1.0, sky: '#cdd5e6', gnd: '#c9bba0', ambI: 0.5 }, shc: [0.74, 0.84, 1.12] },
+  c: { naam: 'Luchtfoto', pal: { water: '#4f7d96', akker: '#cdb98a', weg: '#8f8c88', pad: '#c4bcae', dakB: '#5a5d62' },
+    g30: { gras: '#a3b27a', bos: '#62785a', pave: '#c6bfb3', park: '#97948e', grond: '#d9d2c3' },
+    grond: (k, c) => /^crop\.(1|5)\.|akker/.test(k) ? '#cdb98a' : /heide/.test(k) ? '#a8907e' : null,
+    dak: { old: ['#985646', '#a6604c', '#844d3e'], mid: ['#a85f48', '#b46a51', '#985543'], nw: ['#46484c', '#55585d', '#696b6e'] },
+    tone: { sat: 1.0, con: 1.04, bri: 0.97, warm: 0.04, vib: 0 } },
+  d: { naam: 'Helder & schoon', pal: { water: '#4aa3d8', akker: '#ead47e', weg: '#b9bcc0', pad: '#e6e0d4' },
+    g30: { gras: '#8cc95a', bos: '#2f7d47', pave: '#e4ddcf', park: '#b9b8b4', grond: '#ece7db' },
+    grond: (k, c) => c === 'gras' && /weide|crop|berm/.test(k) ? '#a6cc5c' : c === 'gras' && /park|sport|tuin/.test(k) ? '#74b84e' : c === 'bos' && /heesters|struik|boomgaard/.test(k) ? '#4f9a4a' : null,
+    dak: { old: ['#a8443a', '#8f4a3c', '#b45e48'], mid: ['#c4643c', '#6f8090', '#ad4a38'], nw: ['#3e4650', '#5f6c7a', '#858d96'] },
+    tone: { sat: 1.03, con: 1.0, bri: 0.97, warm: 0, vib: 0 },
+    licht: { sunI: 0.72, ambI: 0.74, sky: '#e4ecf4' }, shc: [0.88, 0.95, 1.16] },
+};
+const KQ = (QS.get('kleur') || '').toLowerCase(), KL = KLEUREN[KQ] || (KQ === '0' || /[?&]oudkleur4\b/.test(location.search) ? null : KLEUREN.c); H.kleur = KL; // gekozen 2026-12-11: C Luchtfoto standaard; ?kleur=0 / ?oudkleur4 = v0.26
+if (KL?.pal) Object.assign(PALETS['0'], KL.pal);
 const PAL = { k: '0', P: PALETS['0'] };
 { const hx = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), to = a => '#' + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
   const mx = (a, b, t) => { const A = hx(a), B = hx(b); return to(A.map((v, i) => v + (B[i] - v) * t)); }; // mengen
@@ -32,19 +59,29 @@ Object.assign(U, { uL: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: ne
 Object.assign(U, { uBk: { value: null }, uBkI: { value: null }, uBkR: { value: new THREE.Vector4(0, 0, 512, 0) }, uBkN: { value: new THREE.Vector2(0, 0) }, uBaked: { value: 0 }, uBkAO: { value: 0 } });
 // P5 rustige kleurkracht (v0.25, stappenplan P5): Strakke lijn stond op sat 1,35 / vib 0,4 / bri 1,08 → in lineaire ruimte (post.js gpuGrade) duwt dat gras en daken naar neon;
 // de zon+lucht-belichting (~1,3×) maakt gras al lichter dan zijn palet. Calm = sat 1 · vib 0 · bri 0,93 · con 0,98 · warm 0. Oud: ?oudkleur. LOOKS.lijn (kern/lagen.js, P2) kan dit later overnemen.
-const CALM = { sat: 1, vib: 0, bri: 0.93, con: 0.98, warm: 0 }, OUDKLEUR = /[?&]oudkleur\b/.test(location.search);
+const CALM = { sat: 1, vib: 0, bri: 0.93, con: 0.98, warm: 0 }, OUDKLEUR = /[?&]oudkleur\b/.test(location.search), R3KLEUR = /[?&]r3kleur\b/.test(location.search); // R3-gras/daken: gebruiker 2026-12-11 'niet beter, overal schaduw/donker gras' → alleen met ?r3kleur
 if (!OUDKLEUR) {
   H.on('lookp', k => { if (k !== 'lijn') return; H.setSat(CALM.sat); for (const t of ['con', 'bri', 'warm', 'vib']) H.setTone(t, CALM[t]); }); // kiezen/omzetten naar Strakke lijn
   try { if (!localStorage.getItem('h3d.look8')) { localStorage.setItem('h3d.look8', '1'); // eenmalig: bewaarde Strakke-lijn-waarden van bestaande bezoekers → rustig
     if (localStorage.getItem('h3d.lookp') === 'lijn') { localStorage.setItem('h3d.sat', CALM.sat); localStorage.setItem('h3d.tone', JSON.stringify({ con: CALM.con, bri: CALM.bri, warm: CALM.warm, vib: CALM.vib })); } } } catch {}
 }
+U.uPostN = { value: KL?.postN || 5 }; // posterstappen (kern/post.js gpuGrade; verzoek K → G): 5 = huidige 6 helderheidsniveaus
+// R4 ?kleur: toon + licht zetten (niet bewaren). Na de Strakke-lijn-omzetting ('lookp', CALM hierboven) en zodra klok.js/gevels.js geladen zijn.
+if (KL) { const kTone = () => { const t = KL.tone; if (!t) return; U.uSat.value = t.sat; U.uCon.value = t.con; U.uBri.value = t.bri; U.uWarm.value = t.warm; U.uVib.value = t.vib; redraw(); };
+  H.on('lookp', kTone);
+  addEventListener('DOMContentLoaded', () => { if (KL.licht) Object.assign(ISO_L.B, KL.licht); if (KL.shc) SHC_DAY.setRGB(...KL.shc); kTone(); if (scene) { sunKey = ''; applyNight(); } }); }
 // R3 (v0.26): gras/bos rustiger. Grond-groen (ground.js G30 #86c95e/#4f9e4c + berm/sport/akker-groen) rendert nog te fel/minty: verzadiging ×0,6, lichtheid ×0,78 (drempel: ≥ ~0,80 rendert weer licht-neon, zie Leerpunten) op elk
-// groen grondkleur-standaardwaarde; eigen keuzes (h3d.grond) gaan voor. Wacht tot H.grondKleur bestaat (ground.js bouwt later). Oud: ?oudkleur. Roodtinten daken: kern/licht.js R_OLD/R_MID.
-if (!OUDKLEUR) { const calmG = hex => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+// groen grondkleur-standaardwaarde; eigen keuzes (h3d.grond) gaan voor. Wacht tot H.grondKleur bestaat (ground.js bouwt later). Afgewezen 2026-12-11 → alleen met ?r3kleur. Roodtinten daken: kern/licht.js R_OLD/R_MID.
+if (R3KLEUR) { const calmG = hex => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
     if (!(g > r + 0.03 && g > b + 0.03) || !d) return null; let s = d / (1 - Math.abs(2 * l - 1)), h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; s *= 0.6; const l2 = l * 0.78, c = (1 - Math.abs(2 * l2 - 1)) * s, x = c * (1 - Math.abs(h % 2 - 1)), m = l2 - c / 2, i = Math.floor(h), q = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][i % 6];
     return '#' + q.map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join(''); };
   const t = setInterval(() => { if (!H.grondKleur || !H.grondSoorten) return; clearInterval(t); let saved = false; try { saved = !!localStorage.getItem('h3d.grond'); } catch {} if (saved) return;
     const o = {}; for (const s of H.grondSoorten()) { if (s.cur !== s.def || /water|zwembad|beek|heide/.test(s.k)) continue; const c = calmG(s.def); if (c) o[s.k] = c; } H.grondKleur(o, true); }, 500); }
+// R5 seizoenvarianten (ronde 3 K, design/r5_seizoenen.html): ?seiz=a (rustig/realistisch) | b (uitgesproken) | 0 (v0.26). Standaard (gekozen 2026-12-12): herfst B, winter B, lente 0, schemer A. Kleuren in kern/shaders.js (SV), schemerlicht hier (klok.js ISO_L.eve).
+H.seizV = /^[0ab]$/.test(QS.get('seiz') || '') ? QS.get('seiz') : '';
+{ const EVE = { '0': null, a: { sun: 16, sunC: '#ffad72', sunI: 1.0, sky: '#9098bc', gnd: '#706268', ambI: 0.56, hor: '#f4b07c', zen: '#3a4c88' }, // gouden schemer: hogere zon, minder lange schaduw
+    b: { sun: 12, sunC: '#ffbe94', sunI: 0.55, sky: '#8494c8', gnd: '#5a5a70', ambI: 0.72, hor: '#e9a6a0', zen: '#33467e' } }[H.seizV || 'a']; // blauw uur: zachte zon, veel hemellicht
+  if (EVE) addEventListener('DOMContentLoaded', () => { Object.assign(ISO_L.eve, EVE); if (scene) { sunKey = ''; applyNight(); } }); }
 // seizoenen (knop in Sfeer): één uniform, geen animatie; 0 zomer · 1 herfst · 2 winter · 3 lente. Kleuren in kern/shaders.js (TSL).
 const SEASONS = ['zomer', 'herfst', 'winter', 'lente'];
 U.uSeason = { value: 0 };

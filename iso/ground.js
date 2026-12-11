@@ -204,8 +204,10 @@
   // ontwerp 30 A Zondagochtend (v0.18; ?no30 = oud): groen in 2 tinten (gras/bos), warme lichte bestrating, één parkeer- en één grondkleur.
   // Groepering op sleutelnaam + oorspronkelijke kleur; water, wegdek, fietspad, spoor, heide en graanvelden blijven. GRONDPALET gaat voor.
   const NO30 = new URLSearchParams(location.search).has('no30');
-  const G30 = { gras: '#86c95e', bos: '#4f9e4c', pave: '#e8dcc6', park: '#c9c6c0', grond: '#efe6d4' };
-  const rust30 = (k, orig) => {
+  const KLG = H.kleur || null; // R4 ?kleur=a–d (kern/palet.js KLEUREN): eigen G30-groepen + grond(k, groep) per soort
+  const G30 = Object.assign({ gras: '#86c95e', bos: '#4f9e4c', pave: '#e8dcc6', park: '#c9c6c0', grond: '#efe6d4' }, KLG?.g30);
+  const rust30 = (k, orig) => { const r = rust30a(k, orig); if (!KLG?.grond) return r; const g = r && Object.keys(G30).find(q => G30[q] === r); return KLG.grond(k, g || '', orig) || r; };
+  const rust30a = (k, orig) => {
     if (NO30 || /water|zwembad|beek|^rib\.|asp|snelweg|autoweg|hoofd|bike|fiets|klinkers|baan|heide|spoor|rails|ballast|sleeper|tram|bridge|chalk|paint|graveBlots/.test(k)) return null;
     const n = parseInt(orig.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255, groen = g > r + 8 && g > b + 8;
     if (k === 'base' || /wonen$/.test(k)) return G30.grond;
@@ -1064,7 +1066,7 @@
     const tpm = w / (R - L);
     GT.uTpm.value = tpm;
     r.getClearColor(clr); const ca = r.getClearAlpha(), at = r.getRenderTarget();
-    r.setRenderTarget(rtG); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(gScene, top);
+    r.setRenderTarget(rtG); r.setClearColor(0x000000, 0); r.clear(true, false, false); r.render(gScene, top); for (const m of GV.fresh) m.frustumCulled = true; GV.fresh.length = 0;
     r.setClearColor(clr, ca); r.setRenderTarget(at);
     GU.uGrVP.value.multiplyMatrices(top.projectionMatrix, top.matrixWorldInverse);
     GU.uGrM.value.set(1 / (R - L), 1 / (T - B)); GU.uGrTpm.value = tpm; GU.uGrOn.value = 1;
@@ -1111,7 +1113,8 @@
   function vakF(F, ix) { const o = Object.assign({}, F); for (const L of ['land', 'bgt', 'area', 'crop', 'pitch', 'line', 'cross', 'jn', 'isl', 'med', 'park', 'grave']) o[L] = ((ix && ix[L]) || []).map(n => F[L][n]); return o; }
   const GROND_OUD = new URLSearchParams(location.search).has('grondoud');
   const VAK = H.VAK || !new URLSearchParams(location.search).has('nogrvak'); // fase 2: met per-vak data altijd per vak
-  const GV = { m: new Map(), q: [], busy: null, w: null, F: null, IX: null, mb: 0, ms: 0, n: 0 }; // m: 'i_j' → mesh (null = leeg vak)
+  const OUDGR2 = /[?&]oudgrond2\b/.test(location.search);
+  const GV = { fresh: [], m: new Map(), q: [], busy: null, w: null, F: null, IX: null, mb: 0, ms: 0, n: 0 }; // m: 'i_j' → mesh (null = leeg vak)
   function vakStart(t0) {
     G.gen = 'vak';
     const ready = how => { G.ready = true; console.info(`heerlen-3d grond: per vak${H.VAK ? ' uit data/v' : ''} (${how}), voorbereiden ${Math.round(performance.now() - t0)} ms`); for (const c of H.chunks.values()) if (c.gOn) vakWant(c); };
@@ -1196,6 +1199,7 @@
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x0 + km / 2, y0 + km / 2, 0), km * 0.75); // alles buiten het vak wordt geknipt
         m = new THREE.Mesh(g, GMAT); m.rotation.x = -Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; // (x, y) → wereld (x, 0, −y)
         m.userData.clip = new THREE.Vector4(x0, y0, x0 + km, y0 + km); m.userData.mb = (o.P.byteLength + o.C.byteLength + o.K.byteLength + o.O.byteLength + o.U.byteLength + o.I.byteLength + (o.S?.byteLength || 0)) / 1048576;
+        if (!OUDGR2) { m.frustumCulled = false; GV.fresh.push(m); } // G: 1× meetekenen ook buiten beeld → upload → JS-kopie los (onUpload); anders bleef ±67 MB hangen. ?oudgrond2 = oud
         gScene.add(m); GV.mb += m.userData.mb;
       }
       GV.m.set(key, m); GV.n++; if (b) GV.ms += performance.now() - b.t;

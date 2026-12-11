@@ -1,6 +1,7 @@
 // Wat is er nieuw (klik op "Zuid-Limburg" linksboven, ui.js openReleases). Nieuwste bovenaan; gewone taal, geen techniek.
 // Bij elke release een regel erbij (skill release / wiki Status is de technische versie).
 window.H3D_RELEASES = [
+  ['0.27', '2026-12-11', 'Echtere kleuren, zoals op een luchtfoto, en mooiere seizoenen en schemer. Minder haperen als er nieuwe stukken kaart binnenkomen en minder geheugen.'],
   ['0.26', '2026-12-11', 'Draaien hapert niet meer (was tot anderhalve seconde stil). Rustiger kleuren: zachter groen en terracotta daken. Op de telefoon blijft de kaart scherper.'],
   ['0.25', '2026-12-10', 'Vloeiender: pannen, zoomen en draaien gaan tot twee keer zo soepel (minder losse onderdelen per beeld). Op de telefoon is de kaart scherper. Rustigere kleuren: gras en daken niet meer neon.'],
   ['0.24.1', '2026-12-10', 'Reparatie: de kaart bleef na 0.24 leeg. Hij laadt weer, ook in browsers zonder WebGPU.'],

@@ -44,7 +44,7 @@ function gpuInit() {
     try { db(f); } finally { scene.background = bg; renderer.setClearColor(clr, ca); } };
   const v2 = () => T.uniform(new THREE.Vector2()), f = (x = 0) => T.uniform(x);
   const u = GP.u = { res: v2(), time: f(), half: f(), move: f(), w: f(1), dk: f(), k: f(0.85), pd: f(), post: f(), fog: v2(), near: f(1), far: f(1000), ortho: f(1), dyn: f(), camW: T.uniform(new THREE.Matrix4()),
-    ink: T.uniform(H.isoColors.ink), dbg: T.uniform(DBG_U.value), sat: H.tslU(U.uSat), con: H.tslU(U.uCon), bri: H.tslU(U.uBri), warm: H.tslU(U.uWarm), vib: H.tslU(U.uVib) };
+    ink: T.uniform(H.isoColors.ink), dbg: T.uniform(DBG_U.value), sat: H.tslU(U.uSat), con: H.tslU(U.uCon), bri: H.tslU(U.uBri), warm: H.tslU(U.uWarm), vib: H.tslU(U.uVib), pN: H.tslU(U.uPostN || { value: 5 }) }; // pN: posterstappen (verzoek K, kern/palet.js U.uPostN; 5 = oud)
   const oT = sp.getTextureNode('output'), nT = sp.getTextureNode('normal'), dT = sp.getTextureNode('depth'), dcT = dp.getTextureNode('output'), dnT = dp.getTextureNode('normal'), ddT = dp.getTextureNode('depth');
   const uvOf = (ox, oy) => ox === 0 && oy === 0 ? T.screenUV : T.screenUV.add(T.vec2(ox, T.float(oy).negate()).div(u.res)); // ox/oy in px, +y = omhoog (zoals WebGL)
   const zOf = (t, q) => { const d = t.sample(q), vz = T.select(u.ortho.greaterThan(0.5), T.orthographicDepthToViewZ(d, u.near, u.far), T.perspectiveDepthToViewZ(d, u.near, u.far));
@@ -66,7 +66,7 @@ function gpuInit() {
   const sAt = q => zOf(dT, q), snAt = q => T.unpackRGBToNormal(nT.sample(q).rgb);
   GP.Gs = { ...GP.G, n: (ox = 0, oy = 0) => snAt(uvOf(ox, oy)), d: (ox = 0, oy = 0) => sAt(uvOf(ox, oy)), nAt: snAt, dAt: sAt, dynOver: c => c, dynAt: () => T.bool(false) };
   GP.G.dynAt = dynAt;
-  GP.sp = sp; GP.dp = dp; GP.pipe = new THREE.RenderPipeline(renderer);
+  GP.sp = sp; GP.dp = dp; GP.pipe = new THREE.RenderPipeline(renderer); GP.cache = new Map();
 }
 function gpuBase(G, fl) { // = post-fragmentshader (omlijning, Filmisch + gloed, kleurfilters, posterkleuren, inkt, rijmist)
   const T = THREE.TSL, u = G.u, { vec2, vec3, float, mix, max, smoothstep, dot, abs, clamp, pow, select } = T, LUM = vec3(0.2126, 0.7152, 0.0722);
@@ -102,7 +102,7 @@ function gpuGrade(c, d0, fl, u) {
     c = select(u.vib.greaterThan(0), max(mix(vec3(dot(lc, LUM)), lc, u.vib.mul(sv.oneMinus().mul(0.7).add(max(gr, og).mul(0.8))).add(1)), 0), c); }
   c = pow(max(c, 0).div(0.18), vec3(u.con)).mul(0.18); // contrast rond middengrijs
   c = c.mul(u.bri).mul(vec3(u.warm.mul(0.12).add(1), u.warm.mul(0.02).add(1), u.warm.mul(-0.14).add(1))); // helderheid + warmte
-  if (fl.poster) { const ps = pow(clamp(c, 0, 1), vec3(1 / 2.2)), pl = dot(ps, vec3(0.299, 0.587, 0.114)), pq = T.floor(pl.mul(5).add(0.5)).div(5);
+  if (fl.poster) { const ps = pow(clamp(c, 0, 1), vec3(1 / 2.2)), pl = dot(ps, vec3(0.299, 0.587, 0.114)), pq = T.floor(pl.mul(u.pN).add(0.5)).div(u.pN);
     c = select(d0.greaterThan(0), pow(clamp(ps.mul(pq.add(0.04)).div(pl.add(0.04)), 0, 1), vec3(2.2)), c); }
   return c;
 }
@@ -128,6 +128,8 @@ function gpuComp(still, G, fl, on) {
   if (fl.drive) c = select(p0.d.greaterThan(0), mix(c, G.sky(G.uv), smoothstep(u.fog.x, u.fog.y, p0.d)), c);
   return T.vec4(select(near, c, sc), 1);
 }
+// ?oudpijp = oud: één RenderPipeline, bij elke sleutelwissel de hele eindshader opnieuw bouwen. Nu: per sleutel bewaard (max PIJP_MAX, oudste weg).
+const OUDPIJP = QS.has('oudpijp'), PIJP_MAX = 4;
 function gpuPipe(full) {
   if (!GP.sp) gpuInit();
   const u = GP.u; renderer.getDrawingBufferSize(dbs);
@@ -144,9 +146,16 @@ function gpuPipe(full) {
   if (key !== GP.key) {
     const a1 = DYNPOST && on.every(p => p.dyn || p.dynOk), G = a1 ? GP.Gs : GP.G; // A1 alleen als elke stap iets voor de bewegende laag heeft (dyn) of hem mag overslaan (dynOk); anders (stijl, pen, weer …) oude weg
     GP.G.fl = GP.Gs.fl = fl; let c = gpuBase(G, fl); for (const p of on) c = p.gpu(c, G, p);
-    if (GP.still) { GP.still.dispose(); GP.still = null; }
-    if (a1) { GP.still = THREE.TSL.rtt(c, null, null, { autoUpdate: false }); GP.still.name = 'eindbeeld'; c = gpuComp(GP.still, GP.G, fl, on); }
-    GP.pipe.outputNode = c; GP.pipe.needsUpdate = true; GP.key = key; GP.skip = false; GP.chain = true;
+    const hit = OUDPIJP ? null : GP.cache.get(key);
+    if (hit) { GP.cache.delete(key); GP.cache.set(key, hit); GP.pipe = hit.pipe; GP.still = hit.still; } // v0.27 G: al gebouwd → wisselen, niet opnieuw bouwen (iso/laden.js zet zijn stap steeds aan/uit: 12× ±26 ms per bench)
+    else {
+      if (OUDPIJP && GP.still) { GP.still.dispose(); GP.still = null; }
+      if (!OUDPIJP) { GP.pipe = new THREE.RenderPipeline(renderer); GP.still = null; }
+      if (a1) { GP.still = THREE.TSL.rtt(c, null, null, { autoUpdate: false }); GP.still.name = 'eindbeeld'; c = gpuComp(GP.still, GP.G, fl, on); }
+      GP.pipe.outputNode = c; GP.pipe.needsUpdate = true;
+      if (!OUDPIJP) { GP.cache.set(key, { pipe: GP.pipe, still: GP.still }); if (GP.cache.size > PIJP_MAX) { const [k0, e] = GP.cache.entries().next().value; GP.cache.delete(k0); e.still?.dispose(); e.pipe.dispose?.(); } }
+    }
+    GP.key = key; GP.skip = false; GP.chain = true;
   } else GP.skip = !full && GP.drawn;
   if (GP.still && (full || GP.chain || !GP.drawn)) GP.still.textureNeedsUpdate = true; // A1: ketting opnieuw; anders alleen dp + gpuComp
   GP.pipe.render(); GP.drawn = true; GP.skip = false; GP.chain = false;

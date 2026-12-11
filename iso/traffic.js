@@ -62,12 +62,21 @@
     if (!built) { if (H.areaInfo) build(); return; }
     reKeys.add(c.i + '_' + c.j); reT ||= setTimeout(reheight, 500); // bundelen
   }
+  // v0.27 G: routes per stukje (±4 ms per taak) i.p.v. allemaal in één taak (was 50-60 ms); ?oudspreid = oud
+  const SPREID = !new URLSearchParams(location.search).has('oudspreid');
+  let reI = 0, reK = null;
   function reheight() {
     reT = 0;
-    for (const R of ALLR) for (const k of reKeys) if (R.keys.has(k)) { heights(R); break; }
+    if (SPREID) {
+      if (!reK) { reK = new Set(reKeys); reKeys.clear(); reI = 0; }
+      const t0 = performance.now();
+      for (; reI < ALLR.length && performance.now() - t0 < 4; reI++) { const R = ALLR[reI]; for (const k of reK) if (R.keys.has(k)) { heights(R); break; } }
+      if (reI < ALLR.length) { reT = setTimeout(reheight, 0); return; }
+      reK = null; if (reKeys.size) reT = setTimeout(reheight, 500); // intussen nieuwe vakken: nog een ronde
+    } else for (const R of ALLR) for (const k of reKeys) if (R.keys.has(k)) { heights(R); break; }
     let st = false;
     for (const g of groups) if (g.h == null) { g.h = hAt(O[0] + g.x, O[1] + g.y); if (g.h != null) st = true; }
-    reKeys.clear();
+    if (!SPREID) reKeys.clear();
     if (st && stopMesh) { const vis = stopMesh.visible; H.scene.remove(stopMesh); stopMesh.traverse(o => o.geometry?.dispose()); buildStops(stopMesh.userData.mat); stopMesh.visible = vis; }
     H.redraw?.();
   }

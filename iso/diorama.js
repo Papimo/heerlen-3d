@@ -18,7 +18,7 @@
   const _bb = new THREE.Box3();
   function inside(o) {
     if (o.userData.dioIn === undefined) {
-      const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
+      const g = o.geometry; if (!g.boundingBox) { if (!g.attributes.position?.array?.length && g.boundingSphere) g.boundingSphere.getBoundingBox(g.boundingBox = new THREE.Box3()); else g.computeBoundingBox(); } // G (v0.27): posities na upload losgelaten (kern/pand.js H.dropOnUpload) → uit de bol
       _bb.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
       o.userData.dioIn = !o.isInstancedMesh && !_bb.isEmpty() && allIn(_bb.min.x + O[0] - 10, O[1] - _bb.max.z - 10, _bb.max.x + O[0] + 10, O[1] - _bb.min.z + 10);
     }
@@ -36,12 +36,14 @@
     x.fillStyle = '#000'; x.fillRect(0, 0, W, Hh);
     path(); x.fillStyle = x.strokeStyle = '#00ff00'; x.lineWidth = 2 * 8 / res; x.lineJoin = 'round'; x.fill(); x.stroke();
     x.globalCompositeOperation = 'lighter'; path(); x.fillStyle = '#ff0000'; x.fill();
-    const px = x.getImageData(0, 0, W, Hh).data;
-    inMask = (X, Y) => { const i = Math.floor((X - X0) / res), j = Math.floor((Y1 - Y) / res); return i >= 0 && j >= 0 && i < W && j < Hh && px[(j * W + i) * 4] > 127; };
+    // G (v0.27, ?oudgeheugen = oud): alleen het rode kanaal bewaren (1 byte/pixel; RGBA hield ±30 MB vast), canvas-pixels daarna los
+    const rgba = x.getImageData(0, 0, W, Hh).data, OUDG = /[?&]oudgeheugen\b/.test(location.search), ST = OUDG ? 4 : 1;
+    let px = rgba; if (!OUDG) { px = new Uint8Array(W * Hh); for (let k = 0; k < px.length; k++) px[k] = rgba[k * 4]; }
+    inMask = (X, Y) => { const i = Math.floor((X - X0) / res), j = Math.floor((Y1 - Y) / res); return i >= 0 && j >= 0 && i < W && j < Hh && px[(j * W + i) * ST] > 127; };
     allIn = (xa, ya, xb, yb) => { // hele RD-rechthoek binnen de grens (elke maskerpixel)
       const i0 = Math.floor((xa - X0) / res), i1 = Math.floor((xb - X0) / res), j0 = Math.floor((Y1 - yb) / res), j1 = Math.floor((Y1 - ya) / res);
       if (i0 < 0 || j0 < 0 || i1 >= W || j1 >= Hh) return false;
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (px[(j * W + i) * 4] <= 127) return false;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (px[(j * W + i) * ST] <= 127) return false;
       return true;
     };
     const t = new THREE.CanvasTexture(cv); t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter;

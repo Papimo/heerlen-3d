@@ -175,7 +175,7 @@ H.chunk = async (h, b64) => {
     tg.setAttribute('position', new THREE.BufferAttribute(tp, 3));
     tg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(N * N * 2), 2));
     tg.setIndex(terrIndex(N, 1)); tg.computeVertexNormals(); tg.computeBoundingSphere(); c.tStep = 1;
-    c.terrain = new THREE.Mesh(tg, terrMat(new THREE.MeshLambertMaterial({ color: STYLES[style].bg })));
+    c.terrain = new THREE.Mesh(tg, terrMatFor(style));
     c.terrain.receiveShadow = true; c.terrain.renderOrder = 1; // terrein als laatste (dure shader): wat panden/linten/bomen bedekken valt weg in de dieptetest
     c.terrain.userData.chunk = c;
     c.vak = H.VAK ? await vakWait(h.i, h.j) : null; // B1 (fase 2): lagen van dit vak (null = globale data)
@@ -189,6 +189,7 @@ H.chunk = async (h, b64) => {
     // stap 2 (loadTick kiest wanneer): panden, groeien op bouwjaar
     c._bld = () => {
       c.mesh = build('v', 'roof', 'wall', h.nv, h.nr, h.nw, true);
+      if (!OUDGEH) buf = G = null; // G (v0.27): uitgepakte vakbuffer loslaten; anders houden onBeforeShadow/onAfterShadow (zelfde scope) hem per vak vast (±25 MB)
       wallGroups(c, isoWallMask());
       // schaduwkaart: altijd alle muren (zon staat los van de camera); eerste muurgroep tijdelijk over alle muren, de rest leeg
       c.mesh.onBeforeShadow = (r, o, cam, sc, geo, dm, gr) => {
@@ -200,7 +201,7 @@ H.chunk = async (h, b64) => {
       c.growing = true; c.mesh.castShadow = false; if (!c.growWait) growing.add(c);
       if (c.lo) c.lo.visible = false;
       applyHidden(c);
-      emit('chunk', c); // iso/*.js: eigen spul per vak (c.i, c.j, c.x0, c.y0 in RD, c.mesh, c.terrain)
+      chunkEmit(c); // iso/*.js (via wachtrij, kern/vakken.js chunkPump): eigen spul per vak (c.i, c.j, c.x0, c.y0 in RD, c.mesh, c.terrain)
       redraw();
     };
     lsTerrain(h.i, h.j, c);
@@ -230,7 +231,14 @@ function growDone(c) {
   if (!('grown' in TL)) TL.grown = performance.now();
   grownQ.push([c, chunkMarks]); for (const fn of H.listeners.grown || []) grownQ.push([c, fn]);
 }
-const NOA3 = QS.has('noA3'), grownQ = [];
+const NOA3 = QS.has('noA3'), OUDGEH = QS.has('oudgeheugen'), grownQ = [];
+// G deel 2 (v0.27): één gedeeld terreinmateriaal per stijl i.p.v. één per vak. kern/shaders.js gpuSet geeft elk materiaal een unieke
+// customProgramCacheKey → elk nieuw vak bouwde een eigen shader (±20 ms, 49× tijdens bench). `?oudterrein` = oud (eigen materiaal per vak).
+const OUDTERR = QS.has('oudterrein'), TERR_MATS = new Map();
+const terrMatFor = st => {
+  if (OUDTERR) return terrMat(new THREE.MeshLambertMaterial({ color: STYLES[st].bg }));
+  let m = TERR_MATS.get(st); if (!m) TERR_MATS.set(st, m = terrMat(new THREE.MeshLambertMaterial({ color: STYLES[st].bg }))); m.userData.shared = true; return m;
+};
 function runGrownQ() {
   const t0 = performance.now();
   do { const [c, fn] = grownQ.shift(); if (H.chunks.get(c.i + '_' + c.j) === c) fn(c); } // intussen ontladen → overslaan

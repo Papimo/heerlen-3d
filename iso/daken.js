@@ -125,11 +125,14 @@
         F.col.assign(T.mix(F.col, T.vec3(0.78, 0.8, 0.82), T.mix(seam, f(0.073), T.smoothstep(0.2, 0.6, fw)).mul(0.8))); } }; }));
     return m;
   }
+  const OUDDAK = /[?&]ouddak\b/.test(location.search);
   function flush() {
     for (const k in L) {
       const l = L[k], cnt = l.m.length / 16; if (!cnt) { if (l.mesh) l.mesh.count = 0; continue; }
       if (!l.mesh || cnt > l.cap) {
-        if (l.mesh) { H.scene.remove(l.mesh); l.mesh.dispose(); }
+        // G (v0.27): oude mesh pas wegdoen als de nieuwe getekend is: three r187 gooit de shader uit de cache zodra zijn laatste gebruiker
+        // weg is → anders bij elke groei (cap ×1,5) shader opnieuw bouwen (15× per bench). Oude BoxGeometry nu ook weg. `?ouddak` = oud.
+        if (l.mesh) { const old = l.mesh; H.scene.remove(old); if (OUDDAK) old.dispose(); else setTimeout(() => { old.dispose(); old.geometry.dispose(); }, 3000); }
         l.cap = Math.max(256, cnt * 1.5 | 0);
         l.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), l.mat ||= material(k), l.cap);
         if (KIND[k].colors) l.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.cap * 3), 3);

@@ -359,8 +359,8 @@
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('color', new THREE.BufferAttribute(C, 3));
     g.setAttribute('aTint', new THREE.BufferAttribute(T, 1)); g.setAttribute('aGlow', new THREE.BufferAttribute(G, 1));
-    g.computeBoundingSphere();
-    return g;
+    g.computeBoundingSphere(); g.computeBoundingBox(); // box ook vooraf: iso/diorama.js inside() vraagt hem later (dan zijn de posities al weg)
+    return H.dropOnUpload ? H.dropOnUpload(g) : g; // G (v0.27): JS-kopie weg na GPU-upload (±50 MB; niets leest deze geometrie daarna), kern/pand.js
   }
   const rad = d => (90 - d) * Math.PI / 180; // richting° (0 = noord, met de klok mee) → draaiing om y
   const VAK = []; // { c, group, trees: [im], small: [im] }

@@ -225,7 +225,7 @@
       if (job.n === 1) { // 1 · van bovenaf: alleen hoogte (vak + rand RR)
         const back = sceneOn();
         topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
-        scene.overrideMaterial = topHMat; r.setRenderTarget(topRT); r.render(scene, topCam); scene.overrideMaterial = null; back(); job.n = 2;
+        try { scene.overrideMaterial = topHMat; r.setRenderTarget(topRT); r.render(scene, topCam); } finally { scene.overrideMaterial = null; back(); } job.n = 2; // G: altijd herstellen (fout → anders scene.fog = null voor altijd)
         if (!all) return;
       }
       // 2 · compute: zon + AO → midTex, onder/boven → atlasplek
@@ -239,6 +239,7 @@
     }
     if (job.n <= 2) {
       const back = sceneOn(); let did = false;
+      try { // G: altijd herstellen, ook bij een fout
       if (job.n === 1) { // 1 · diepte vanuit de zon
         lightCam.position.set(cx, cy, cz).addScaledVector(sun, 4000); lightCam.lookAt(cx, cy, cz); lightCam.updateMatrixWorld(); lightCam.updateProjectionMatrix();
         scene.overrideMaterial = depthMat; r.setRenderTarget(depthRT); r.render(scene, lightCam); job.n = 2; did = true;
@@ -249,7 +250,7 @@
         topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
         scene.overrideMaterial = topMat; r.setRenderTarget(topRT); r.render(scene, topCam); job.n = 3;
       }
-      scene.overrideMaterial = null; back();
+      } finally { scene.overrideMaterial = null; back(); }
       if (!all) return;
     }
     const st = { rt: r.getRenderTarget(), ac: r.autoClear };
