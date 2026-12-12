@@ -64,7 +64,7 @@
   }
   // v0.27 G: routes per stukje (±4 ms per taak) i.p.v. allemaal in één taak (was 50-60 ms); ?oudspreid = oud
   const SPREID = !new URLSearchParams(location.search).has('oudspreid');
-  let reI = 0, reK = null;
+  let reI = 0, reK = null, stopPend = false;
   function reheight() {
     reT = 0;
     if (SPREID) {
@@ -77,6 +77,8 @@
     let st = false;
     for (const g of groups) if (g.h == null) { g.h = hAt(O[0] + g.x, O[1] + g.y); if (g.h != null) st = true; }
     if (!SPREID) reKeys.clear();
+    if (!new URLSearchParams(location.search).has('oudhaltes') && (st || stopPend) && stopMesh && H.moving?.()) { stopPend = true; reT ||= setTimeout(reheight, 500); return; } // v0.28.2: haltes (tot 40 ms) pas na het slepen opnieuw; ?oudhaltes = meteen
+    st ||= stopPend; stopPend = false;
     if (st && stopMesh) { const vis = stopMesh.visible; H.scene.remove(stopMesh); stopMesh.traverse(o => o.geometry?.dispose()); buildStops(stopMesh.userData.mat); stopMesh.visible = vis; }
     H.redraw?.();
   }

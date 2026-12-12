@@ -1,6 +1,9 @@
 // Wat is er nieuw (klik op "Zuid-Limburg" linksboven, ui.js openReleases). Nieuwste bovenaan; gewone taal, geen techniek.
 // Bij elke release een regel erbij (skill release / wiki Status is de technische versie).
 window.H3D_RELEASES = [
+  ['0.28.2', '2026-12-12', 'Minder haperen als je naar een nieuw stuk kaart schuift: wegen, groen, bomen en boerderijen worden nu in kleine stukjes opgebouwd in plaats van in één keer.'],
+  ['0.28.1', '2026-12-11', 'Schuiven over de kaart gaat veel soepeler: de straatnamen en pins kostten bij elk beeld veel rekenwerk. Straatnamen hebben nu een scherpe witte rand in plaats van een zachte gloed.'],
+  ['0.28', '2026-12-11', 'Veel vloeiender schuiven, zoomen en draaien: de kaart hergebruikt het vorige beeld als je schuift of zoomt, en gras en struiken worden per stuk kaart in één keer getekend.'],
   ['0.27', '2026-12-11', 'Echtere kleuren, zoals op een luchtfoto, en mooiere seizoenen en schemer. Minder haperen als er nieuwe stukken kaart binnenkomen en minder geheugen.'],
   ['0.26', '2026-12-11', 'Draaien hapert niet meer (was tot anderhalve seconde stil). Rustiger kleuren: zachter groen en terracotta daken. Op de telefoon blijft de kaart scherper.'],
   ['0.25', '2026-12-10', 'Vloeiender: pannen, zoomen en draaien gaan tot twee keer zo soepel (minder losse onderdelen per beeld). Op de telefoon is de kaart scherper. Rustigere kleuren: gras en daken niet meer neon.'],

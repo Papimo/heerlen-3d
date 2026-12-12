@@ -17,13 +17,14 @@
   };
   const S0 = split(GD?.line || [], GD?.q || 0.5);
   if (!S0.MAIN.length && !H.VAK) return;
+  const SKIP = !/[?&]oudrails\b/.test(location.search) && H.VAK;
   const STEP = 4, OFF = 0.9, POST = [0.07, 0.8], BEAM = [0.45, 0.78];
   const C = { steel: new THREE.Color('#b9bec4'), dark: new THREE.Color('#7d838a'), post: new THREE.Color('#8e949b') };
   let O = null, km = 1000, mat = null, group = null;
   const VAK = new Map(); // vaksleutel → { c, mesh }
   const key = (x, y) => Math.floor(x / km) + '_' + Math.floor(y / km);
 
-  function prep(S) {
+  function prep(S, c) { // c (v0.28.2): alleen afrit-stukken bij dit vak in het raster (blocked() vraagt alleen punten ín het vak)
     O = H.areaInfo.origin; km = H.areaInfo.km || 1000;
     const { q, MAIN, LINKS } = S; let segs;
     const dec = r => { const a = []; let x = 0, y = 0; for (let k = 0; k < r.d.length; k += 2) { x += r.d[k]; y += r.d[k + 1]; a.push([O[0] + x * q, O[1] + y * q]); } return a; };
@@ -33,6 +34,7 @@
     for (const r of LINKS) {
       const a = dec(r);
       for (let i = 0; i + 1 < a.length; i++) {
+        if (c && SKIP && (Math.max(a[i][0], a[i + 1][0]) < c.x0 - 60 || Math.min(a[i][0], a[i + 1][0]) > c.x0 + km + 60 || Math.max(a[i][1], a[i + 1][1]) < c.y0 - 60 || Math.min(a[i][1], a[i + 1][1]) > c.y0 + km + 60)) continue;
         const s = [a[i][0], a[i][1], a[i + 1][0], a[i + 1][1], r.w / 2 + 1.2];
         for (let gx = Math.floor(Math.min(s[0], s[2]) / G) - 1; gx <= Math.floor(Math.max(s[0], s[2]) / G) + 1; gx++)
           for (let gy = Math.floor(Math.min(s[1], s[3]) / G) - 1; gy <= Math.floor(Math.max(s[1], s[3]) / G) + 1; gy++) { const k = gx + ',' + gy; (segs.get(k) || segs.set(k, []).get(k)).push(s); }
@@ -50,7 +52,7 @@
 
   function build(c) {
     let S = S0;
-    if (H.VAK && c.vak) { const g = c.vak.ground || {}; S = split(g.line || [], g.q || 0.5); prep(S); if (!S.MAIN.length) return; }
+    if (H.VAK && c.vak) { const g = c.vak.ground || {}; S = split(g.line || [], g.q || 0.5); prep(S, c); if (!S.MAIN.length) return; }
     else if (!S0.segs) prep(S0);
     const MAIN = S.MAIN;
     const pos = [], col = [];
@@ -63,6 +65,8 @@
         let prev = null, carry = 0;
         for (let i = 0; i + 1 < a.length; i++) {
           const [x0, y0] = a[i], [x1, y1] = a[i + 1], L = Math.hypot(x1 - x0, y1 - y0); if (L < 1e-3) continue;
+          if (SKIP && (Math.max(x0, x1) + hw < c.x0 - 1 || Math.min(x0, x1) - hw > c.x0 + km + 1 || Math.max(y0, y1) + hw < c.y0 - 1 || Math.min(y0, y1) - hw > c.y0 + km + 1)) { // v0.28.2: stuk ver buiten dit vak → niet aflopen (was tot 59 ms per vak: hele snelweg); ?oudrails = oud
+            prev = null; carry = (carry - L) % STEP; if (carry < 0) carry += STEP; continue; }
           const ux = (x1 - x0) / L, uy = (y1 - y0) / L, nx = -uy * side, ny = ux * side;
           for (let s = carry; s <= L; s += STEP) {
             const px = x0 + ux * s + nx * hw, py = y0 + uy * s + ny * hw;
@@ -94,8 +98,7 @@
   function detail(v) {
     const drv = !!H.driving?.(), d = H.treeDist ? H.treeDist(H.chunkDist(v.c) * H.lens()) : 0;
     const vis = drv ? H.chunkDist(v.c) < (H.DRV_FAR || 650) + 100 : d < 1800;
-    if (v.mesh.visible !== vis) { v.mesh.visible = vis; return true; }
-    return false;
+    return H.riseVis(v.mesh, vis, 1.2); // omhoog groeien (kern/tegels.js)
   }
   const done = new Set();
   H.on('terrain', c => {

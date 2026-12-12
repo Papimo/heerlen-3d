@@ -432,12 +432,12 @@
   showOpen();
   setInterval(() => { if (state.openOnly) rebuildPins(); }, 60000); // tijd loopt door
   // ---------- Lagen aan/uit ----------
-  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', paden: 'Wandelpaden', gebouwen: '◆ Bekende gebouwen' };
-  const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', paden: '🥾', mijn: '⛏', gebouwen: '◆' };
+  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', hoogte: 'Hoogtelijnen', gebouwen: '◆ Bekende gebouwen' };
+  const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', hoogte: '〰', mijn: '⛏', gebouwen: '◆' };
   // lagen per doel (suggestie 6): 3 schakelaars; losse lagen (incl. Mijnverleden) onder "Losse lagen". Onderweg zet ook bussen en treinen (fx verkeer) mee
   const DOEL = { verkennen: ['🧭', 'Verkennen', 'namen, wijken, stations en bekende gebouwen', ['straten', 'wijken', 'gebouwen'], []],
     onderweg: ['🛣', 'Onderweg', 'wegen, spoor, bussen en treinen', ['wegen', 'spoor'], ['verkeer']],
-    natuur: ['🌲', 'Natuur', 'water, bossen en wandelpaden', ['water', 'bomen', 'paden'], []] };
+    natuur: ['🌲', 'Natuur', 'water en bossen', ['water', 'bomen'], []] };
   const layRow = k => `<label><span class="ic">${LIC[k] || ''}</span><span class="nm">${LAYERS[k].replace(/^◆ /, '')}</span><span class="cost"></span><input type="checkbox" class="sw" data-layer="${k}"${H3D.layerOn(k) ? ' checked' : ''}></label>`;
   const doelN = d => { const [, , , L, F] = DOEL[d]; return [L.filter(H3D.layerOn).length + F.filter(k => H3D.fxOn(k)).length, L.length + F.length]; };
   $('layers').innerHTML = Object.entries(DOEL).map(([d, [ic, n, t]]) => `<label title="${t}"><span class="ic">${ic}</span><span class="nm">${n}</span><span class="cost"></span><input type="checkbox" class="sw" data-doel="${d}"></label>`).join('')
@@ -697,7 +697,7 @@
   H3D.on('still', () => { pRef = null; });
   H3D.on('frame', () => {
     const s = H3D.panShift?.(pRef), pe = $('pins');
-    if (s && ++pSkip < 4) pe.style.transform = `translate(${s[0].toFixed(1)}px,${s[1].toFixed(1)}px)`;
+    if (s && (/[?&]oudlabels\b/.test(location.search) ? ++pSkip < 4 : Math.hypot(s[0], s[1]) < 240)) pe.style.transform = `translate(${s[0].toFixed(1)}px,${s[1].toFixed(1)}px)`;
     else { pSkip = 0; pe.style.transform = ''; placePins(); pRef = H3D.panRef?.(); }
     const az = H3D.azimuth();
     if (!(Math.abs(az - lastAz) < 1e-3)) { lastAz = az; $('needle').style.transform = `rotate(${(az * 180 / Math.PI).toFixed(1)}deg)`; }

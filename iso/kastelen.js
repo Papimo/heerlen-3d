@@ -205,14 +205,16 @@
   // ---------- besturing: bouwen zodra de panden er zijn, zichtbaar alleen in iso ----------
   const BUILT = {}; // id → {grp, ids}
   let ROOT = null, shown = null, slow = false;
+  const OUDKAST = /[?&]oudkastelen\b/.test(location.search);
   function scan() {
     if (!O) { O = H.areaInfo?.origin; KM = H.areaInfo?.km || 1000; if (!O) return; }
     if (!H.layerData?.landmarks) return;
-    const want = iso();
+    const want = iso(); let n = 0;
     for (const id in CASTLE) {
       if (BUILT[id] || !want) continue;
+      if (!OUDKAST && (n || H.moving?.())) break; // v0.28.2 (?oudkastelen = oud: alle klare kastelen in één tik, tot 96 ms): één per tik, niet tijdens slepen
       mats();
-      const b = castle(id); if (!b) continue;
+      const b = castle(id); if (!b) continue; n++;
       b.grp.add(moat(b));
       ROOT ||= Object.assign(new THREE.Group(), { name: 'kastelen' }); if (!ROOT.parent) H.scene.add(ROOT);
       ROOT.add(b.grp); BUILT[id] = b; shown = null; // hieronder BAG-pand verbergen

@@ -56,13 +56,13 @@ const redraw = () => { dirty = true; full = true; if (WHY) why('redraw ' + ((new
 const DBG_U = { value: new THREE.Vector2(1, 1) }; // schakelaars omlijning (x = vlaklijnen, y = dieptelijnen), kern/post.js
 H.redraw = redraw;
 let inkW = 1; // dikte omlijning (1 = ±2 px, 2 = ±4 px, schakelaar Sfeer › Dikke lijnen = fxOn.dik)
-H.VERSION = '0.27.0'; // getoond onderaan (ui.js #attr); bij release ophogen
+H.VERSION = '0.28.2'; // getoond onderaan (ui.js #attr); bij release ophogen
 // na de upload naar de GPU de kopie in het werkgeheugen weggooien (canvas → 1×1, DataTexture-data → null). Opnieuw tekenen = nieuw canvas/nieuwe textuur
 H.freeAfterUpload = tex => { tex.onUpdate = () => { tex.onUpdate = null; const im = tex.image; if (im && im.getContext) im.width = im.height = 1; else if (im && im.data) im.data = null; }; return tex; };
 
-// P2.3 (v0.25, PROEF: alleen met ?nieuwrefresh): three ververst per object per beeld ALLE bindings (_update/_updateBindings/updateNode = ±12% CPU) zodra een materiaal nodes heeft (NodeMaterialObserver.hasNode).
+// P2.3 (v0.25 proef, R5 A2 standaard aan: zonder 60 Hz-plafond +12% TOTAAL samen met P2.1; ?oudrefresh = oud): three ververst per object per beeld ALLE bindings (_update/_updateBindings/updateNode = ±12% CPU) zodra een materiaal nodes heeft (NodeMaterialObserver.hasNode).
 // Nu: scène-meshes zonder object-uniforms (updateType 'object') → alleen delen/wijzigingen (equals: matrix, geometrie, lichten); `onRenderUpdate`-uniforms landen in renderGroup (één keer per render).
-if (QS.has('nieuwrefresh') && THREE.NodeMaterialObserver && THREE.UniformNode && THREE.TSL.renderGroup) {
+if (!QS.has('oudrefresh') && THREE.NodeMaterialObserver && THREE.UniformNode && THREE.TSL.renderGroup) {
   const OBS = THREE.NodeMaterialObserver.prototype, UN = THREE.UniformNode.prototype, RG = THREE.TSL.renderGroup, OG = THREE.TSL.objectGroup, nr = OBS.needsRefresh, ug = UN.generate;
   UN.generate = function (b, o) { if (this.groupNode === OG && this.updateType === 'render' && this.constructor === THREE.UniformNode) this.groupNode = RG; return ug.call(this, b, o); }; // alleen gewone uniforms (geen textuur/buffer: getSharedBindGroup wil nodeUniform)
   OBS.needsRefresh = function (ro, nf) {
@@ -72,6 +72,21 @@ if (QS.has('nieuwrefresh') && THREE.NodeMaterialObserver && THREE.UniformNode &&
       if (this.fastRef) this.hasNode = false;
     }
     return nr.call(this, ro, nf);
+  };
+}
+// v0.28.2 (?oudstatisch = oud): bovenstaande fastRef slaat in de praktijk nooit aan: elk mesh heeft object-uniforms (ModelNode wereldmatrix, normaalmatrix,
+// MaterialReferenceNode kleur e.d.) → hasNode → three doet per object per pass elk beeld een volle verversing (FULL: alle bindings vergelijken/schrijven),
+// ook in stilstaande vak-bundels (2200 schuiven: _renderBundle ±27% CPU, echt beeld 15-20 ms). Nu: tijdens bewegen (H.moving) voor een object in een
+// statische bundel, bevroren matrix (H.freeze) en ongewijzigd materiaal (version) three's eigen statisch-pad (hasNode even uit → SHARED: alleen
+// gedeelde render-uniforms). Object-uniforms (matrix, materiaalkleur, kale uniform(vec)) worden pas bij stilstand weer bijgewerkt (≤250 ms na loslaten).
+if (!QS.has('oudstatisch') && THREE.NodeMaterialObserver) {
+  const OBS = THREE.NodeMaterialObserver.prototype, nr2 = OBS.needsRefresh;
+  OBS.needsRefresh = function (ro, nf) {
+    const o = ro.object, m = ro.material;
+    if (this.hasNode && this._stV === m.version && ro.bundle?.static === true && !o.matrixAutoUpdate && !o.matrixWorldNeedsUpdate && H.moving?.()) {
+      this.hasNode = false; try { return nr2.call(this, ro, nf); } finally { this.hasNode = true; }
+    }
+    this._stV = m.version; return nr2.call(this, ro, nf);
   };
 }
 // G (v0.27, ?oudupload = uit): WebGPURenderer roept attribute.onUploadCallback nooit aan (WebGLRenderer wel) → `attr.onUpload(function () { this.array = null; })`
@@ -114,9 +129,10 @@ function init() {
   // B3: geometrie die buffers deelt met andere (bv. bomen own()) weggooien zonder de gedeelde buffers: die eerst loskoppelen
   // (geometry.dispose() verwijdert anders ook gedeelde attribuut-/indexbuffers → andere vakken tekenen niet meer). aTA = eigen per mesh → wél weg.
   H.disposeShared = (...gs) => { for (const g of gs) { if (!g) continue; g.index = null; for (const k of Object.keys(g.attributes)) if (k !== 'aTA') g.deleteAttribute(k); g.dispose(); } };
-  // P2.1 (PROEF: ?nieuwmatrix): renderer.render() roept scene.updateMatrixWorld() per pass (scène, schaduw, bewegende laag, …) aan; binnen één taak (= één beeld) volstaat één keer. Oud: elke pass opnieuw.
-  if (QS.has('nieuwmatrix')) { const um = scene.updateMatrixWorld; let klaar = false; scene.updateMatrixWorld = function (f) { if (klaar && !f) return; klaar = true; queueMicrotask(() => { klaar = false; }); um.call(this, f); }; }
-  scene.onBeforeRender = (r, s, cam) => { H.bundlePre?.(cam); H.cullPre?.(cam); }; // B3: vak-bundels per camera (kern/vakken.js) · B4: bomen/props uitdunnen (kern/bossen.js)
+  // P2.1 (R5 A2 standaard aan, ?oudmatrix = oud): renderer.render() roept scene.updateMatrixWorld() per pass (scène, schaduw, bewegende laag, …) aan; binnen één taak (= één beeld) volstaat één keer. Oud: elke pass opnieuw.
+  if (!QS.has('oudmatrix')) { const um = scene.updateMatrixWorld; let klaar = false; scene.updateMatrixWorld = function (f) { if (klaar && !f) return; klaar = true; queueMicrotask(() => { klaar = false; }); um.call(this, f); }; }
+  scene.onBeforeRender = (r, s, cam) => { if (!H.bunSkip) H.bundlePre?.(cam); // R5 A2: iso/bake.js zet bunSkip tijdens bake-renders (bundels dan los getekend)
+  H.cullPre?.(cam); }; // B3: vak-bundels per camera (kern/vakken.js) · B4: bomen/props uitdunnen (kern/bossen.js)
   scene.background = SKY;
   scene.fog = new THREE.Fog(SKY, 7000, 18000);
   camera = persp = new THREE.PerspectiveCamera(42, el.clientWidth / el.clientHeight, 2, 40000);

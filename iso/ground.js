@@ -1130,13 +1130,15 @@
   }
   function vakWorker() { // blijvende worker: eerst {gd} → prep + index, dan {key} → buffers van dat vak
     return new Promise((ok, no) => {
-      if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://');
+      // v0.28: three-stukje als tekst (vendor/three-tri.js) → ook via file:// in een worker (importScripts(file://) mag niet); ?oudworker = oud (file:// = hoofddraad)
+      const TRI = !/[?&]oudworker\b/.test(location.search) && window.H3D_TRI_SRC;
+      if (typeof Worker === 'undefined' || (location.protocol === 'file:' && !TRI)) return no('geen worker / file://');
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
-      const src = `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});
-        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map(), LGPU = ${LGPU};
+      const src = `${TRI || `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});`}
+        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, KEEP_RD = ${JSON.stringify(KEEP_RD)}, COL = new Map(), LGPU = ${LGPU};
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null, F = null, IX = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
-        ${[prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx, vakIndex, vakF].map(f => f.toString()).join('\n')}
+        ${[keepStreet, prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx, vakIndex, vakF].map(f => f.toString()).join('\n')}
         onmessage = e => {
           const d = e.data;
           if (d.gd) {
@@ -1235,10 +1237,10 @@
       if (typeof Worker === 'undefined' || location.protocol === 'file:') return no('geen worker / file://'); // importScripts van file:// mag niet vanuit een blob-worker
       const arrows = { path, pick, shade, isWat, quad, rect, scaleRing, V2, pip, bbR };
       const src = `importScripts(${JSON.stringify(new URL(H.threeSrc, document.baseURI).href)});
-        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, COL = new Map(), LGPU = ${LGPU};
+        const ST = ${JSON.stringify(ST)}, RANK = ${JSON.stringify(RANK)}, GRASSY = ${JSON.stringify(GRASSY)}, FLOWERS = ${JSON.stringify(FLOWERS)}, DASH = ${JSON.stringify(DASH)}, KEEP_RD = ${JSON.stringify(KEEP_RD)}, COL = new Map(), LGPU = ${LGPU};
         let X0 = 0, Y0 = 0, ALL = null, GD = null, H = null;
         ${Object.entries(arrows).map(([k, f]) => `const ${k} = ${f};`).join('\n')}
-        ${[prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx].map(f => f.toString()).join('\n')}
+        ${[keepStreet, prep, prepGD, junctions, medians, islands, parkGrave, pitchLines, pitchSurf, teeth, islands2D, zebras, paintAll, rgba, Buf, evenOdd, VCtx].map(f => f.toString()).join('\n')}
         onmessage = e => {
           GD = e.data.gd; H = { areaInfo: { origin: e.data.origin }, noMed: e.data.noMed, brPaint: e.data.brPaint }; X0 = e.data.origin[0]; Y0 = e.data.origin[1];
           try { const B = Buf(), x = VCtx(B), F = prep(); for (const _ of paintAll(x, F)); const o = B.out(); postMessage(o, [o.P.buffer, o.C.buffer, o.K.buffer, o.O.buffer, o.U.buffer, o.I.buffer].concat(o.S ? [o.S.buffer] : [])); }
@@ -1307,6 +1309,8 @@
   const NO16T = new URLSearchParams(location.search).has('no16t');
   // v0.22.1: ver uitgezoomd werden de tredes strepen (banden 0,97/1,03 + lijnen bleven tot ±6 px afstand) → beide uitdoven als treden < TRFADE px uit elkaar liggen. ?trold = oud
   const TROLD = new URLSearchParams(location.search).has('trold'), TRFADE = [24, 10]; // vol bij ≥24 px, weg bij ≤10 px
+  // v0.24: tredes = laag 'hoogte' (Hoogtelijnen, standaard uit, gebruiker 2026-12-11); uit → hellingslicht zoals de andere looks
+  const uTr = { value: H.layerOn?.('hoogte') ? 1 : 0 }; H.on('layer', k => { if (k === 'hoogte') { uTr.value = H.layerOn('hoogte') ? 1 : 0; H.redraw?.(); } });
 
   // ---------- terrein-grond als TSL-haak (looks design/23 water + helling, tredes design/30) ----------
   // Haakt in via A's H.gpuPatch('terrain', 'ground', { color, post }) (kern/shaders.js GPATCH; 'ground' zet A's terreinkaart-filter uit).
@@ -1328,7 +1332,7 @@
     // één keer per x: uniforms + grondkleur grC + waterstand (albedo en light delen dezelfde knopen)
     const st = x => x._gr || (x._gr = (() => {
       const u = { VP: un(GU.uGrVP), M: un(GU.uGrM), Tpm: un(GU.uGrTpm), On: un(GU.uGrOn), Tt: un(GU.uGrT), VPN: un(GU.uGrVPN), NOn: un(GU.uGrNOn), VPX: un(GU.uGrVPX), XOn: un(GU.uGrXOn),
-        iso: un(H.U.uIso), cl: un(GT.uCl), season: un(GT.uSeason) };
+        iso: un(H.U.uIso), cl: un(GT.uCl), season: un(GT.uSeason), tr: un(uTr) };
       const BASE = PALQ ? un(GU.uGrBase) : hex(ST.base), WA = PALQ ? un(GU.uGrW1) : hex(ST.area.water), WB = PALQ ? un(GU.uGrW2) : hex(ST.area.zwembad);
       const tG = tex('tGr'), tN = tex('tGrN'), tX = tex('tGrX'), p = x.p;
       const uvOf = VP => { const c = VP.mul(T.vec4(p, 1)); return T.vec2(c.x.mul(0.5).add(0.5), c.y.mul(-0.5).add(0.5)); }; // TSL: v van boven (rtG = doel)
@@ -1375,12 +1379,12 @@
           const hn0 = T.normalize(T.cross(T.dFdx(p), T.dFdy(p))), hn = T.select(hn0.y.lessThan(0), hn0.negate(), hn0), g = s.grC;
           const hk = HELWEG ? f(1.6) : T.smoothstep(0.035, 0.1, T.max(g.r, T.max(g.g, g.b)).sub(T.min(g.r, T.min(g.g, g.b)))).mul(1.6);
           const hel = T.clamp(f(1).add(hk.mul(T.dot(hn, uL).sub(uL.y))), 0.55, 1.6);
-          d = d.mul(NO16T ? hel : T.select(u.cl.greaterThan(0.5), trede(x, s).mul, hel));
+          d = d.mul(NO16T ? hel : T.select(u.cl.greaterThan(0.5).and(u.tr.greaterThan(0.5)), trede(x, s).mul, hel));
         }
         return T.select(u.iso.greaterThan(0.5), d, c);
       },
       light(out, diff, x) {
-        const s = st(x), { u } = s, ln = !NO16T ? T.select(u.cl.greaterThan(0.5), trede(x, s).ln, f(0)) : f(0);
+        const s = st(x), { u } = s, ln = !NO16T ? T.select(u.cl.greaterThan(0.5).and(u.tr.greaterThan(0.5)), trede(x, s).ln, f(0)) : f(0);
         let o = T.mix(out, T.vec3(0.015, 0.02, 0.033), ln); // tredelijn
         const lit = T.dot(o, T.vec3(0.3, 0.59, 0.11)).div(T.max(T.dot(diff, T.vec3(0.3, 0.59, 0.11)), 0.001));
         o = T.mix(o, T.vec3(0.97, 0.99, 1).mul(T.clamp(lit, 0.3, 1.1)), s.grK); // schuimrand

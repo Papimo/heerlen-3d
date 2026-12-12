@@ -1,14 +1,13 @@
 // iso/looks.js — gekozen looks uit design/23_looks.html (vast, alleen iso):
-//  · tik: U.uLkT (wolkenzee, padlichtjes), alleen nabewerking ('post')
+//  · tik: U.uLkT (wolkenzee), alleen nabewerking ('post')
 //  · wegen c: abri's bij bushaltes (data/transit.js stops, richting uit de dichtstbijzijnde busroute)
 //  · rand c: wolkenzee onder het diorama (bewegende laag, vlak op laagste terrein − 60 m)
-//  · wandelpaden buiten de stad (data/paden.js) als spoor van voetstapjes; aan/uit = laag 'paden' (menu Lagen, H.layerOn)
+//  · wandelpaden (voetstapjes, laag 'paden') weg: gebruiker 2026-12-11 "echt lelijk"
 (() => {
   if (typeof H3D === 'undefined' || !H3D.on || !H3D.U?.uLkT) return;
   const H = H3D, U = H.U, D = window.H3D_DATA || {};
   const O = H.toRD(new THREE.Vector3(0, 0, 0)); // area.origin (RD)
   const iso = () => H.getMode?.() === 'iso';
-  const padOn = () => H.layerOn?.('paden') !== false; // mijnlaag vervallen (gebruiker 2026-12-08; data/mijn blijft)
   const hRel = (x, y) => H.heightAt(x + O[0], y + O[1]); // hoogte op m t.o.v. origin (noord +y)
   const chunkOf = c => c.i + '_' + c.j;
 
@@ -95,64 +94,20 @@
   H.addDynamic(sea);
   function minOf(c) { for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const h = H.heightAt(c.x0 + i * 124, c.y0 + j * 124); if (h < minH) minH = h; } sea.position.y = minH - 60; }
 
-  // ---------- wandelpaden (laag 'paden') ----------
-  const PD = D.paden?.byChunk, padMeshes = new Map(), PU = { uLkT: U.uLkT, uMpp: { value: 1 }, uNight: U.uNight || { value: 0 } };
-  let padMat; { // padlint: aS = (dwars −1..1, afstand m, soort); breedte ≥ ±8 px. Schrijft diepte (anders valt het buiten de bewegende-laag-samenvoeging, kern/post.js dynAt)
-    const T = THREE.TSL, { vec3, max, mix, smoothstep, abs, select, fract } = T, aN = T.attribute('aN', 'vec2'), aS = T.attribute('aS', 'vec3'), lt = H.tslU(PU.uLkT), mpp = H.tslU(PU.uMpp), nt = H.tslU(PU.uNight);
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, side: THREE.DoubleSide });
-    // voetstapjes (gebruiker 2026-12-09, was lichtlint + lopende lichtjes): om en om links/rechts, schalen mee bij uitzoomen (min. ±4 px)
-    const q = T.exp2(T.ceil(T.log2(max(T.float(1), mpp.mul(5)))).max(0)), W = q.mul(0.8), st = q.mul(0.8); // schaal in stappen van ×2 (anders glijden de stapjes tijdens zoomen); halve lintbreedte, staplengte (m)
-    m.positionNode = T.positionLocal.add(vec3(aN.x, 0, aN.y).mul(aS.x).mul(W));
-    const ph = aS.y.div(st), lr = select(fract(T.floor(ph).mul(0.5)).greaterThan(0.25), T.float(1), T.float(-1));
-    const ex = fract(ph).sub(0.5).mul(st).div(st.mul(0.34)), ey = aS.x.mul(W).sub(lr.mul(W).mul(0.32)).div(W.mul(0.2));
-    const e = ex.mul(ex).add(ey.mul(ey)), foot = smoothstep(0.6, 1.0, e).oneMinus();
-    const day = select(aS.z.greaterThan(0.5), vec3(0.62, 0.24, 0.08), vec3(0.5, 0.27, 0.1)), night = vec3(1.0, 0.82, 0.55);
-    m.colorNode = mix(day, night, T.clamp(nt, 0, 1));
-    m.opacityNode = foot.mul(0.85);
-    padMat = m;
-  }
-  function padChunk(c) {
-    const k = chunkOf(c), L2 = H.VAK && c.vak !== undefined ? c.vak?.paden : (PD || window.H3D_DATA?.paden?.byChunk)?.[k]; if (!L2 || padMeshes.has(k)) return; // fase 2: paden van dit vak (c.vak.paden)
-    const P = [], N = [], S = [], I = [];
-    for (const ln of L2) {
-      const kind = ln[0], pts = [];
-      for (let i = 1; i + 1 < ln.length; i += 2) pts.push([ln[i] / 2, ln[i + 1] / 2]);
-      // elke ≤ 5 m een punt, zodat het lint het terrein volgt
-      const R = []; for (let i = 0; i < pts.length; i++) { if (i) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], n = Math.ceil(Math.hypot(bx - ax, by - ay) / 5); for (let s = 1; s < n; s++) R.push([ax + (bx - ax) * s / n, ay + (by - ay) * s / n]); } R.push(pts[i]); }
-      if (R.length < 2) continue;
-      let u = 0;
-      for (let i = 0; i < R.length; i++) {
-        const a = R[Math.max(0, i - 1)], b = R[Math.min(R.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
-        if (i) u += Math.hypot(R[i][0] - R[i - 1][0], R[i][1] - R[i - 1][1]);
-        const y = hRel(R[i][0], R[i][1]) + 0.45, v = P.length / 3;
-        for (const sd of [-1, 1]) { P.push(R[i][0], y, -R[i][1]); N.push(-dy / l, -dx / l); S.push(sd, u, kind); } // normaal in wereld-xz (z = −y)
-        if (i) I.push(v - 2, v - 1, v, v - 1, v + 1, v);
-      }
-    }
-    if (!I.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aN', new THREE.Float32BufferAttribute(N, 2)); g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 3)); g.setIndex(I);
-    const m = new THREE.Mesh(g, padMat); m.frustumCulled = false; m.visible = padOn() && iso();
-    padMeshes.set(k, m); H.addDynamic(m);
-  }
-
   // ---------- aan/uit ----------
   function apply() {
     const on = iso();
     if (abri.im) abri.im.visible = on;
     sea.visible = on && isFinite(minH);
-    for (const m of padMeshes.values()) m.visible = on && padOn();
     H.shadowDirty?.(); H.redraw?.();
   }
   H.on('unchunk', c => { // B3: vak ontladen
-    const k = chunkOf(c), m = padMeshes.get(k); // let op: H.addDynamic houdt het object zelf nog vast in zijn Set (geen verwijder-API)
-    if (m) { m.parent?.remove(m); m.geometry.dispose(); padMeshes.delete(k); } // padMat gedeeld
+    const k = chunkOf(c);
     const L2 = abri.byChunk.get(k); if (L2 && abri.im) { const z = new THREE.Matrix4().makeScale(0, 0, 0); for (const a of L2) abri.im.setMatrixAt(a.i, z); abri.im.instanceMatrix.needsUpdate = true; } // abri's weer verbergen
     H.redraw?.();
   });
-  H.on('chunk', c => { if (!c.dem) return; abriChunk(c); minOf(c); padChunk(c); apply(); });
-  if (H.chunks) for (const c of H.chunks.values()) if (c.dem) { abriChunk(c); minOf(c); padChunk(c); }
-  H.on('layer', k => { if (k === 'paden') apply(); }); H.on('mode', apply);
-  H.on('frame', () => { PU.uMpp.value = iso() ? 2 * (H.isoHalf?.() || 800) / Math.max(1, innerHeight) : 1; });
+  H.on('chunk', c => { if (!c.dem) return; abriChunk(c); minOf(c); apply(); });
+  if (H.chunks) for (const c of H.chunks.values()) if (c.dem) { abriChunk(c); minOf(c); }
+  H.on('mode', apply);
   apply();
 })();

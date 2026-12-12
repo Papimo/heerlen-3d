@@ -242,19 +242,26 @@
     return { P: Object.assign({ trees: [], lamps: [], benches: [], gear: [] }, v?.props), edge: land.filter(l => l[0] === 'park' || l[0] === 'gras'),
       kh: land.filter(l => l[0] === 'kerkhof').map(l => l[1]), khN: land.filter(l => l[0] === 'kerkhof').map(l => l[2]), GD: g };
   }
-  function bucket(S = G()) {
+  // v0.28.2 (?oudprops = in één keer): bucket/bake als generator met stukjes van ±1,5 ms (YS) → kern/vakken.js chunkPump houdt zijn budget (was tot 44/35 ms in één stap op 2200)
+  const OUDPROPS = /[?&]oudprops\b/.test(location.search), YS = 1.5; let ydl = 0;
+  const yDue = () => !OUDPROPS && performance.now() > ydl, yGo = () => { ydl = performance.now() + YS; };
+  const drainV = g => { let r; while (!(r = g.next()).done); return r.value; };
+  function bucket(S) { return drainV(bucketG(S)); }
+  function* bucketG(S = G()) {
+    yGo();
     const P = S.P, EDGERAW = S.edge;
     const km = H.areaInfo.km, out = new Map();
     const add = (key, arr, k, n) => { const i = Math.floor(arr[k] / km), j = Math.floor(arr[k + 1] / km), id = i + '_' + j; let b = out.get(id); if (!b) out.set(id, b = { trees: [], lamps: [], lampsAll: [], benches: [], gear: [] }); b[key].push(arr.slice(k, k + n)); };
-    for (let k = 0; k < P.trees.length; k += 4) add('trees', P.trees, k, 4);
+    for (let k = 0; k < P.trees.length; k += 4) { add('trees', P.trees, k, 4); if ((k & 4095) === 4092 && yDue()) { yield; yGo(); } }
     // randbomen: om de ±16 m, 2,5 m binnen de buitenrand, 35 % gaten, niet vlak bij een echte (OSM-)boom
     {
       const O = H.areaInfo.origin, q = S.GD?.q || 0.5, cellOf = (x, y) => Math.floor(x / 10) + ',' + Math.floor(y / 10), OSMG = new Set();
-      for (let k = 0; k < P.trees.length; k += 4) OSMG.add(cellOf(P.trees[k], P.trees[k + 1]));
+      for (let k = 0; k < P.trees.length; k += 4) { OSMG.add(cellOf(P.trees[k], P.trees[k + 1])); if ((k & 4095) === 4092 && yDue()) { yield; yGo(); } }
       const nearOsm = (x, y) => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (OSMG.has((Math.floor(x / 10) + dx) + ',' + (Math.floor(y / 10) + dy))) return true; return false; };
       let es = 31; const er = () => ((es = (es * 16807) % 2147483647) / 2147483647);
       const E = [];
       for (const [cls, rs, eN] of EDGERAW) {
+        if (yDue()) { yield; yGo(); }
         if (eN != null) es = 31 + (eN * 7919) % 2147483000; // per vak: per vlak zaaien
         const d = rs[0], r = []; let x = 0, y = 0; for (let k = 0; k < d.length; k += 2) { x += d[k]; y += d[k + 1]; r.push(O[0] + x * q, O[1] + y * q); }
         let ar = 0; for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) ar += (r[b] + r[a]) * (r[b + 1] - r[a + 1]);
@@ -291,11 +298,15 @@
     let ks = 21; const kr = () => ((ks = (ks * 16807) % 2147483647) / 2147483647);
     const graves = [];
     for (const g of GD?.grave || []) {
+      if (yDue()) { yield; yGo(); }
       const x = O[0] + g[0] * q, y = O[1] + g[1] * q;
       if (graves.some(o => Math.hypot(o.x - x, o.y - y) < 1)) continue;
       graves.push({ x, y, g }); put('grave', x, y, g);
     }
-    KH.forEach((K, n) => {
+    const KHb = KH;
+    for (let n = 0; n < KHb.length; n++) {
+      if (yDue()) { yield; yGo(); KH = KHb; } // KH is gedeeld: tussen de stukjes kan een ander vak hem verzetten
+      const K = KHb[n];
       if (S.khN) ks = 21 + (S.khN[n] * 7919) % 2147483000; // per vak: per kerkhof zaaien (khPrep laat dubbelen weg → index kan verschuiven; alleen bij dubbele data)
       const r = K.o;
       for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) {
@@ -325,7 +336,7 @@
       }
       // mist: elk vak dat het kader raakt bouwt zijn eigen stuk (raster 3 m, zelfde roosterpunten over vakgrenzen)
       for (let i = Math.floor(K.bb[0] / km); i <= Math.floor(K.bb[2] / km); i++) for (let j = Math.floor(K.bb[1] / km); j <= Math.floor(K.bb[3] / km); j++) put('mist', i * km + 1, j * km + 1, n);
-    });
+    }
     for (const h of P.hedges || []) { // [hoogte dm, delta-xy halve m t.o.v. origin]
       const xy = []; let x = 0, y = 0; for (let k = 1; k + 1 < h.length; k += 2) { x += h[k]; y += h[k + 1]; xy.push(O[0] + x / 2, O[1] + y / 2); }
       if (xy.length >= 4) put('hedge', xy[0], xy[1], [h[0] / 10, xy]);
@@ -339,12 +350,14 @@
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), col = new THREE.Color();
   const WARM = new THREE.Color('#ffbf73');
   // [geo, matrix, kleur|null] → één geometrie; kleur per exemplaar vooraf in 'color' gebakken (× vertexkleur) waar aTint = 1 (zoals de shader bij instancing doet)
-  function bake(list) {
-    let n = 0; for (const [g] of list) n += g.attributes.position.count;
+  function bake(list) { return drainV(bakeG(list)); }
+  function* bakeG(list) {
+    yGo(); let n = 0; for (const [g] of list) n += g.attributes.position.count;
     const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), T = new Float32Array(n), G = new Float32Array(n);
     const v = new THREE.Vector3(), nm = new THREE.Matrix3();
     let o = 0;
     for (const [g, M, c] of list) {
+      if (yDue()) { yield; yGo(); }
       const a = g.attributes, m = a.position.count; nm.getNormalMatrix(M);
       for (let k = 0; k < m; k++) {
         const i = o + k, t = a.aTint.array[k];
@@ -366,13 +379,17 @@
   const VAK = []; // { c, group, trees: [im], small: [im] }
   H.propsVak = VAK; // alleen voor metingen (tools/meet-gpu.cjs)
 
-  function build(c) {
+  // v0.28: bouwen als generator (kern/vakken.js chunkPump: stukjes van ±4 ms per beeld i.p.v. 20-55 ms in één beeld); build = in één keer
+  function build(c) { const g = buildG(c); while (!g.next().done); }
+  function* buildG(c) {
     if (c.props) return;
+    const tok = c.propsTok = (c.propsTok || 0) + 1, late = []; // late: registraties pas als alles klaar is (afgebroken = niets half achtergelaten)
     let b;
-    if (H.VAK && c.vak !== undefined) { const o = bucket(srcOf(c.vak)); b = o.get(c.i + '_' + c.j); KH = o.KH; } // fase 2: alleen dit vak (bij 'unchunk' weg met c)
+    if (H.VAK && c.vak !== undefined) { const o = yield* bucketG(srcOf(c.vak)); b = o.get(c.i + '_' + c.j); KH = o.KH; } // fase 2: alleen dit vak (bij 'unchunk' weg met c)
     else { BY ||= bucket(); b = BY.get(c.i + '_' + c.j); KH = BY.KH; }
     c.props = true; c.propsIn = b ? b.lamps.length : 0; c.propsLA = b?.lampsAll; // B6: aantal lantaarns binnen de ring bij het bouwen
     if (!b) return;
+    const KHL = KH; yield; KH = KHL; // KH is gedeeld: tussen de stukjes kan een ander vak hem verzetten
     mats(); const st = style(), O = H.areaInfo.origin, km = H.areaInfo.km;
     let seed = (c.i * 73856093 ^ c.j * 19349663) & 0x7fffffff || 1;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -380,23 +397,25 @@
     const hAt = (x, y) => H.heightAt(Math.min(c.x0 + km - 0.01, Math.max(c.x0, x)), Math.min(c.y0 + km - 0.01, Math.max(c.y0, y)));
     const at = (x, y, h, ang, s) => { ps.set(x - O[0], hAt(x, y) + h, -(y - O[1])); qq.setFromAxisAngle(UP, ang); sc.setScalar(s); };
     const group = new THREE.Group(), v = { c, group, trees: [], small: [] };
-    const inst = (geo, list, place, color) => {
+    const instG = function* (geo, list, place, color) { // v0.28.2: generator (straatbomen: tot 57 ms in één stap); inst = in één keer
       if (!list.length) return null;
-      const im = new THREE.InstancedMesh(geo, PMAT, list.length);
-      list.forEach((it, i) => { place(it); im.setMatrixAt(i, m4.compose(ps, qq, sc)); im.setColorAt(i, color ? color(it) : col.set('#ffffff')); });
-      im.full = list.length; im.computeBoundingSphere(); group.add(im); H.cullAdd?.(im); // B4: compute-uitdunnen + indirect (kern/bossen.js)
+      const im = new THREE.InstancedMesh(geo, PMAT, list.length); yGo();
+      for (let i = 0; i < list.length; i++) { if ((i & 63) === 63 && yDue()) { yield; yGo(); KH = KHL; } const it = list[i]; place(it); im.setMatrixAt(i, m4.compose(ps, qq, sc)); im.setColorAt(i, color ? color(it) : col.set('#ffffff')); }
+      im.full = list.length; im.computeBoundingSphere(); group.add(im); late.push(() => H.cullAdd?.(im)); // B4: compute-uitdunnen + indirect (kern/bossen.js)
       return im;
     };
+    const inst = (...a) => drainV(instG(...a));
     // bomen: willekeurige volgorde → count verlagen = gelijkmatig uitdunnen (zoals de bossen)
     for (const kind of [0, 1]) {
       const L = b.trees.filter(t => t[2] === kind);
       for (let k = L.length - 1; k > 0; k--) { const r = Math.floor(rnd() * (k + 1)); [L[k], L[r]] = [L[r], L[k]]; }
-      const im = inst(st.tree[kind], L, t => {
+      KH = KHL; const im = yield* instG(st.tree[kind], L, t => {
         const h = t[3] || (kind ? 9 : 7) + rnd() * 6;
         at(t[0], t[1], -0.2, rnd() * 6.28, 1); sc.set(h * (0.85 + rnd() * 0.3), h, h * (0.85 + rnd() * 0.3));
       }, t => khOf(t[0], t[1]) ? col.setHSL(KV.osm[0] + (rnd() - 0.5) * 0.04, KV.osm[1], KV.osm[2] + (rnd() - 0.5) * 0.08) : col.setHSL(...treeCol(rnd, kind))); // op het kerkhof: somber
-      if (im) { im.name = 'straatboom'; im.geoHi = st.tree[kind]; im.geoLo = st.treeLo[kind]; im.geoMid = st.treeMid?.[kind]; v.trees.push(im); H.treesDry?.(im); } // geen bomen in water (iso/ground.js)
+      if (im) { im.name = 'straatboom'; im.geoHi = st.tree[kind]; im.geoLo = st.treeLo[kind]; im.geoMid = st.treeMid?.[kind]; v.trees.push(im); late.push(() => H.treesDry?.(im)); } // geen bomen in water (iso/ground.js)
     }
+    yield; KH = KHL;
     // klein spul: per vak samengebakken tot 2 gewone meshes (lantaarns zonder schaduw / banken + toestellen) i.p.v. tot 11 InstancedMeshes
     const lampB = [], restB = [];
     const lampLoB = [];
@@ -420,6 +439,7 @@
       ps.set(mx - O[0], Math.min(hAt(x0, y0), hAt(x1, y1), hAt(mx, my)) - 0.1, -(my - O[1])); qq.setFromAxisAngle(UP, Math.atan2(y1 - y0, x1 - x0)); sc.set(L + 0.6, h + 0.1, 0.9);
       restB.push([st.hedge, m4.compose(ps, qq, sc).clone(), HC.setHSL(0.27 + rnd() * 0.04, 0.38, 0.3 + rnd() * 0.05).clone()]);
     }
+    yield; KH = KHL;
     // grafstenen: rijen langs u op afstand sp, voorkant naar −v
     // kerkhof Verwilderd: 4 soorten, scheef, 18 % weg, 6 % omgevallen; kleur per steen (grijs-beige)
     const eu = new THREE.Euler(), KS = {}, ktot = KV.kinds.reduce((t, [, w]) => t + w, 0);
@@ -440,12 +460,14 @@
     // hek (oud smeedijzer) langs de buitenrand, licht scheef
     const fIm = inst(st.fence, b.fence || [], p => { ps.set(p[0] - O[0], hAt(p[0], p[1]) - 0.05, -(p[1] - O[1])); eu.set(0, p[2], p[4], 'YXZ'); qq.setFromEuler(eu); sc.set(p[3], 1, 1); });
     if (fIm) { fIm.name = 'hek'; fIm.geoHi = st.fence; fIm.geoLo = st.fenceLo; v.small.push(fIm); }
+    yield; KH = KHL;
     // treurwilgen + dode bomen langs de grindpaden
     for (const kind in st.ktree) {
       const L = (b.ktree || []).filter(t => t[2] === kind), [th, ts, tl] = KV.treeCol[kind];
       const im = inst(st.ktree[kind], L, t => at(t[0], t[1], -0.2, t[4], t[3]), () => col.setHSL(th + (rnd() - 0.5) * 0.03, ts, tl + (rnd() - 0.5) * 0.05));
-      if (im) { v.small.push(im); H.treesDry?.(im); }
+      if (im) { v.small.push(im); late.push(() => H.treesDry?.(im)); }
     }
+    yield; KH = KHL;
     // mist A: vlak raster 3 m binnen het kerkhof, alleen het deel in dit vak
     for (const n of b.mist || []) {
       const K = KH[n], cell = KV.mist.cell, xa = Math.max(c.x0, K.bb[0]), xb = Math.min(c.x0 + km, K.bb[2]), ya = Math.max(c.y0, K.bb[1]), yb = Math.min(c.y0 + km, K.bb[3]);
@@ -468,8 +490,9 @@
       const me = new THREE.Mesh(g, MIST); me.renderOrder = 5; me.userData.noShadow = true;
       me.onBeforeRender = (r, s, cam, geo, mat) => { if (mat !== MIST) geo.setDrawRange(0, 0); }; // niet in de NRM-pass (geen omlijning)
       me.onAfterRender = (r, s, cam, geo) => geo.setDrawRange(0, Infinity);
-      group.add(me); v.small.push(me);
+      (H.vakGroep ? (v.mg ||= new THREE.Group()) : group).add(me); v.small.push(me); // ronde 4: mist (onBeforeRender) niet in de vak-bundel
     }
+    yield; KH = KHL;
     // auto's: ±40 % van de vakken bezet (?no30: 60 %), kleur uit CARC, neus naar de rijbaan (−d)
     const cars = [];
     for (const g of b.park || []) {
@@ -486,19 +509,25 @@
     if (cIm) { cIm.name = 'auto'; cIm.geoHi = st.car; cIm.geoLo = st.carLo; v.small.push(cIm); }
     for (const [L, noShadow] of [[lampB, true], [restB, false]]) {
       if (!L.length) continue;
-      const m = new THREE.Mesh(bake(L), PMAT); m.userData.noShadow = noShadow; group.add(m); v.small.push(m);
-      if (L === lampB) { m.geoHi = m.geometry; m.geoLo = bake(lampLoB); m.userData.far = 1; } // lantaarns: ook uitgezoomd (avondbeeld)
+      yield; KH = KHL;
+      const m = new THREE.Mesh(yield* bakeG(L), PMAT); KH = KHL; m.userData.noShadow = noShadow; group.add(m); v.small.push(m);
+      if (L === lampB) { m.geoHi = m.geometry; m.geoLo = yield* bakeG(lampLoB); KH = KHL; m.userData.far = 1; } // lantaarns: ook uitgezoomd (avondbeeld)
     }
-    H.scene.add(H.freeze ? H.freeze(group) : group); VAK.push(v);
+    if (c.propsTok !== tok) return; // intussen opnieuw begonnen (B6)
+    for (const f of late) f();
+    if (H.vakGroep && H.vakAdd) { H.vakAdd(c, H.freeze(group)); if (v.mg) H.scene.add(H.freeze(v.mg)); } // ronde 4: in de vak-bundel (kern/vakken.js); ?oudbundel = los
+    else H.scene.add(H.freeze ? H.freeze(group) : group);
+    VAK.push(v);
     detail(v); H.shadowDirty();
   }
 
   // ---------- uitdunnen naar afstand (gelijkwaardige afstand = chunkDist × lens, zoals bossen) ----------
+  const OUDB = /[?&]oudbomen\b/.test(location.search);
   const ZD_OLD = /[?&]nozoomdetail\b/.test(location.search), NO16B4 = /[?&]no16b4\b/.test(location.search);
   const TREE_HI_PPM = /[?&]notreemid\b/.test(location.search) ? 0 : 3.5; // px per m (startzoom iso ±2)
   function detail(v) {
     const d = H.treeDist(H.chunkDist(v.c) * H.lens()), drv = !!H.driving?.(), far = drv && H.chunkDist(v.c) > (H.DRV_FAR || 650) + 100;
-    const f = far ? 0 : drv ? 1 : d < 1800 ? 1 : d < 4000 ? 1 / 3 : 0, cast = !drv && d < 1800, lo = !!H.treeLo?.(d); let ch = false;
+    const f = far ? 0 : drv || (!OUDB && H.getMode?.() === 'iso') ? 1 : d < 1800 ? 1 : d < 4000 ? 1 / 3 : 0, /* R4: iso alle straatbomen (?oudbomen = uitdunnen) */ cast = !drv && d < 1800, lo = !!H.treeLo?.(d); let ch = false;
     const mid = !lo && !drv && H.treePpm && H.treePpm(d) < TREE_HI_PPM; // straatbomen: fijne kroon pas ingezoomd (?notreemid = oud)
     for (const im of v.trees) {
       const g = lo ? im.geoLo : mid && im.geoMid ? im.geoMid : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; }
@@ -513,11 +542,11 @@
     for (const im of v.small) {
       if (im.geoLo) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g) { im.geometry = g; ch = true; } }
       const vis = im.userData.far ? lampOn : close;
-      if (im.visible !== vis) { im.visible = vis; ch = true; }
+      if (H.riseVis(im, vis, 2.5)) ch = true; // omhoog groeien (kern/tegels.js)
       const cs = cast && !im.userData.noShadow;
       if (im.castShadow !== cs) { im.castShadow = cs; ch = true; }
     }
-    v.group.visible = !far && d < 6000 && H.fxOn('props'); // rijden: alleen binnen de kijkafstand // poelen blijven langer staan: straten als kralensnoeren
+    v.group.visible = !far && (d < 6000 || (!OUDB && H.getMode?.() === 'iso')) && H.fxOn('props'); if (v.mg) v.mg.visible = v.group.visible; // rijden: alleen binnen de kijkafstand // poelen blijven langer staan: straten als kralensnoeren
     return ch;
   }
   H.on('detail', () => { let ch = false; for (const v of VAK) ch = detail(v) || ch; if (ch) H.shadowDirty(); });
@@ -531,9 +560,9 @@
       if (im.isInstancedMesh) { H.treesUndry?.(im); im.dispose(); } // geometrie (st.*) gedeeld
       else { im.geometry.dispose(); if (im.geoLo && im.geoLo !== im.geometry) im.geoLo.dispose(); } // gebakken/mist-mesh: eigen geometrie per vak
     }
-    v.group.parent?.remove(v.group); v.trees.length = v.small.length = 0; H.shadowDirty?.();
+    v.group.parent?.remove(v.group); v.mg?.parent?.remove(v.mg); v.trees.length = v.small.length = 0; H.shadowDirty?.();
   });
-  H.on('chunk', build);
+  H.on('chunk', buildG);
   // B6 (v0.16): gemeente live aan/uit (kern/vakken.js 'gem'): vakken langs de grens waar nu meer/minder lantaarns binnen de ring vallen opnieuw bouwen, één per tik
   if (!/[?&]nogemlive\b/.test(location.search)) {
     const inRs = (x, y) => { const RS = H.areaInfo.rings || [H.areaInfo.outline]; if (!RS[0]) return true; return RS.some(R => { let c = false; for (let a = 0, b = R.length - 1; a < R.length; b = a++) { const [xa, ya] = R[a], [xb, yb] = R[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; }); };
@@ -542,7 +571,7 @@
       tmr = 0; const c = redo.shift(); if (!c) return;
       if (H.chunks?.get(c.i + '_' + c.j) === c) {
         const i = VAK.findIndex(v => v.c === c);
-        if (i >= 0) { const v = VAK[i]; VAK.splice(i, 1); for (const im of [...v.trees, ...v.small]) { if (im.isInstancedMesh) { H.treesUndry?.(im); im.dispose(); } else { im.geometry.dispose(); if (im.geoLo && im.geoLo !== im.geometry) im.geoLo.dispose(); } } v.group.parent?.remove(v.group); }
+        if (i >= 0) { const v = VAK[i]; VAK.splice(i, 1); for (const im of [...v.trees, ...v.small]) { if (im.isInstancedMesh) { H.treesUndry?.(im); im.dispose(); } else { im.geometry.dispose(); if (im.geoLo && im.geoLo !== im.geometry) im.geoLo.dispose(); } } v.group.parent?.remove(v.group); v.mg?.parent?.remove(v.mg); }
         c.props = false; build(c); H.shadowDirty?.(); H.redraw?.();
       }
       if (redo.length) tmr = setTimeout(step, 30);

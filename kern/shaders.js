@@ -443,7 +443,7 @@ function mkGpuLib() {
     if (kind === 'tree') { leaf(m); return gpuSet(m, { kind, bake: 'surf', stages: [treeGrow, seasonLeaf] }); }
     if (opt.key === 'groenkroon') leaf(m);
     let g = opt.gpu || m.userData.gpu; if (typeof g === 'function') g = g(GL); // celify: eigen TSL-stap van de module, ook als (lib) => stap
-    return gpuSet(m, { kind: 'cel', bake: bakeKind(opt.key || ''), stages: [g] });
+    gpuSet(m, { kind: 'cel', bake: bakeKind(opt.key || ''), stages: [g] }); H.dioCutMat?.(m); return m; // ronde 4: meteen afknippen (iso/diorama.js), anders 1e beeld zonder + 2e shader na scan
   }
   // gewoon (niet-cel) materiaal met alleen een nabewerking in sRGB : post(s) met s = vec4-var
   function plain(m, post) { const key = 'h3d-plain-' + (++GPU_KEY); m.customProgramCacheKey = () => key; m.outputNode = T.Fn(() => { const c = T.output, s = v4(T.pow(T.max(c.xyz, 0), v3(1 / 2.2)), c.w).toVar(); post(s); return v4(T.pow(T.max(s.xyz, 0), v3(2.2)), s.w); })(); m.needsUpdate = true; return m; }

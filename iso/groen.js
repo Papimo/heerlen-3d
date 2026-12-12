@@ -7,7 +7,7 @@
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null;
   const fz = o => H.freeze && !/[?&]nofz\b/.test(location.search) ? H.freeze(o) : o; // P1.4 v0.25: statisch → matrixAutoUpdate uit (kern/pand.js H.freeze); ?nofz = oud
-  if (!H?.on || !H.celify) return;
+  if (!H?.on || !H.celify || /[?&]nogroen\b/.test(location.search)) return; // R5 C1: ?nogroen = meetvlag (bovengrens winst samenvoegen)
   let O = null, KM = 1000;
   const iso = () => H.getMode?.() === 'iso';
   const ckey = (x, y) => Math.floor(x / KM) + '_' + Math.floor(y / KM);
@@ -15,6 +15,8 @@
   const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const season = () => H.getSeason?.() || 'zomer';
   const dry = im => { H.treesDry?.(im); return im; };
+  const QV = /[?&]groenverb\b/.test(location.search), QNS = /[?&]groennosh\b/.test(location.search); // R5 C1 meetvlaggen: gebouwd maar verborgen / zonder schaduw
+  const SAMEN = !/[?&]oudgroen\b/.test(location.search); // R5 C1: per vak alles samengebakken tot 1 mesh per materiaal (bake); ?oudgroen = losse InstancedMeshes in de bundel
 
   // ---------- materialen ----------
   let MAT, KROON, FLAT, WATER;
@@ -61,7 +63,7 @@
   function inst(geo, mat, list, shadow) { // list: [{m: Matrix4, c: Color?}]
     const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)); im.count = list.length; im.full = list.length;
     list.forEach((it, k) => { im.setMatrixAt(k, it.m); if (it.c) im.setColorAt(k, it.c); });
-    im.castShadow = !!shadow; im.receiveShadow = true; im.computeBoundingSphere?.(); return H.cullAdd?.(im) || im; // B4: compute-uitdunnen + indirect (kern/bossen.js)
+    im.castShadow = !!shadow && !QNS; im.receiveShadow = true; im.computeBoundingSphere?.(); return SAMEN ? im : H.cullAdd?.(im) || im; // B4: compute-uitdunnen + indirect (kern/bossen.js)
   }
   const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
   const mtx = (x, y, h, ang, sc, sy = sc) => new THREE.Matrix4().compose(_p.set(x - O[0], h, -(y - O[1])), _q.setFromAxisAngle(UPV, ang), _s.set(sc, sy, sc));
@@ -237,7 +239,8 @@
       return { grp, seas: [{ im, slot: 6 }] };
     },
   };
-  function seasonApply(e) { // kleuren per seizoen (instanceColor × vaste basiskleur): riet, wilg, fruit, lelies; bladtapijt alleen herfst
+  function seasonApply(e) {
+    if (QV) e.grp.visible = false; // kleuren per seizoen (instanceColor × vaste basiskleur): riet, wilg, fruit, lelies; bladtapijt alleen herfst
     const sz = season(), T = SEASON_COL[sz] || SEASON_COL.zomer;
     for (const s of e.seas) {
       if (s.slot === 6) { s.im.visible = sz === 'herfst'; continue; }
@@ -253,26 +256,104 @@
   // ---------- besturing: bouwen/zichtbaarheid op een timer (0,7 s), max 8 vakken per keer ----------
   const CH = { beek: new Map(), vijver: new Map(), gaard: new Map() }; // bladtapijt (BUILD.blad) uit sinds 2026-12-09 (gebruiker) // soort → vak → {grp, seas} | null
   let ROOT = null, seasonK = '', shown = null;
+  let gTodo = [];
+  const attach = (key, o) => { const c = H.chunks.get(key); if (H.vakGroep && H.vakAdd && c) H.vakAdd(c, o); else ROOT.add(o); }; // ronde 4: in de vak-bundel (kern/vakken.js); ?oudbundel = onder ROOT
+  // v0.28.2 (?oudgscan = oud: scan bouwt tot 8 vakken + herbakken in één timertaak, tot 190 ms op 2200): bouwen/bakken als generator via werkrij gq (gRun, ±4 ms per tik)
+  const OUDGSCAN = /[?&]oudgscan\b/.test(location.search); let gEnd = Infinity;
+  const gLate = () => performance.now() > gEnd;
+  function buildVak(key, B) { const g = buildVakG(key, B); let r; while (!(r = g.next()).done); return r.value; }
+  function* buildVakG(key, B) {
+    const c0 = H.chunks.get(key); use(key); let any = false;
+    for (const k in CH) {
+      if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { seasonApply(e); any = true; if (!SAMEN) attach(key, fz(e.grp)); }
+      if (gLate()) { yield; if (H.chunks.get(key) !== c0) return false; use(key); } // vak intussen ontladen: unchunk ruimde CH al op
+    }
+    if (SAMEN && any) yield* bakeG(key);
+    return any;
+  }
+  const gOne = (key, B) => { if (H.chunks.has(key) && !CH.beek.has(key)) buildVak(key, B); };
+  // R5 C1: groen tekende als ±5 InstancedMeshes + 2 meshes per vak (±320 objecten op 2200); three-werk per object per beeld (ook in een bundel)
+  // kostte kwartslag 60 → 100 fps zonder groen. Nu: de bron-objecten (BUILD) blijven buiten de scène; bake() schrijft per vak per materiaal+schaduw
+  // één Mesh (posities in wereld, kleur = vertexkleur × exemplaarkleur, platgedrukte exemplaren (treesDry) en verborgen delen (seizoen) eruit).
+  // Seizoen/treesDry passen de bron aan (versies) → scan() ziet een andere vingerafdruk → opnieuw bakken.
+  const VK = new Map(), _bm = new THREE.Matrix4(), _bw = new THREE.Matrix4();
+  function srcs(key) { const L = []; for (const k in CH) { const e = CH[k].get(key); if (!e) continue; e.grp.updateMatrixWorld(true); e.grp.traverse(o => { if (o.isMesh) L.push(o); }); } return L; }
+  const sigOf = L => { let s = ''; for (const o of L) s += (o.visible ? 1 : 0) + ',' + (o.count ?? 1) + ',' + (o.instanceMatrix?.version ?? 0) + ',' + (o.instanceColor?.version ?? 0) + ';'; return s; };
+  function unbake(key) { const v = VK.get(key); if (!v) return; v.g.parent?.remove(v.g); for (const m of v.g.children) m.geometry.dispose(); VK.delete(key); }
+  function bake(key) { const g = bakeG(key); while (!g.next().done); }
+  function* bakeG(key) {
+    const c0 = H.chunks.get(key), L = srcs(key), by = new Map();
+    for (const o of L) {
+      const n = o.isInstancedMesh ? o.count : 1; if (!o.visible || !n) continue;
+      const k = o.material.id + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0); let b = by.get(k);
+      if (!b) by.set(k, b = { mat: o.material, cs: o.castShadow, rs: o.receiveShadow, L: [], nv: 0 });
+      b.L.push(o); b.nv += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) * n;
+    }
+    const g = new THREE.Group(); g.name = 'groen ' + key; g.visible = shown !== false && !QV;
+    for (const b of by.values()) {
+      const P = new Float32Array(b.nv * 3), C = new Float32Array(b.nv * 3); let v = 0;
+      for (const o of b.L) {
+        if (gLate()) { yield; if (H.chunks.get(key) !== c0) return; }
+        const ga = o.geometry.attributes, pa = ga.position.array, ca = ga.color?.array, ix = o.geometry.index?.array, nv = ix ? ix.length : ga.position.count;
+        const n = o.isInstancedMesh ? o.count : 1, ma = o.instanceMatrix?.array, ic = o.instanceColor?.array;
+        for (let i = 0; i < n; i++) {
+          if ((i & 127) === 127 && gLate()) { yield; if (H.chunks.get(key) !== c0) return; }
+          if (ma) { const q = i * 16; if (ma[q] === 0 && ma[q + 5] === 0 && ma[q + 10] === 0) continue; _bw.multiplyMatrices(o.matrixWorld, _bm.fromArray(ma, q)); } else _bw.copy(o.matrixWorld);
+          const e = _bw.elements, r = ic ? ic[i * 3] : 1, gg = ic ? ic[i * 3 + 1] : 1, bl = ic ? ic[i * 3 + 2] : 1;
+          for (let t = 0; t < nv; t++) {
+            const k = ix ? ix[t] : t, x = pa[k * 3], y = pa[k * 3 + 1], z = pa[k * 3 + 2], w = v * 3;
+            P[w] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[w + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[w + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+            C[w] = (ca ? ca[k * 3] : 1) * r; C[w + 1] = (ca ? ca[k * 3 + 1] : 1) * gg; C[w + 2] = (ca ? ca[k * 3 + 2] : 1) * bl; v++;
+          }
+        }
+      }
+      if (!v) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(v < b.nv ? P.slice(0, v * 3) : P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(v < b.nv ? C.slice(0, v * 3) : C, 3)); geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, b.mat); m.castShadow = b.cs; m.receiveShadow = b.rs; m.name = 'groen-samen'; g.add(m);
+    }
+    unbake(key); // pas nu: tot hier blijft het oude groen staan (geen gat tijdens het bakken in stukjes)
+    VK.set(key, { g, L, sig: sigOf(L) });
+    if (g.children.length) attach(key, fz(g));
+  }
+  // werkrij: ['v', key, B] = vak bouwen, ['b', key] = opnieuw bakken; één generator tegelijk, ±4 ms per tik, volgende tik na ±1 beeld
+  let gq = [], gCur = null, gT = 0;
+  function gRun() {
+    gT = 0; gEnd = performance.now() + 4; let dirty = false;
+    do {
+      if (!gCur) { const t = gq.shift(); if (!t) break; if (!H.chunks.has(t[1])) continue; gCur = t[0] === 'v' ? (CH.beek.has(t[1]) ? null : buildVakG(t[1], t[2])) : bakeG(t[1]); if (!gCur) continue; }
+      let r; try { r = gCur.next(); } catch (err) { console.error('groen', err); r = { done: true }; }
+      if (r.done) { gCur = null; dirty = true; }
+    } while (performance.now() < gEnd);
+    gEnd = Infinity;
+    if (dirty) { H.shadowDirty?.(); H.redraw(); }
+    if (gCur || gq.length) gT = setTimeout(gRun, 16);
+  }
+  const gPump = end => { do { const t = gTodo.shift(); if (!t) break; gOne(t[0], t[1]); H.shadowDirty?.(); H.redraw(); } while (performance.now() < end); return gTodo.length > 0; };
   function scan() {
     if (!O) { O = H.areaInfo?.origin; KM = H.areaInfo?.km || 1000; if (!O) return; }
     const want = iso(); let dirty = false;
-    if (ROOT && shown !== want) { shown = ROOT.visible = want; dirty = true; }
+    if (ROOT && shown !== want) { shown = ROOT.visible = want; dirty = true; if (H.vakGroep) for (const k in CH) for (const e of CH[k].values()) if (e) e.grp.visible = want; for (const v of VK.values()) v.g.visible = want && !QV; } // ronde 4: groepen hangen in de vak-bundel, niet onder ROOT
     if (want && prep()) {
       mats(); geos();
       if (!ROOT) { ROOT = new THREE.Group(); ROOT.name = 'groen'; H.scene.add(ROOT); shown = true; }
       const [tx, ty] = H.target(); let built = 0;
       const todo = [...H.chunks].filter(([key, c]) => c.dem && !CH.beek.has(key)).map(([key]) => { const B = chunkBox(key); return [key, B, Math.hypot((B[0] + B[2]) / 2 - tx, (B[1] + B[3]) / 2 - ty)]; }).sort((a, b) => a[2] - b[2]);
-      for (const [key, B] of todo) {
+      if (!OUDGSCAN && !H.idleWork) { gq = [...todo.map(([key, B]) => ['v', key, B]), ...gq.filter(t => t[0] === 'b')]; } // dichtstbij eerst; lopende generator (gCur) loopt door
+      else if (H.idleWork) { gTodo = todo; if (todo.length) H.idleWork(gPump); } // R5 C2 ?nieuwbudget: één vak per stap in het gedeelde budget ná het beeld (kern/lus.js); standaard 8 per scan
+      else for (const [key, B] of todo) {
         if (built >= 8) break;
-        use(key); for (const k in CH) { if (CH[k].has(key)) continue; const e = BUILD[k](key, B); CH[k].set(key, e); if (e) { ROOT.add(fz(e.grp)); seasonApply(e); dirty = true; } }
+        if (buildVak(key, B)) dirty = true;
         built++;
       }
       const sz = season(); if (sz !== seasonK) { seasonK = sz; for (const k in CH) for (const e of CH[k].values()) if (e) seasonApply(e); dirty = true; }
+      for (const [key, v] of VK) if (sigOf(v.L) !== v.sig) { if (OUDGSCAN || H.idleWork) { bake(key); dirty = true; } else if (!gq.some(t => t[0] === 'b' && t[1] === key)) { v.sig = sigOf(v.L); gq.push(['b', key]); } } // R5 C1: seizoen/treesDry → opnieuw bakken
+      if (gq.length && !gT) gT = setTimeout(gRun, 0);
     }
     if (dirty) { H.shadowDirty?.(); H.redraw(); }
   }
   H.on('unchunk', c => { // B3: vak ontladen
-    const key = c.i + '_' + c.j; let ch = false;
+    const key = c.i + '_' + c.j; let ch = false; if (VK.has(key)) { unbake(key); ch = true; }
     for (const k in CH) {
       const e = CH[k].get(key); CH[k].delete(key); if (!e) continue; // null = niets te bouwen: alleen de sleutel weg → bij herladen opnieuw kijken
       e.grp.traverse(o => { if (o.isInstancedMesh) { H.treesUndry?.(o); o.dispose(); } else if (o.isMesh) o.geometry.dispose(); }); // GEO.* gedeeld; Mesh = eigen triGeo

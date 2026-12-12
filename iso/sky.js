@@ -94,16 +94,20 @@
 
   // hoge punten per vak (voor de duiven): per 100 m het hoogste dakpunt, alleen > 15 m boven de grond
   const TOPS = [];
-  H.on('chunk', c => {
+  // v0.28.2 (?oudtops = oud, in één keer met een Vector3 per hoekpunt: tot 18 ms per vak): generator (kern/vakken.js chunkPump), cel = getal, geen afval
+  const OUDTOPS = /[?&]oudtops\b/.test(location.search);
+  H.on('chunk', function* (c) {
     if (!o0) o0 = O();
     const P = c.mesh?.geometry?.attributes?.position; if (!P) return;
-    c.mesh.updateMatrixWorld(); const m = c.mesh.matrixWorld, v = new THREE.Vector3(), cell = new Map();
+    c.mesh.updateMatrixWorld(); const e = c.mesh.matrixWorld.elements, cell = new Map(); let t = performance.now();
     for (let k = 0; k < P.count; k++) {
-      v.fromBufferAttribute(P, k).applyMatrix4(m);
-      const key = Math.floor(v.x / 100) + ',' + Math.floor(v.z / 100), b = cell.get(key);
-      if (!b || v.y > b.y) cell.set(key, v.clone());
+      if (!OUDTOPS && (k & 4095) === 4095 && performance.now() - t > 1.5) { yield; t = performance.now(); }
+      const x0 = P.getX(k), y0 = P.getY(k), z0 = P.getZ(k), x = e[0] * x0 + e[4] * y0 + e[8] * z0 + e[12], y = e[1] * x0 + e[5] * y0 + e[9] * z0 + e[13], z = e[2] * x0 + e[6] * y0 + e[10] * z0 + e[14];
+      const key = (Math.floor(x / 100) + 32768) * 65536 + Math.floor(z / 100) + 32768, b = cell.get(key);
+      if (!b) cell.set(key, [x, y, z]); else if (y > b[1]) { b[0] = x; b[1] = y; b[2] = z; }
     }
-    for (const p of cell.values()) { const g = hW(p.x, p.z); if (p.y - g > 15) { p.vak = c.i + '_' + c.j; TOPS.push(p); } }
+    if (H.chunks.get(c.i + '_' + c.j) !== c) return; // intussen ontladen
+    for (const [x, y, z] of cell.values()) { const g = hW(x, z); if (y - g > 15) { const p = new THREE.Vector3(x, y, z); p.vak = c.i + '_' + c.j; TOPS.push(p); } }
   });
   H.on('unchunk', c => { // B3: vak ontladen
     const k = c.i + '_' + c.j; for (let i = TOPS.length - 1; i >= 0; i--) if (TOPS[i].vak === k) TOPS.splice(i, 1); // duiventoppen van dit vak

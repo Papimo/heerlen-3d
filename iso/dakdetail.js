@@ -100,7 +100,7 @@
     VAK.set(c.i + '_' + c.j, v); show(v); H.shadowDirty?.(); H.redraw?.();
   }
   const ppmOf = c => H.driving?.() || !H.ppm ? 1e9 : H.ppm(H.treeDist(H.chunkDist(c) * H.lens()));
-  const show = v => { const s = on() && near(v.c), pm = s && TIER ? ppmOf(v.c) : 1e9; let ch = false; for (const k in v.m) { const sk = s && pm >= (KIND[k].ppm || 0); if (v.m[k].visible !== sk) { v.m[k].visible = sk; ch = true; } } return ch; };
+  const show = v => { const s = on() && near(v.c), pm = s && TIER ? ppmOf(v.c) : 1e9; let ch = false; for (const k in v.m) { const sk = s && pm >= (KIND[k].ppm || 0); if (H.riseVis(v.m[k], sk, 2)) ch = true; } return ch; };
   let busy = false;
   function pump() {
     busy = false; const c = queue.shift(); if (!c) return;

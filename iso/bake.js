@@ -19,6 +19,9 @@
   // B6/B7-offsets niet nodig. Hoogtekaart = bovenste oppervlak → onder bomen/bruggen door valt geen licht (was wel bij de schaduwkaart). ?bakeoud = oude weg (ook onder ?webgl).
   const BAKEOUD = /[?&]bakeoud/.test(location.search), RR = 160, NT = P + 2 * RR; // rand 160 texels ≈ 312 m (zon ±44° → schaduw van ±300 m hoog)
   let CMP = false, topHMat, k1, k2, midTex, cu; // compute-weg: hoogte-materiaal, kernels, tussentextuur, uniforms
+  // Wens 3 (2026-12-11): three r187 zet bij scene.overrideMaterial transparent = dat van het eigen materiaal (grond is transparant) → met NormalBlending
+  // werd de uitvoer gemengd (hoogte in b/a verminkt, ±7 m ruis per texel) → ver uitgezoomd bijna alles in de gebakken schaduw. NoBlending = ruwe uitvoer altijd.
+  const RAW = { side: THREE.DoubleSide, blending: THREE.NoBlending, forceSinglePass: true };
   const flatNow = () => NO16B3 ? 0 : (H.U?.uCl?.value > 0.5 || H.getLook?.()?.line ? 1 : 0);
 
   function init() {
@@ -60,7 +63,7 @@
     const hOf = t => t.b.mul(65280).add(t.a.mul(255)).div(65535).mul(1000).sub(100);
     depthMat = new THREE.MeshBasicNodeMaterial({ colorWrite: false, side: THREE.DoubleSide });
     // 2 · van bovenaf: zon zichtbaar (3×3, normaal-offset, B6-hellingsbias) + hoogte 16 bit
-    topMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); topMat.uniforms = { tDep, uLVP, uSun, uZ };
+    topMat = new THREE.MeshBasicNodeMaterial(RAW); topMat.uniforms = { tDep, uLVP, uSun, uZ };
     topMat.fragmentNode = T.Fn(() => {
       const vW = T.positionWorld, n0 = T.normalize(T.cross(T.dFdx(vW), T.dFdy(vW))), n = T.select(n0.y.lessThan(0), n0.negate(), n0);
       const l = uLVP.mul(T.vec4(vW.add(n.mul(+BKN)).add(uSun.mul(+BKS)), 1)), q = l.xyz.div(l.w);
@@ -123,7 +126,7 @@
     cu = { tTop, uDir: T.uniform(new THREE.Vector2(1, 0)), uRise: T.uniform(1), uTop: T.uniform(1000), uOff: T.uniform(new THREE.Vector2()) };
     cu.uFl = T.uniform(0); const { uDir, uRise, uTop, uOff, uFl } = cu; // waarden: stepJob vóór r.compute
     const empty = t => t.dot(t).lessThan(1e-12), hOf = t => t.b.mul(65280).add(t.a.mul(255)).div(65535).mul(1000).sub(100);
-    topHMat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+    topHMat = new THREE.MeshBasicNodeMaterial(RAW);
     topHMat.fragmentNode = T.Fn(() => {
       const e = T.floor(T.clamp(T.positionWorld.y.add(100).div(1000), 0, 1).mul(65535).add(0.5)), hi = T.floor(e.div(256));
       return T.vec4(1, 0, hi.div(255), e.sub(hi.mul(256)).div(255));
@@ -196,6 +199,18 @@
   // tijdens bewegen één stap per tik, zodat een nieuw vak geen hapering geeft en niet tot stilstand zonder schaduw blijft. ?nob1 = oud (wacht op stilstand)
   const NOB1 = /[?&]nob1\b/.test(location.search), NOB2 = /[?&]nob2\b/.test(location.search);
   let job = null; // { c, n: volgende stap, cx, cy, cz, sun }
+  // R5 A2 (opt-in ?nieuwbakebun; bench gaf geen winst, wel ±10× minder bundel-heropnames): sceneOn zet alle muren/bomen aan → vingerafdruk van élke vak-bundel anders → bundel opnieuw opnemen voor de bake-camera
+  // én daarna wéér voor de hoofdcamera (versie is per bundel, niet per camera): 2× alle vakken per bake-stap. Nu: tijdens de bake-render de bundels
+  // als gewone groep tekenen (isBundleGroup uit), geen H.bundlePre (H.bunSkip) en zelf hele vakken wegknippen op de bake-camera.
+  const OUDBB = !/[?&]nieuwbakebun\b/.test(location.search), bbFr = new THREE.Frustum(), bbM = new THREE.Matrix4();
+  function bunLoose(cam) {
+    if (OUDBB || !H.bundles) return () => {};
+    const B = [...H.bundles()], vis = B.map(b => b.visible);
+    bbM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); bbFr.setFromProjectionMatrix(bbM, cam.coordinateSystem, cam.reversedDepth);
+    for (const b of B) { b.isBundleGroup = false; const box = b.userData.box; b.visible = !box || bbFr.intersectsBox(box); }
+    H.bunSkip = true;
+    return () => { H.bunSkip = false; B.forEach((b, i) => { b.isBundleGroup = true; b.visible = vis[i]; }); };
+  }
   function sceneOn() { // tijdelijk: alles wat schaduw werpt volledig (alle muren, alle bomen), geen lijntjes/selectie/lucht; schaduwkaart niet meenemen
     const r = H.renderer, scene = H.scene;
     const hid = H.overlayObjs().filter(o => o.visible); scene.traverse(o => { if ((o.isLine || o.isPoints || o.isSprite) && o.visible) hid.push(o); });
@@ -225,7 +240,8 @@
       if (job.n === 1) { // 1 · van bovenaf: alleen hoogte (vak + rand RR)
         const back = sceneOn();
         topCam.position.set(cx, 3000, cz); topCam.lookAt(cx, 0, cz); topCam.updateMatrixWorld();
-        try { scene.overrideMaterial = topHMat; r.setRenderTarget(topRT); r.render(scene, topCam); } finally { scene.overrideMaterial = null; back(); } job.n = 2; // G: altijd herstellen (fout → anders scene.fog = null voor altijd)
+        const loose = bunLoose(topCam);
+        try { scene.overrideMaterial = topHMat; r.setRenderTarget(topRT); r.render(scene, topCam); } finally { scene.overrideMaterial = null; loose(); back(); } job.n = 2; // G: altijd herstellen (fout → anders scene.fog = null voor altijd)
         if (!all) return;
       }
       // 2 · compute: zon + AO → midTex, onder/boven → atlasplek
@@ -322,6 +338,7 @@
   }
   function schedule() { if (!timer && queue.length) timer = setTimeout(tick, 200); }
   // opnieuw bakken (laag aan/uit, andere zonrichting): oude kaart blijft zichtbaar tot het vak vervangen is
+  H._bk = () => ({ atlas, slot, P, topRT, midRT, CMP }); // debug (meet-echt schaduw)
   H.rebake = () => { if (!atlas) return; queue = [...H.chunks.values()].filter(c => c.mesh); schedule(); };
   let ready = false;
   H.bakeCan = () => ready || (ready = init()); // kern/muren.js growGate: kan er gebakken worden → panden wachten onder de wolken op hun schaduw

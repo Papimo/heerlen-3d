@@ -114,7 +114,7 @@
     H.scene.add(H.freeze ? H.freeze(g) : g); done.set(c, g); vis(c);
   }
   const near = c => H.treeDist ? H.treeDist(H.chunkDist(c) * H.lens()) < NEAR : true;
-  const vis = c => { const g = done.get(c); if (g) g.visible = H.getMode?.() === 'iso' && near(c); };
+  const vis = c => { const g = done.get(c); if (g) H.riseVis(g, H.getMode?.() === 'iso' && near(c), 1); }; // omhoog groeien (kern/tegels.js)
   const gone = new WeakSet(); // B3: ontlade vakken
   let busy = false, gen = 0; // gen: verhoogd bij herstart (wegen), lopende bouw telt dan niet
   function pump() {

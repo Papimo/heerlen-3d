@@ -35,7 +35,7 @@ function wallRuns(c, b) { // muurdriehoeken van pand b als [f0, f1) t.o.v. muurb
   return out;
 }
 function wallGroups(c, mask) { // groepen: dak + aaneengesloten zichtbare muurstukken (lege stukken tellen als doorlopend)
-  if (!c.wS || c.wMask === mask) return false;
+  if (!c.wS || !c.mesh || c.wMask === mask) return false; // v0.28: c.wS staat er al terwijl het pand-mesh nog in stukjes gebouwd wordt
   const g = c.mesh.geometry, nr = c.nr; c.wMask = mask;
   g.clearGroups(); g.addGroup(0, nr * 3, 0);
   let a = -1;
@@ -93,7 +93,7 @@ H.chunk = async (h, b64) => {
       ids: S(Float64Array, 'ids'), bR: S(Uint32Array, 'bR'), bW: S(Uint32Array, 'bW'), year: S(Int16Array, 'year'), hgt: S(Uint16Array, 'hgt'), fl: S(Uint8Array, 'fl'), dem: S(Uint16Array, 'dem'),
     };
     // gebouwen: detail (LoD 2.2) + lichte variant voor ver weg (LoD 1.2, oudere data: geen)
-    const build = (vk, rk, wk, nv, nr, nw, perBuilding) => {
+    const build = function* (vk, rk, wk, nv, nr, nw, perBuilding) { // v0.28: generator, yield = stukje klaar (kern/vakken.js chunkPump verdeelt over beelden)
       let pos, idx;
       if (G && G[vk]) ({ pos, idx } = G[vk]); // al uitgepakt in de worker
       else {
@@ -118,6 +118,7 @@ H.chunk = async (h, b64) => {
       if (!perBuilding) for (let v = 0; v < nv; v++) pand[v * 2] = 1;
       if (perBuilding) { c.pA = new Uint16Array(c.bR.length); c.pH = new Uint16Array(c.bR.length); c.pS = new Float32Array(c.bR.length); c.pDy = new Float32Array(c.bR.length); c.pRow = pR0; c.pRows = pRows; }
       if (perBuilding) for (let b = 0; b < c.bR.length; b++) {
+        if (b && !(b & 31)) yield;
         const r0 = c.bR[b] * 3, r1 = (b + 1 < c.bR.length ? c.bR[b + 1] : nr) * 3, w0 = (nr + c.bW[b]) * 3, w1 = (nr + (b + 1 < c.bW.length ? c.bW[b + 1] : nw)) * 3;
         let lo = Infinity;
         for (let k = w0; k < w1; k++) lo = Math.min(lo, pos[idx[k] * 3 + 1] + 1); // voet = laagste muurpunt + 1 m
@@ -148,9 +149,12 @@ H.chunk = async (h, b64) => {
           if (!done[v]) { done[v] = 1; pos[v * 3 + 1] += dy; }
         }
       }
+      yield;
       if (EXAG !== 1) for (let v = 0; v < nv; v++) if (!done[v]) pos[v * 3 + 1] += lift(demAt(c, pos[v * 3] + O[0], O[1] - pos[v * 3 + 2]));
+      yield;
       if (perBuilding) pandPush(pR0, pRows);
       if (perBuilding) sortWalls(c, pos, idx, nr, nw); // iso: muren per richting (A1)
+      yield;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setIndex(new THREE.BufferAttribute(idx, 1));
@@ -187,8 +191,8 @@ H.chunk = async (h, b64) => {
     emit('terrain', c); // iso/*.js: terrein is er (grond schilderen, lijntekening kleurt in)
     shadowDirty = true; redraw();
     // stap 2 (loadTick kiest wanneer): panden, groeien op bouwjaar
-    c._bld = () => {
-      c.mesh = build('v', 'roof', 'wall', h.nv, h.nr, h.nw, true);
+    c._bld = function* () {
+      c.mesh = yield* build('v', 'roof', 'wall', h.nv, h.nr, h.nw, true);
       if (!OUDGEH) buf = G = null; // G (v0.27): uitgepakte vakbuffer loslaten; anders houden onBeforeShadow/onAfterShadow (zelfde scope) hem per vak vast (±25 MB)
       wallGroups(c, isoWallMask());
       // schaduwkaart: altijd alle muren (zon staat los van de camera); eerste muurgroep tijdelijk over alle muren, de rest leeg

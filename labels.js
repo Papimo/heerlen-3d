@@ -139,12 +139,16 @@
   H3D.on('layer', () => { need = true; H3D.redraw(); });
   // los van het tekenen bijwerken (hooguit 1× per beeld, na de pins)
   // iso-pannen: 3 van de 4 beelden alleen de laag verschuiven (H3D.panShift); stilstand = altijd volledig (randen vullen)
+  // 2026-12-11: opnieuw plaatsen pas na PAN_RE px verschuiving (was elk 4e beeld = alle namen opnieuw rasteren); ?oudlabels = oud. ?oudhalo = oude vervaagde gloed (style.css)
+  const OUDLB = /[?&]oudlabels\b/.test(location.search), PAN_RE = 240;
+  if (/[?&]oudhalo\b/.test(location.search)) document.documentElement.classList.add('oudhalo'), addEventListener('DOMContentLoaded', () => document.body.classList.add('oudhalo'));
   let ref = null, skip = 0;
-  H3D.on('still', () => { ref = null; need = true; });
+  H3D.on('still', () => { ref = null; need = true; box.classList.remove('zoom'); });
+  if (!/[?&]nolbfade\b/.test(location.search)) H3D.on('zoomstap', () => box.classList.add('zoom')); // straatnamen weg tijdens scrollzoom, infaden bij stilstand (style.css #labels.zoom); ?nolbfade = oud
   (function tick() {
     requestAnimationFrame(tick); if (!need) return; need = false;
     const s = H3D.panShift?.(ref);
-    if (s && ++skip < 4) { box.style.transform = `translate(${s[0].toFixed(1)}px,${s[1].toFixed(1)}px)`; return; }
+    if (s && (OUDLB ? ++skip < 4 : Math.hypot(s[0], s[1]) < PAN_RE)) { box.style.transform = `translate(${s[0].toFixed(1)}px,${s[1].toFixed(1)}px)`; return; }
     skip = 0; box.style.transform = ''; place(); ref = H3D.panRef?.();
   })();
   document.addEventListener('DOMContentLoaded', () => {

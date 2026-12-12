@@ -177,13 +177,15 @@
   function rebuild(v) { // vak opnieuw: alle klare bruggen van dit vak samenvoegen tot één mesh
     const pos = [], col = []; let n = 0, pil = 0;
     for (const b of BR) if (b.v === v && b.done && b.geo) { for (const x of b.geo.pos) pos.push(x); for (const x of b.geo.col) col.push(x); n++; pil += b.geo.pil; }
-    const old = VAK.get(v); if (old) { group.remove(old); old.geometry.dispose(); }
+    const old = VAK.get(v); if (old) { old.parent?.remove(old); old.geometry.dispose(); }
     if (!pos.length) { VAK.delete(v); return; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.computeVertexNormals(); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.name = 'brug ' + v;
-    group.add(m); VAK.set(v, m);
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.name = 'brug ' + v; m.visible = group.visible;
+    const c = H.vakGroep && H.vakAdd && H.chunks.get(v); // ronde 4 stap 2: in de vak-bundel (kern/vakken.js) i.p.v. 46 losse meshes; ?oudbundel = in groep 'bruggen'
+    if (c) H.vakAdd(c, H.freeze(m)); else group.add(m);
+    VAK.set(v, m);
   }
 
   let timer = 0;
@@ -207,7 +209,7 @@
     if (touched.size) H.shadowDirty?.();
   }
   const later = () => { if (!timer) timer = setTimeout(work, 60); }; // bundelen: veel 'terrain'-events achter elkaar
-  const show = () => { if (group) { group.visible = H.getMode?.() === 'iso'; H.shadowDirty?.(); H.redraw?.(); } };
+  const show = () => { if (group) { group.visible = H.getMode?.() === 'iso'; for (const m of VAK.values()) m.visible = group.visible; H.shadowDirty?.(); H.redraw?.(); } };
 
   H.on('terrain', later);
   H.on('unchunk', c => { // B3: vak ontladen

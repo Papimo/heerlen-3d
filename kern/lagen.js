@@ -1,7 +1,7 @@
 // Zuid-Limburg 3D — kern/lagen.js: lagen (water/spoor/wegen), grenslijn + lagen per vak (B2).
 // Kern = kern/*.js (was app.js), geladen in volgorde (index.html). Gedeelde namen zijn globale const/let/function uit eerdere kern-bestanden (niet op window).
 // ---------- Lagen (data/layers.js): water, spoor, snelwegen als linten op het terrein; labels/bekende gebouwen in labels.js/ui.js ----------
-const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, paden: 1 }; // paden: iso/looks.js (routes-laag weg 2026-12-09, gebruiker)
+const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, hoogte: 0 }; // hoogte = tredes iso/ground.js (standaard uit 2026-12-11); routes-laag weg 2026-12-09, wandelpaden 2026-12-11 (gebruiker)
 try { Object.assign(layerOn, JSON.parse(localStorage.getItem('h3d.layers') || '{}')); } catch {}
 // effecten aan/uit (menu's Sfeer/Stad in ui.js); elk iso-bestand leest H.fxOn(k) en luistert naar 'fx'
 // zuinig = geen effect maar een stand: gedeelde animatietik 10/s i.p.v. 20/s, water stil, geen contactschaduw (standaard uit)
@@ -9,7 +9,7 @@ try { Object.assign(layerOn, JSON.parse(localStorage.getItem('h3d.layers') || '{
 const FXK = ['wolken', 'lucht', 'verkeer', 'props', 'randen', 'ao', 'diorama', 'zuinig', 'inkt', 'bouwjaar', 'film', 'dik', 'weer', 'aquarel', 'kaart', 'foto', 'poster', 'mini']; // weer = echt weer (iso/weer.js), standaard aan; aquarel/kaart = iso/stijl.js, foto/poster/mini = iso/foto.js (standaard uit)
 // wolken (wolkschaduw) standaard uit (buggy): alleen aan als de gebruiker hem zelf aanzet (eigen sleutel h3d.wolken, oude h3d.fx-waarde telt niet)
 const NO30 = /[?&]no30\b/.test(location.search); // ontwerp 30 A Zondagochtend (v0.18): rustiger Strakke lijn, AO standaard uit. ?no30 = oud
-const fxOn = Object.fromEntries(FXK.map(k => [k, (NO30 ? [] : ['ao']).concat(['zuinig', 'wolken', 'randen', 'inkt', 'dik', 'film', 'aquarel', 'kaart', 'foto', 'poster', 'mini']).includes(k) ? 0 : 1])); // sinds test13: Filmisch uit, aquarel aan // film (Filmisch licht) standaard aan sinds 0.9-test5
+const fxOn = Object.fromEntries(FXK.map(k => [k, (NO30 ? [] : ['ao']).concat(['zuinig', 'wolken', 'randen', 'inkt', 'dik', 'aquarel', 'kaart', 'foto', 'poster', 'mini']).includes(k) ? 0 : 1])); // sinds test13: Filmisch uit, aquarel aan // film (Filmisch licht) standaard aan sinds 0.9-test5
 try { const t = localStorage.getItem('h3d.tilt'); if (t != null) fxOn.randen = t === '0' ? 0 : 1; Object.assign(fxOn, JSON.parse(localStorage.getItem('h3d.fx') || '{}')); fxOn.wolken = localStorage.getItem('h3d.wolken') === '1' ? 1 : 0;
   if (!localStorage.getItem('h3d.look2')) { fxOn.film = 0; fxOn.aquarel = 1; fxOn.kaart = 0; localStorage.setItem('h3d.look2', '1'); localStorage.removeItem('h3d.sat'); } } catch { fxOn.wolken = 0; } fxOn.foto = fxOn.poster = fxOn.aquarel = fxOn.ao = 0; // aquarel + contactschaduw weg (gebruiker 2026-12-09); foto/poster (UI weg) nooit bewaard aan; eenmalig: bewaarde 'uit' van vóór de nieuwe standaard telt niet; daarna geldt de eigen keuze
 // uLine 0 = inkt (silhouet + vouwen) · 1 = dun (alleen dieptesprongen, 45%); film = licht E + nabewerking (gloed, ACES, waas)
@@ -23,7 +23,8 @@ const LOOKS = {
   zomer: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.2, con: 1.1, bri: 1.05, warm: 0, vib: 0.8, aq: [0.7, 1, 1.25] },
   prent: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.3, con: 0.95, bri: 1.08, warm: 0.15, vib: 0.9, aq: [0.3, 0.5, 1.4] }, // aq: minder papierwas + zachtere randen dan gewone aquarel
   // Strakke lijn (design/26 c, standaard): vlakke kleuren (uCl) + één lijn uit iso/stijl.js; line = [verzadiging, schaduw oplichten, lijnsterkte, witwas], ink = lijnkleur
-  lijn: { fx: { film: 0, aquarel: 0, kaart: 0 }, sat: 1.25, con: 1.02, bri: 1.1, warm: 0.05, vib: 1, aq: [0.7, 1, 1.25], line: [1.2, 0.14, 0.85, 0], ink: PP.inkt } }; // aq: papier, randen, verzadiging; prent: minder papierwas + zachtere randen dan gewone aquarel
+  lijn: { fx: { film: 1, aquarel: 0, kaart: 0 }, // film 1: Filmisch standaard aan (gebruiker 2026-12-11)
+         sat: 1.25, con: 1.02, bri: 1.1, warm: 0.05, vib: 1, aq: [0.7, 1, 1.25], line: [1.2, 0.14, 0.85, 0], ink: PP.inkt } }; // aq: papier, randen, verzadiging; prent: minder papierwas + zachtere randen dan gewone aquarel
 if (!NO30) Object.assign(LOOKS.lijn, { sat: 1.35, con: 1.04, bri: 1.08, warm: 0.08, vib: 0.4, line: [1.25, 0.22, 0.7, 0], ink: '#3f3830' }); // ontwerp 30 A: vol maar niet neon (vib duwt groen extra, kern/post.js), dunne warmgrijze lijn
 LOOKS.pen = { ...LOOKS.lijn, line: [1, 0, 1, 0], ink: '#22201d' }; // Pentekening (design/32 optie 2): Strakke lijn-basis + iso/pen.js (papier, arcering, steunkleur)
 try { lookP = localStorage.getItem('h3d.lookp') || 'eigen'; } catch {}
@@ -48,6 +49,7 @@ if (IDLE && navigator.getBattery) navigator.getBattery().then(b => { // op accu 
 H.setFx = (k, on) => { fxOn[k] = on ? 1 : 0; try { localStorage.setItem('h3d.fx', JSON.stringify(fxOn)); if (k === 'wolken') localStorage.setItem('h3d.wolken', on ? '1' : '0'); } catch {} applyLook(); shadowDirty = true; emit('fx', k, !!on); redraw(); };
 try { if (!localStorage.getItem('h3d.look6')) { localStorage.setItem('h3d.look6', '1'); for (const f of ['wolken', 'randen']) if (fxOn[f]) H.setFx(f, 0); } } catch {} // eenmalig: zware effecten uit (design/27 § 6 f); daarna eigen keuze
 try { if (!localStorage.getItem('h3d.look5')) { localStorage.setItem('h3d.look5', '1'); localStorage.setItem('h3d.look4', '1'); H.setLookP('lijn'); } } catch {} // eenmalig: iedereen naar de standaard Strakke lijn (design/26 c; look2–4 = oudere omzettingen); ná H.setFx
+try { if (!localStorage.getItem('h3d.look8')) { localStorage.setItem('h3d.look8', '1'); if (!fxOn.film) H.setFx('film', 1); } } catch {} // eenmalig: Filmisch aan (gebruiker 2026-12-11)
 try { if (!NO30 && !localStorage.getItem('h3d.look7')) { localStorage.setItem('h3d.look7', '1'); if (fxOn.ao) H.setFx('ao', 0); H.setLookP('lijn'); } } catch {} // eenmalig: ontwerp 30 A (nieuwe Strakke lijn-waarden, AO uit)
 const layerObjs = {}; // laag → [meshes]
 H.layerOn = k => !!layerOn[k];
@@ -145,10 +147,17 @@ const STREET_W = { primary: 10, secondary: 8.5, tertiary: 7, unclassified: 5.5, 
 const vakDone = new Set(), vakQ = []; let vakT = 0, LI = null, LM = null, OL = null;
 const vakKey = (x, y) => Math.floor(x / area.km) + '_' + Math.floor(y / area.km);
 function vakQueue(c) { const k = c.i + '_' + c.j; if (!vakQ.includes(k)) vakQ.push(k); if (!vakT) vakT = setTimeout(vakRun, 40); }
+// v0.28.2 (?oudlagen = oud: één vak in één taak, tot 35 ms op 2200): vak als generator in stukjes van ±4 ms per timertik
+const OUDLAGEN = QS.has('oudlagen'); let vakG = null;
 function vakRun() { // één vak per 40 ms (geen piek als er veel tegelijk binnenkomen)
-  vakT = 0; const k = vakQ.shift(); if (!k || !scene) return;
-  try { buildVak(k); } catch (e) { console.warn('lagen vak', k, e); }
-  if (vakQ.length) vakT = setTimeout(vakRun, 40);
+  vakT = 0; if (!scene) return;
+  if (OUDLAGEN) { const k = vakQ.shift(); if (!k) return; try { buildVak(k); } catch (e) { console.warn('lagen vak', k, e); } if (vakQ.length) vakT = setTimeout(vakRun, 40); return; }
+  const t0 = performance.now();
+  do {
+    if (!vakG) { const k = vakQ.shift(); if (!k) break; vakG = buildVakG(k); vakG.k = k; }
+    try { if (vakG.next().done) vakG = null; } catch (e) { console.warn('lagen vak', vakG.k, e); vakG = null; }
+  } while (vakG && performance.now() - t0 < 4);
+  if (vakG || vakQ.length) vakT = setTimeout(vakRun, vakG ? 0 : 40);
 }
 on('terrain', vakQueue);
 function hInK(key) { // hoogte; buiten de geladen vakken: dichtstbijzijnde punt van vak key
@@ -209,27 +218,48 @@ function outlineLines() { // [{ r: [[x, y]…], loop, mat }]: buitengrens gestre
   }
   return L;
 }
+const OLV = new Map(); // vaksleutel → Map(mat → { p, d }) ; grenslijn per vak, samengevoegd door olBuild
+function olBuild() { // ronde 4 stap 2: hele grenslijn opnieuw als één LineSegments per materiaal (klein: enkele duizenden punten)
+  for (const l of [...outline.children]) { outline.remove(l); l.geometry.dispose(); }
+  const all = new Map();
+  for (const per of OLV.values()) for (const [m, e] of per) { const t = all.get(m) || (all.set(m, { p: [], d: [] }), all.get(m)); for (const x of e.p) t.p.push(x); for (const x of e.d) t.d.push(x); }
+  for (const [m, e] of all) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(e.p, 3)); g.setAttribute('lineDistance', new THREE.Float32BufferAttribute(e.d, 1));
+    outline.add(new THREE.LineSegments(g, m));
+  }
+  redraw();
+}
 function dropVakLayers(key) { // B3: grenslijn + linten/rotondes van vak key weg (bruggen/vijvers over meerdere vakken blijven)
   const kill = o => { o.parent?.remove(o); o.geometry?.dispose(); };
-  if (outline) for (const l of [...outline.children]) if (l.userData.vak === key) kill(l);
+  if (OLV.delete(key)) olBuild();
   for (const k in layerObjs) { const L = layerObjs[k]; for (let n = L.length - 1; n >= 0; n--) if (L[n].userData.vak === key) { kill(L[n]); L.splice(n, 1); } }
   vakDone.delete('o' + key); vakDone.delete('l' + key);
   const q = vakQ.indexOf(key); if (q >= 0) vakQ.splice(q, 1);
 }
-function buildVak(key) {
+function buildVak(key) { const g = buildVakG(key); while (!g.next().done); }
+function* buildVakG(key) {
   const hf = hInK(key);
   if (!outline) { outline = new THREE.Group(); scene.add(outline); OL = outlineLines(); }
   if (!vakDone.has('o' + key)) { // grenslijn: stukken (opeenvolgende segmenten) met het midden in dit vak
     vakDone.add('o' + key);
+    const per = new Map(); // mat → { p: [x,y,z…] (paren), d: [afstand…] } ; ronde 4 stap 2: alles samen in één LineSegments per soort (was ±40 losse Lines)
     for (const { r, loop, mat } of OL) {
       const n = r.length, segs = loop ? n : n - 1; let run = [];
-      const flush = () => { if (run.length >= 2) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(run.map(([x, y]) => toWorld(x, y, hf(x, y) + 1.5))), mat); l.computeLineDistances(); l.userData.vak = key; outline.add(l); } run = []; };
+      const flush = () => {
+        if (run.length >= 2) {
+          const e = per.get(mat) || (per.set(mat, { p: [], d: [] }), per.get(mat)); let s = 0, a = toWorld(run[0][0], run[0][1], hf(run[0][0], run[0][1]) + 1.5);
+          for (let k = 1; k < run.length; k++) { const b = toWorld(run[k][0], run[k][1], hf(run[k][0], run[k][1]) + 1.5), t = s + a.distanceTo(b); e.p.push(a.x, a.y, a.z, b.x, b.y, b.z); e.d.push(s, t); s = t; a = b; }
+        }
+        run = [];
+      };
       for (let k = 0; k < segs; k++) {
         const p = r[k], q = r[(k + 1) % n];
         if (vakKey((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) === key) { if (!run.length) run.push(p); run.push(q); } else flush();
       }
       flush();
     }
+    if (per.size) { OLV.set(key, per); olBuild(); }
+    yield;
   }
   const d = H.layerData; if (!d || vakDone.has('l' + key)) { redraw(); return; }
   vakDone.add('l' + key);
@@ -241,12 +271,14 @@ function buildVak(key) {
   for (const cat in V) {
     if (cat === 'rounds') continue;
     const [k, lift, skirt, mat] = lcat(cat); addR(k, ribbonGeo(V[cat], lift, skirt, key, hf), LM[mat]);
+    yield;
   }
   // bruggen: hele lijn zodra beide eindvakken er zijn
   LI.bridges = LI.bridges.filter(b => {
     if (!b.ks.every(k => H.chunks.get(k)?.dem)) return true;
     const [k, lift, skirt, mat] = lcat(b.cat); addR(k, ribbonGeo([b.it], lift, skirt), LM[mat], false); return false; // over meerdere vakken: blijft (B3)
   });
+  yield;
   // vijvers plat op de laagste oeverhoogte, als alle vakken van de oever er zijn
   const PP = [], PI = [];
   LI.ponds = LI.ponds.filter(({ xy, ks }) => {
@@ -267,6 +299,7 @@ function buildVak(key) {
     g.setIndex(PI); g.computeBoundingSphere();
     add('water', new THREE.Mesh(g, LM.water), true, false); // vijvers: blijven (B3)
   }
+  yield;
   // rotondes: standaardvorm i.p.v. de OSM-lijn: ronde rijbaan (iets boven de straten, dekt de aansluitingen) + groen middeneiland
   if (V.rounds) {
     const ring = [], isle = [], RS = 40;

@@ -114,12 +114,18 @@
   H.farmVak = VAK;
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), col = new THREE.Color(), UP = V3(0, 1, 0);
 
-  function build(c) {
-    if (c.farm) return; c.farm = true;
+  // v0.28.2 (?oudfarm = in één keer, tot 72 ms per vak op het platteland): generator in stukjes van ±1,5 ms (kern/vakken.js chunkPump); build = in één keer
+  const OUDFARM = /[?&]oudfarm\b/.test(location.search); let ydl = 0;
+  const yDue = () => !OUDFARM && performance.now() > ydl, yGo = () => { ydl = performance.now() + 1.5; };
+  function build(c) { const g = buildG(c); while (!g.next().done); }
+  function* buildG(c) {
+    if (c.farm) return; c.farm = true; yGo();
     const km = H.areaInfo.km, O = H.areaInfo.origin;
     const mine = percOf(c).filter(p => p.cx >= c.x0 && p.cx < c.x0 + km && p.cy >= c.y0 && p.cy < c.y0 + km);
     if (!mine.length) return;
+    if (yDue()) { yield; yGo(); }
     mats(); const G = geos(), season = H.getSeason?.() || 'zomer';
+    if (yDue()) { yield; yGo(); }
     const hAt = (x, y) => H.heightAt(Math.min(c.x0 + km - 0.01, Math.max(c.x0, x)), Math.min(c.y0 + km - 0.01, Math.max(c.y0, y)));
     const L = { fruit: [], wood: [], xmas: [], vine: [], cowZ: [], cowR: [], sheep: [], bale: [], stack: [] }; // item = [x, y, hoek, schaalx, schaaly, schaalz, kleurHSL|null]
     const cnt = k => L[k].length;
@@ -129,6 +135,7 @@
     let herds = 0;
 
     for (const p of mine) {
+      if (yDue()) { yield; yGo(); }
       let s = ((p.idx + 1) * 2654435761 ^ Math.floor(p.cx * 7)) >>> 0 || 1; // deterministisch per perceel
       const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
       const cu = Math.cos(p.ang), su = Math.sin(p.ang);
@@ -202,6 +209,7 @@
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
     for (const k of ['fruit', 'wood', 'xmas', 'vine']) { const a = L[k]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } }
 
+    if (yDue()) { yield; yGo(); }
     const group = new THREE.Group(), v = { c, group, trees: [], small: [] };
     const inst = (geo, list, y0) => {
       if (!list.length) return null;
@@ -216,12 +224,14 @@
     };
     // hoek: model-x langs RD-hoek a → om y draaien = −a (z = −noord)
     const tree = (geoHi, geoLo, list) => { const im = inst(geoHi, list, -0.15); if (im) { im.geoHi = geoHi; im.geoLo = geoLo; v.trees.push(im); H.treesDry?.(im); } }; // geen bomen in water (iso/ground.js)
-    tree(G.fruitHi, G.fruitLo, L.fruit); tree(G.wood, G.woodLo, L.wood);
+    tree(G.fruitHi, G.fruitLo, L.fruit); if (yDue()) { yield; yGo(); } tree(G.wood, G.woodLo, L.wood); if (yDue()) { yield; yGo(); }
     const xm = inst(G.xmas, L.xmas, -0.05); if (xm) { xm.geoHi = xm.geoLo = G.xmas; v.trees.push(xm); H.treesDry?.(xm); }
     const vi = inst(G.vine, L.vine, -0.05); if (vi) { vi.geoHi = vi.geoLo = G.vine; v.trees.push(vi); }
     for (const [k, kind, y0] of [['cowZ', 'dier', 0], ['cowR', 'dier', 0], ['sheep', 'dier', 0], ['bale', 'bal', 0], ['stack', 'wrap', 0]]) {
       const im = inst(G[k], L[k], y0 - 0.05); if (im) { im.userData.kind = kind; im.userData.sOK = sOK(kind, season); v.small.push(im); }
+      if (yDue()) { yield; yGo(); }
     }
+    if (H.chunks && H.chunks.get(c.i + '_' + c.j) !== c) return; // intussen ontladen
     if (!v.trees.length && !v.small.length) return;
     H.scene.add(H.freeze ? H.freeze(group) : group); VAK.push(v);
     detail(v); H.shadowDirty();
@@ -238,7 +248,7 @@
     }
     const near = d < 2200 && !lo; // dieren en balen: klein → ver weg (laag-model-zoom) verborgen
     for (const im of v.small) {
-      const vis = near && im.userData.sOK !== false; if (im.visible !== vis) { im.visible = vis; ch = true; }
+      const vis = near && im.userData.sOK !== false; if (H.riseVis(im, vis, 2.5)) ch = true;
       if (im.castShadow) { im.castShadow = false; ch = true; } // dieren/balen: te klein voor schaduw (scheelt schaduwpass)
     }
     v.group.visible = d < 6000 && (H.fxOn?.('props') ?? true);
@@ -258,6 +268,6 @@
     for (const im of [...v.trees, ...v.small]) { H.treesUndry?.(im); im.dispose(); } // geometrieën (G) zijn gedeeld: niet vrijgeven
     v.group.parent?.remove(v.group); v.trees.length = v.small.length = 0; H.shadowDirty?.();
   });
-  H.on('chunk', build);
+  H.on('chunk', buildG);
   if (H.chunks) for (const c of H.chunks.values()) if (c.dem) build(c); // vakken die er al waren
 })();

@@ -53,7 +53,7 @@ const U = { uNight: { value: 0 }, uIso: { value: 1 }, uLvl: { value: 1 }, uDim: 
 U.tLmpH.value = U.tLmp.value;
 // licht iso (design/17_licht.html B Materiaal-middag / E Filmisch): zon uL (wereld), kleuren lineair, glans/glas/baksteen; applyNight + isoSun vullen ze
 Object.assign(U, { uL: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color() }, uSkyC: { value: new THREE.Color() }, uGndC: { value: new THREE.Color() },
-  uHor: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uSoft: { value: 0.02 }, uGloss: { value: 1.5 }, uGlass: { value: 1.3 }, uMat: { value: 1 },
+  uHor: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uSoft: { value: 0.02 }, uFExp: { value: 1.2 }, uFGlow: { value: 2.5 }, /* Filmisch: belichting vóór ACES + gloedsterkte (ISO_L.E exp/glow) */ uGloss: { value: 1.5 }, uGlass: { value: 1.3 }, uMat: { value: 1 },
   uPerM: { value: 1 / 1400 }, uDR: { value: 3000 }, uFilm: { value: 0 }, uSat: { value: 1.5 }, uCon: { value: 1 }, uBri: { value: 1 }, uWarm: { value: 0 }, uVib: { value: 0 }, uAq: { value: new THREE.Vector3(0.7, 1, 1.25) } }); // uVib = kleurkracht (groen/oranje extra), uAq = aquarel (papier, donkere randen, verzadiging) → iso/stijl.js
 // A2 gebakken licht (iso/bake.js vult de atlas): uBk = atlas (R zon zichtbaar · G contactschaduw · BA hoogte), uBkI = vak → atlasplek
 Object.assign(U, { uBk: { value: null }, uBkI: { value: null }, uBkR: { value: new THREE.Vector4(0, 0, 512, 0) }, uBkN: { value: new THREE.Vector2(0, 0) }, uBaked: { value: 0 }, uBkAO: { value: 0 } });
@@ -102,7 +102,7 @@ H.setWon = (o, keep) => {
   wonApply(); shadowDirty = true; redraw(); emit('won', { ...won });
 };
 // ---------- looks (design/23_looks.html, gekozen 2026-11-15; vast): winter a + herfst b in kern/shaders.js (seasonLeaf/Roof), water c/helling a/fietsasfalt in iso/ground.js,
-// abri's, wolkenzee en wandelpaden (laag 'paden') in iso/looks.js. uLkT = klok voor wolkenzee en padlichtjes
+// abri's, en wolkenzee in iso/looks.js. uLkT = klok voor de wolkenzee
 Object.assign(U, { uLkT: { value: 0 } });
 // seizoenkleuren zelf: kern/shaders.js seasonLeaf/seasonRoof/seasonGround2 (TSL)
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, 0.35); H.SUN_DIR = SUN_DIR; // ±44° (schaduwen weer leesbaar; anime-1 had -0.5, 0.86, 0.32 = ±55°, daarvoor -0.55, 0.75, 0.35) — vaste zonrichting (× 3000 = zonpositie t.o.v. het doel)

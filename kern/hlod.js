@@ -87,17 +87,16 @@ function hlSync(c) {
   if (ch) c.hl.geometry.index.needsUpdate = true;
 }
 // per vak: HLOD of volle mesh. Aangeroepen vanuit updateDetail (kern/tegels.js) en na laden. Geeft true als er iets wisselde.
-function hlDetail(mv = moveNow) {
+function hlDetail(mv = moveNow, offOnly = false) { // offOnly (R5 B3, zoomstap): alleen grof → fijn wisselen, niets bouwen
   if (!HL_ON) return false;
   renderer.getDrawingBufferSize(dbs);
   const iso = camera === ortho && !driveCam, ppm = iso ? dbs.y / (2 * isoHalf()) : 0, swapOk = !mv;
   let ch = false;
   for (const c of H.chunks.values()) {
     if (!c.mesh) continue;
-    if (iso && ppm < HL_PRE && !c.hlNone) hlWant(c);
-    if (!c.hl) continue;
+    if (offOnly) { if (!c.hl || !c.hl.visible) continue; } else { if (iso && ppm < HL_PRE && !c.hlNone) hlWant(c); if (!c.hl) continue; }
     const want = !HL.full && iso && !c.growing && !c.growWait && (c.hl.visible ? ppm < HL_OUT : ppm < HL_IN);
-    if (want) hlSync(c);
+    if (want) { if (offOnly) continue; hlSync(c); }
     if (c.hl.visible !== want && swapOk) { c.hl.visible = want; c.mesh.visible = !want && !(c.lo && c.lo.visible); c.hl.castShadow = want && c.mesh.castShadow; ch = true; }
     else if (c.hl.visible && c.hl.castShadow !== c.mesh.castShadow) { c.hl.castShadow = c.mesh.castShadow; ch = true; } // updateDetail zet castShadow op c.mesh
   }
@@ -117,3 +116,7 @@ on('unchunk', c => {
   const k = HL.q.indexOf(c); if (k >= 0) HL.q.splice(k, 1);
 });
 on('mode', () => hlDetail(false));
+// R5 B3: zoomstap (H.lodPre zet de camera even op de eindstand, kern/tegels.js) → HLOD meteen wisselen, verstopt in de zoom + zoomvervaging.
+// Proef 1 (volledige hlDetail in de zoomstap): op 220 hl.aan 0 (oud 50), maar zoom uit 24 vs 46 fps (HLOD aanzetten/hlSync tijdens uitzoomen = lange taken).
+// Nu: in de zoomstap alleen uitzetten (inzoomen); aanzetten bij uitzoomen blijft bij stilstand. ?oudhlod = oud.
+if (!QS.has('oudhlod')) on('lodpre', () => hlDetail(false, true));

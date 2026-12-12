@@ -86,6 +86,18 @@ H.animate = (fn, src) => { // src = naam in de meter (wie vraagt hele beelden)
     return r;
   };
   if (src) w.src = src; anims.add(w); redraw(); return () => anims.delete(w); };
+// R5 C2 (?nieuwbudget = aan; standaard UIT: bench zonder vsync 124/115 vs oud 127/136 fps, p95 slechter — zonder vsync geen vrije tijd na het beeld): laadwerk (vakken in stukjes, woningdetails, groen) in de vrije tijd NÁ het beeld, met één gedeeld budget
+// i.p.v. elk zijn eigen stukje vóór het tekenen (was 4 ms vakken + 6 ms woning + 8 vakken groen per 0,7 s, los opgeteld).
+// H.idleWork(fn): fn(end) werkt tot performance.now() >= end, true = nog meer werk. Volgorde = aanmeldvolgorde (vakken eerst).
+// Na de rAF (alle rAF-callbacks incl. tekenen) een bericht → taak ná het beeld; budget = rest van het beeld (16,7 ms − beeldtijd), min IW_MIN, max IW_MAX.
+const OUDBUDGET = !QS.has('nieuwbudget'), IW = new Set(), IW_MIN = 3, IW_MAX = 10, IW_FRAME = 1000 / 60, iwCh = new MessageChannel(); let iwOn = false, iwRaf = 0;
+const iwFrame = t => { iwRaf = t; iwCh.port2.postMessage(0); };
+iwCh.port1.onmessage = () => {
+  const now = performance.now(), end = now + Math.max(IW_MIN, Math.min(IW_MAX, IW_FRAME - (now - iwRaf) - 1));
+  for (const fn of IW) { if (performance.now() >= end) break; let more = false; try { more = fn(end); } catch (e) { console.error('idleWork', e); } if (!more) IW.delete(fn); }
+  if (IW.size) requestAnimationFrame(iwFrame); else iwOn = false;
+};
+H.idleWork = OUDBUDGET ? null : fn => { IW.add(fn); if (!iwOn) { iwOn = true; requestAnimationFrame(iwFrame); } };
 // B2 (?precompile = aan): object met een nieuwe materiaalsoort → eerst compileAsync in de context van de scène-pass (doel + MRT van GP.sp, kern/post.js),
 // zolang buiten alle lagen (layers.mask = 0; zichtbaarheid niet, die is van kern/hlod.js/tegels.js); three tekent het pas als de pipeline klaar is
 // → geen hapering bij het eerste vak met nieuwe materialen. Daarna laag terug + redraw. Schaduw- en bewegende-laag-pipelines compileren nog bij eerste gebruik.

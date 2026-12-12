@@ -70,7 +70,7 @@ function gemLive() {
     vakDrop(key); LS.delete(key);
   }
   for (const [i, j] of area.chunks) if (!was.has(i + '_' + j)) lsEntry(i, j); // erbij: wacht (s 0), loadTick pakt ze op
-  if (outline) { for (const l of [...outline.children]) { outline.remove(l); l.geometry.dispose(); } OL = outlineLines(); for (const k of [...vakDone]) if (k[0] === 'o') vakDone.delete(k); for (const c of H.chunks.values()) if (c.terrain) buildVak(c.i + '_' + c.j); }
+  if (outline) { for (const l of [...outline.children]) { outline.remove(l); l.geometry.dispose(); } OLV.clear(); OL = outlineLines(); for (const k of [...vakDone]) if (k[0] === 'o') vakDone.delete(k); for (const c of H.chunks.values()) if (c.terrain) buildVak(c.i + '_' + c.j); }
   if (poisRaw) H.pois(poisRaw);
   try { emit('gem', area); } catch (err) { console.error('gem', err); }
   if (LS.size && lsDone === LS.size) allLoaded();
@@ -115,7 +115,7 @@ function lsScript(e) {
   s.onload = () => s.remove();
   document.head.appendChild(s);
 }
-// ---------- Fase 2 · B1: per-vak lagen (data/v/v_<i>_<j>.js = H3D.vak(i, j, {ground, bgt, layers, props, street, paden}), notes/streamen.md § B5) ----------
+// ---------- Fase 2 · B1: per-vak lagen (data/v/v_<i>_<j>.js = H3D.vak(i, j, {ground, bgt, layers, props, street}), notes/streamen.md § B5) ----------
 // Script gaat samen met het tile-script de wachtrij in; H.chunk wacht erop vóór 'terrain' → c.vak = secties van dit vak (of null = globale data).
 // v0.16 (A1): de oude globale bestanden (layers/ground/bgt/props/street/paden) zijn weg → geen ?novak/terugval meer; ontbrekend vak-script = leeg vak.
 // Dubbelen (vlak/lijn in meer vakken): <sectie>N-lijsten = globale volgnummers; H.vakRef telt per volgnummer in hoeveel geladen vakken het zit.
@@ -138,25 +138,40 @@ function vakLoad(e) {
 const vakWait = (i, j) => H.VAK ? vakSlot(i + '_' + j).p : null;
 function vakDrop(key) { const d = H.vakData.get(key); if (d) { vakCount(d, -1); H.vakData.delete(key); } vakW.delete(key); }
 function lsTerrain(i, j, c) { const e = LS.get(i + '_' + j); if (!e) return; lsBusy--; if (c) { e.s = 2; e.c = c; e.t2 = performance.now(); } else { e.s = 3; if (++lsDone === LS.size) allLoaded(); } }
-function lsBuild(e) { e.s = 3; lsDone++; lsB = performance.now(); try { e.c._bld(); } catch (err) { console.error('vak', e.i, e.j, err); } e.c._bld = null; if (lsDone === LS.size) allLoaded(); }
+// v0.28: c._bld = generator (kern/muren.js) → in stukjes via de wachtrij (chunkPump, CHQ_MS per beeld) i.p.v. 20-70 ms in één beeld; ?oudspreid = in één keer
+function lsBuild(e) { e.s = 3; lsDone++; lsB = performance.now(); try { const g = e.c._bld(); if (g?.next) OUDSPREID ? drain(g) : CHQ.unshift(g, e.c); } catch (err) { console.error('vak', e.i, e.j, err); } e.c._bld = null; if (lsDone === LS.size) allLoaded(); }
+const drain = g => { if (g?.next) while (!g.next().done); };
+// R5 C3: zonder afval (loadTick draait elk beeld): frustum in een vaste doel-Frustum, geen clone/closure
+const lsFrV = new THREE.Frustum(), lsFrA = new THREE.Frustum(), lsVis = [];
+function lsFrOf(cam, f) { cam.updateMatrixWorld(); lsM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); return f.setFromProjectionMatrix(lsM); }
+function lsNear(list, s, cx, cz, pred) { let b = null, bd = Infinity; for (const e of list) { if (e.s !== s || (pred && !pred(e))) continue; const d = (e.cx - cx) ** 2 + (e.cz - cz) ** 2; if (d < bd) { bd = d; b = e; } } return b; }
 function lsVisFn(cam) { cam.updateMatrixWorld(); lsM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); lsFr.setFromProjectionMatrix(lsM); const f = lsFr.clone(); return e => f.intersectsBox(e.box); }
 // v0.27 G: 'chunk'-luisteraars (iso/*.js: props, models, diorama, …) niet allemaal in het beeld van lsBuild, maar per beeld
 // met tijdsbudget (CHQ_MS) uit een wachtrij; volgende lsBuild pas als de rij leeg is. ?oudspreid = oud (alles in één taak).
 const OUDSPREID = QS.has('oudspreid'), CHQ = [], CHQ_MS = 4;
 function chunkEmit(c) {
-  if (OUDSPREID) return emit('chunk', c);
+  if (OUDSPREID) { for (const fn of H.listeners.chunk || []) try { drain(fn(c)); } catch (err) { console.error('vak', c.i, c.j, err); } return; }
   if (!('chunk' in TL)) TL.chunk = performance.now();
   for (const fn of H.listeners.chunk || []) CHQ.push(fn, c);
 }
-function chunkPump() {
-  if (!CHQ.length) return;
-  const t0 = performance.now();
-  do { const fn = CHQ.shift(), c = CHQ.shift(); if (H.chunks.get(c.i + '_' + c.j) !== c) continue; try { fn(c); } catch (err) { console.error('vak', c.i, c.j, err); } }
-  while (CHQ.length && performance.now() - t0 < CHQ_MS);
-  redraw();
+function chunkPump(end) { // end = budget tot (R5 C2: H.idleWork, ná het beeld); zonder = oud (CHQ_MS vóór het tekenen)
+  if (!CHQ.length) return false;
+  const t0 = performance.now(); end ??= t0 + CHQ_MS;
+  // item = luisteraar (fn(c)) of lopende generator (v0.28: luisteraar mag een generator teruggeven → stapjes tot het budget op is, volgend beeld verder)
+  do {
+    let it = CHQ[0]; const c = CHQ[1];
+    if (H.chunks.get(c.i + '_' + c.j) !== c) { CHQ.splice(0, 2); continue; } // vak intussen ontladen: rest vervalt
+    try {
+      if (typeof it === 'function') { const r = it(c); if (!r?.next) { CHQ.splice(0, 2); continue; } CHQ[0] = it = r; }
+      let done = false; while (!(done = it.next().done) && performance.now() < end);
+      if (done) CHQ.splice(0, 2);
+    } catch (err) { CHQ.splice(0, 2); console.error('vak', c.i, c.j, err); }
+  } while (CHQ.length && performance.now() < end);
+  redraw(); return CHQ.length > 0;
 }
+const chunkPumpIW = end => chunkPump(end);
 function loadTick(now) {
-  chunkPump();
+  if (!H.idleWork) chunkPump(); else if (CHQ.length) H.idleWork(chunkPumpIW); // R5 C2 ?nieuwbudget: ná het beeld (kern/lus.js); standaard hier
   if (LS.size && LOAD.dropR < Infinity && now - lsDrop > LOAD.dropGap && !moveNow && !intro && !fly) dropFar(now);
   if (!LS.size || lsDone === LS.size) return;
   const dt = (now - (lsTick || now)) / 1000; lsTick = now;
@@ -165,30 +180,32 @@ function loadTick(now) {
   // zichtbaar: tijdens de intro het beeld ná de landing; vooruit = zelfde camera 1,5 s verder in de panrichting
   const ac = camera === ortho ? (aheadO ||= ortho.clone()) : (aheadP ||= persp.clone());
   ac.copy(camera); if (intro) introPose(1, ac); ac.updateProjectionMatrix();
-  const inV = lsVisFn(ac);
-  ac.position.addScaledVector(lsVel, LOAD.ahead); const inA = intro ? inV : lsVisFn(ac);
+  const fV = lsFrOf(ac, lsFrV);
+  ac.position.addScaledVector(lsVel, LOAD.ahead); const fA = intro ? fV : lsFrOf(ac, lsFrA);
   const cx = controls.target.x + lsVel.x * LOAD.ahead / 2, cz = controls.target.z + lsVel.z * LOAD.ahead / 2;
-  const near = list => { let b = null, bd = Infinity; for (const e of list) { const d = (e.cx - cx) ** 2 + (e.cz - cz) ** 2; if (d < bd) { bd = d; b = e; } } return b; };
-  const vis = [], all = [...LS.values()];
-  for (const e of all) if (e.s < 3 && (inV(e) || inA(e))) vis.push(e);
-  while (lsBusy < LOAD.scripts) { const e = near(vis.filter(e => e.s === 0)); if (!e) break; lsRequest(e); }
+  const vis = lsVis; vis.length = 0; let waitT = false, nIn = 0, nDone = 0;
   // grond gaat voor: panden pas als de grond van het vak geschilderd is (iso/ground.js zet H.groundReady; uiterlijk na LOAD.gWait ms)
   const gOk = e => !H.groundReady || H.groundReady(e.c) || now - e.t2 > LOAD.gWait;
-  const waitT = vis.some(e => e.s < 2 || (e.s === 2 && !gOk(e)));
+  for (const e of LS.values()) {
+    const v = fV.intersectsBox(e.box);
+    if (lsFirst && v) { nIn++; if (e.s === 3) nDone++; }
+    if (e.s < 3 && (v || fA.intersectsBox(e.box))) { vis.push(e); if (!waitT && (e.s < 2 || (e.s === 2 && !gOk(e)))) waitT = true; }
+  }
+  while (lsBusy < LOAD.scripts) { const e = lsNear(vis, 0, cx, cz); if (!e) break; lsRequest(e); }
   const hold = intro && !intro.go; // intro wacht nog: eerst alleen terrein, panden pas als de wolken opengaan (groeien dan in beeld)
-  if (!hold && !CHQ.length && now - lsB > LOAD.bGap && (!waitT || now - lsB > LOAD.bForce)) { const e = near(vis.filter(e => e.s === 2 && gOk(e))); if (e) lsBuild(e); }
+  if (!hold && !CHQ.length && now - lsB > LOAD.bGap && (!waitT || now - lsB > LOAD.bForce)) { const e = lsNear(vis, 2, cx, cz, gOk); if (e) lsBuild(e); }
   // voortgangsbalk alleen bij het eerste beeld (daarna laat de lijntekening zien wat er nog komt)
   if (lsFirst) {
-    const inNow = all.filter(e => inV(e)), n = inNow.filter(e => e.s === 3).length, k = n + '/' + inNow.length;
-    if (k !== lsProg) { lsProg = k; emit('progress', n, inNow.length); }
-    if (n >= inNow.length && !intro) { lsFirst = false; emit('inview'); } // B2: bench=auto, accu-vraag, precompile
+    const k = nDone + '/' + nIn;
+    if (k !== lsProg) { lsProg = k; emit('progress', nDone, nIn); }
+    if (nDone >= nIn && !intro) { lsFirst = false; emit('inview'); } // B2: bench=auto, accu-vraag, precompile
   }
   if (moveNow || intro) lsStill = now;
   if (LOAD.fill && !vis.length && now - lsStill > LOAD.fillIdle && (!H.isAwake || H.isAwake() || QS.has('nostil'))) { // achtergrond: één ding tegelijk, dichtbij eerst
     const tx = controls.target.x, tz = controls.target.z, R2 = LOAD.fillR ** 2, inR = e => (e.cx - tx) ** 2 + (e.cz - tz) ** 2 < R2;
-    const e2 = near(all.filter(e => e.s === 2 && gOk(e) && inR(e)));
+    const e2 = lsNear(LS.values(), 2, cx, cz, e => gOk(e) && inR(e));
     if (e2 && !CHQ.length && now - lsB > LOAD.bForce) lsBuild(e2);
-    else if (!lsBusy) { const e0 = near(all.filter(e => e.s === 0 && inR(e))); if (e0) lsRequest(e0); }
+    else if (!lsBusy) { const e0 = lsNear(LS.values(), 0, cx, cz, inR); if (e0) lsRequest(e0); }
   }
 }
 // ---------- B3: vakken ontladen ----------
@@ -215,14 +232,22 @@ H.vakAdd = (c, o) => {
   if (!BUNDLE || !H.gpuReady || !H.CMP || !THREE.BundleGroup) { scene.add(o); return o; }
   let b = c.bundle;
   if (!b) { b = c.bundle = new THREE.BundleGroup(); b.name = 'vak ' + c.i + '_' + c.j; b.userData.chunk = c; b.userData.sig = 0; scene.add(H.freeze(b)); BUNS.add(b); }
-  o.frustumCulled = false; b.add(o); b.userData.box = null; return o;
+  if (R4OUD) o.frustumCulled = false; else o.traverse(x => { x.frustumCulled = false; }); b.add(o); b.userData.box = null; return o;
 };
+// Ronde 4 (zoom uit): ook hele groepen per vak (props/straatbomen iso/props.js, groen iso/groen.js) in de vak-bundel → vingerafdruk + omvang
+// lopen nu door de hele boom (niet alleen directe kinderen). Objecten met onBeforeRender/onAfterRender horen er NIET in (lopen bij afspelen niet).
+// ?oudbundel = oud (modules hangen hun groepen weer los in de scène; H.vakGroep = false).
+const R4OUD = QS.has('oudbundel');
+H.vakGroep = !R4OUD;
 const bunH = (h, v) => (Math.imul(h, 31) + (v | 0)) | 0;
 function bunSig(b) {
-  let h = b.children.length;
-  for (const o of b.children) {
+  return bunSigL(b.children, b.children.length);
+}
+function bunSigL(list, h) {
+  for (const o of list) {
     h = bunH(h, o.id); h = bunH(h, (o.visible ? 1 : 0) | (o.castShadow ? 2 : 0) | (o.receiveShadow ? 4 : 0)); h = bunH(h, o.layers.mask); h = bunH(h, o.renderOrder);
     if (!o.visible) continue;
+    if (o.children.length) h = bunSigL(o.children, bunH(h, o.children.length)); // groepen (ronde 4) + B4-proxies
     if (o.isInstancedMesh) { h = bunH(h, o.count); h = bunH(h, o.instanceMatrix.version); if (o.instanceColor) h = bunH(h, o.instanceColor.version); }
     const g = o.geometry;
     if (g) {
@@ -237,14 +262,23 @@ function bunSig(b) {
 }
 function bunBox(b) { // vak-omvang (wereld) uit de bolomhulsels van de kinderen
   const B = new THREE.Box3();
-  for (const o of b.children) {
-    const s0 = o.isInstancedMesh ? o.boundingSphere : o.geometry?.boundingSphere; if (!s0) continue;
-    bunS.copy(s0).applyMatrix4(o.matrixWorld); const { center: p, radius: r } = bunS;
-    B.expandByPoint(p.clone().subScalar(r)); B.expandByPoint(p.clone().addScalar(r));
-  }
+  const one = o => {
+    if (o.userData.cullProxy) return; // B4-proxy: omvang = die van de bron
+    if (o.isInstancedMesh && !o.boundingSphere && o.count) o.computeBoundingSphere();
+    else if (o.isMesh && !o.isInstancedMesh && o.geometry && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const s0 = o.isInstancedMesh ? o.boundingSphere : o.geometry?.boundingSphere;
+    if (s0) { o.updateWorldMatrix(true, false); bunS.copy(s0).applyMatrix4(o.matrixWorld); const { center: p, radius: r } = bunS; B.expandByPoint(p.clone().subScalar(r)); B.expandByPoint(p.clone().addScalar(r)); }
+    if (!R4OUD) for (const k of o.children) one(k);
+  };
+  for (const o of b.children) one(o);
   return B.isEmpty() ? null : B;
 }
 let bunG = 0, bunLN = -1, bunLC = 0;
+// Ronde 4 (haperingen): de eerste opname van een vak-bundel = alle shaders/attributen/opname van dat vak in één beeld (50-150 ms als er
+// meerdere tegelijk binnenkomen). Nieuwe bundels daarom max BUN_NEW per beeld toelaten; de rest blijft nog een paar beelden onzichtbaar
+// (valt weg onder groeien/papier). Eenmaal toegelaten = in alle passes (schaduw, bake) zichtbaar. Na BUN_WAIT ms toch toelaten. ?oudvakin = oud.
+const BUN_SPREAD = !QS.has('oudvakin'), BUN_NEW = 1, BUN_WAIT = 400; let bunAdm = 0, bunAdmT = false;
+const bunNext = () => { if (!bunAdmT) { bunAdmT = true; queueMicrotask(() => { bunAdm = 0; bunAdmT = false; }); } }; // teller per taak (= beeld)
 H.bundlePre = cam => {
   if (!BUNS.size) return;
   if (scene.children.length !== bunLN) { bunLN = scene.children.length; bunLC = 0; for (const o of scene.children) if (o.isLight) bunLC++; } // lichten erbij/weg → pijplijnen anders
@@ -254,6 +288,11 @@ H.bundlePre = cam => {
     if (!b.parent) { BUNS.delete(b); continue; }
     const box = b.userData.box ||= bunBox(b);
     b.visible = !box || bunFr.intersectsBox(box); if (!b.visible) continue;
+    if (BUN_SPREAD && !b.userData.adm) {
+      const t = performance.now(), w = b.userData.wait ||= t;
+      if (bunAdm >= BUN_NEW && t - w < BUN_WAIT) { b.visible = false; redraw(); continue; }
+      b.userData.adm = true; bunAdm++; bunNext();
+    }
     const s1 = bunSig(b); if (all || s1 !== b.userData.sig) { b.userData.sig = s1; b.needsUpdate = true; b.userData.box = bunBox(b); }
   }
 };

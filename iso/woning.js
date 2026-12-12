@@ -11,6 +11,7 @@
   // Alleen de oude set werpt schaduw (?nodetailtier = oud: alles tot NEAR, boeiboord met schaduw).
   const fz = o => H.freeze && !/[?&]nofz\b/.test(location.search) ? H.freeze(o) : o; // P1.4 v0.25: statisch → matrixAutoUpdate uit (kern/pand.js H.freeze); ?nofz = oud
   const CUL = im => { if (/[?&]woncull\b/.test(location.search)) H.cullAdd?.(im); }; // P1.3 v0.25: B4 voor woning-/dakdetail-bronnen alleen met ?woncull (gemeten: +246 meshes, +143 MB heap, geen fps-winst → standaard uit)
+  const SAMEN = /[?&]samen\b/.test(location.search); // R5 C1: ?samen = woning-IM's in de vak-bundel; standaard uit (bench 134/133 vs los 147/130 fps)
   const TIER = !/[?&]nodetailtier\b/.test(location.search);
   const KIND = TIER ? { gm: { shadow: false, ppm: 5, max: 10 }, f: { shadow: false, ppm: 10 } } : { sh: { shadow: true }, ns: { shadow: false } };
   const SH = TIER ? 'f' : 'sh', NS = TIER ? 'f' : 'ns';
@@ -142,24 +143,25 @@
       const im = new THREE.InstancedMesh(GEO, MATS[k] ||= material(k), cnt);
       im.instanceMatrix.array.set(l.m); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(l.c), 3);
       im.computeBoundingSphere(); im.name = 'woning-' + grp + '-' + k; im.castShadow = KIND[k].shadow; im.receiveShadow = true;
-      H.scene.add(fz(im)); CUL(im); v.m[k] = im; l.m = []; l.c = [];
+      if (SAMEN && H.vakGroep && H.vakAdd) H.vakAdd(c, fz(im)); else H.scene.add(fz(im)); CUL(im); v.m[k] = im; l.m = []; l.c = []; // R5 C1 ?samen: in de vak-bundel (kern/vakken.js) i.p.v. los
     }
     VAK.set(c.i + '_' + c.j + '_' + grp + '_' + opt, v); show(v); H.shadowDirty?.(); H.redraw?.();
   }
   const ppmOf = c => H.driving?.() || !H.ppm ? 1e9 : H.ppm(H.treeDist(H.chunkDist(c) * H.lens()));
   const show = v => {
     const s = on() && H.won()[v.grp] === v.opt && near(v.c, NEAR[v.grp]), pm = s && TIER ? ppmOf(v.c) : 1e9; let ch = false;
-    for (const k in v.m) { const K = KIND[k], sk = s && pm >= (K.ppm || 0) && !(pm >= (K.max || Infinity)); if (v.m[k].visible !== sk) { v.m[k].visible = sk; ch = true; } }
+    for (const k in v.m) { const K = KIND[k], sk = s && pm >= (K.ppm || 0) && !(pm >= (K.max || Infinity)); if (H.riseVis(v.m[k], sk, 1.5)) ch = true; }
     return ch;
   };
   let busy = false;
   const NOB1 = /[?&]no16b1\b/.test(location.search), BUDGET = 6; // ms per beeld
-  const later = f => NOB1 ? setTimeout(f, 0) : requestAnimationFrame(f);
+  const later = f => NOB1 ? setTimeout(f, 0) : H.idleWork ? H.idleWork(pumpIW) : requestAnimationFrame(f); // R5 C2: gedeeld budget ná het beeld (kern/lus.js)
+  let iwEnd = 0; const pumpIW = end => { iwEnd = end; pump(); return busy; }; // busy = nog werk (pump's later() is dan een no-op: staat al in de set)
   const clearL = () => { for (const k in L) { L[k].m = []; L[k].c = []; } };
   function pump() {
     busy = false; const q = queue[0]; if (!q) return;
     let nx = -1;
-    try { nx = NOB1 ? scan(q.c, q.grp, q.opt) : scan(q.c, q.grp, q.opt, q.b || 0, performance.now() + BUDGET); }
+    try { nx = NOB1 ? scan(q.c, q.grp, q.opt) : scan(q.c, q.grp, q.opt, q.b || 0, iwEnd > performance.now() ? iwEnd : performance.now() + BUDGET); }
     catch (e) { console.error('woning', q.grp, q.c.i, q.c.j, e); clearL(); }
     if (nx >= 0) q.b = nx; // B1: rest volgend beeld (L blijft gevuld; queue[0] blijft staan)
     else { queue.shift(); flush(q.c, q.grp, q.opt); }

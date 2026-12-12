@@ -25,8 +25,11 @@ H.treeDist = treeDist;
 const LO_FAR = 2300, SHADOW_OFF = 3600, OLD_SH = QS.has('oudschaduw');
 H.shOn = true;
 // iso: welke muurstukken naar de camera wijzen (bit 0 = altijd, bit 1+q = richting q); tijdens draaien/vliegen alles
+const OUDMASK = !QS.has('nieuwmasker'); // opt-in: bench gaf geen winst
 function isoWallMask() {
-  if (camera !== ortho || fly || intro) return WALL_ALL;
+  // R5 A2: vlucht zonder draaien (zoomstap, flyTo in iso) houdt het masker: kijkrichting blijft gelijk. Vroeger altijd WALL_ALL → groepen van
+  // alle vakken 2× per zoom anders → alle vak-bundels 2× opnieuw opnemen. ?nieuwmasker = aan.
+  if (camera !== ortho || intro || (fly && (OUDMASK || Math.abs(fly.sa.theta - fly.sb.theta) > 1e-4 || Math.abs(fly.sa.phi - fly.sb.phi) > 1e-4))) return WALL_ALL;
   const a = Math.atan2(camera.position.z - controls.target.z, camera.position.x - controls.target.x), Q = Math.PI / 2;
   const off = (((a - Q / 2) % Q) + Q) % Q;
   if (Math.min(off, Q - off) > 2 * Math.PI / 180) return WALL_ALL;
@@ -42,8 +45,9 @@ on('turn', () => { if (setWallMask(WALL_ALL)) redraw(); }); // meteen alles, upd
 // zet alles meteen op de eindstand van de zoomstap: het geschaalde beeld verbergt de wissel, het scherpe eindbeeld toont al de nieuwe stand.
 const TREE_SHRINK = 0.3;
 const zoomNow = () => typeof zoomOn === 'function' && zoomOn();
-const pre105 = () => zoomNow() && !!fly && !!fly.lod105;
-const treeF = (c, dT) => driveCam ? (chunkDist(c, camera.position) < DRV_FAR + 100 ? 1 : 0) : dT < 1800 ? 1 : dT < 4000 ? 1 / 3 : dT < 8000 ? 1 / 8 : 0;
+const pre105 = () => !!fly && !!fly.lod105; // zoomOn bestaat niet meer (zoom als beeld vervallen); lodPre loopt nu vanuit H.flyTo
+const OUDBOMEN = QS.has('oudbomen'); // R4: iso uitgezoomd alle bomen laten staan (rustiger beeld; zoom uit is CPU-gebonden, exemplaren kosten vooral GPU); ?oudbomen = uitdunnen (1/3, 1/8, 0)
+const treeF = (c, dT) => driveCam ? (chunkDist(c, camera.position) < DRV_FAR + 100 ? 1 : 0) : !OUDBOMEN && camera === ortho ? 1 : dT < 1800 ? 1 : dT < 4000 ? 1 / 3 : dT < 8000 ? 1 / 8 : 0;
 function treeCount(im, n, now) { // now = meteen (verborgen achter de zoomstap); true = er wisselde iets
   const A = im.aTA.array, w = im.want ?? im.count, t = nowS();
   if (now) {
@@ -89,6 +93,33 @@ H.lodPre = f => { // nieuwe zoomstap (zoomfx): bomen/straatmeubilair meteen op d
   if (ch) shadowDirty = true;
   return ch;
 };
+// ---------- Omhoog groeien: details schuiven uit de grond i.p.v. hard aan/uit (?nogroei = oud) ----------
+// H.riseVis(o, vis, h): verschijnen = o.position.y van −h → 0, verdwijnen = 0 → −h en dan visible = false (±0,35 s). true = er wisselde iets.
+// Gewenste stand in userData.rv zolang hij beweegt (verdwijnen houdt visible nog even aan). Objecten zijn bevroren (H.freeze) → zelf matrix bijwerken.
+const NOGROEI = QS.has('nogroei'), RISE_MS = 350, rising = new Map(); let riseOn = false;
+const riseSet = (o, y) => { o.position.y = y; o.updateMatrix(); o.updateMatrixWorld(true); };
+function riseTick(now) {
+  for (const [o, r] of rising) {
+    const k = Math.min(1, (now - r.t0) / RISE_MS), e = 1 - (1 - k) ** 3;
+    riseSet(o, r.y0 + r.from + (r.to - r.from) * e);
+    if (k >= 1) { if (!o.userData.rv) { o.visible = false; riseSet(o, r.y0); } rising.delete(o); }
+  }
+  if (rising.size) return;
+  riseOn = false; H.shadowDirty(); return false; // klaar: schaduwkaart één keer bij (tijdens groeien bevroren)
+}
+H.riseVis = (o, vis, h) => {
+  const r = rising.get(o), want = r ? !!o.userData.rv : o.visible;
+  if (want === vis) return false;
+  o.userData.rv = vis;
+  const y0 = r ? r.y0 : o.position.y;
+  if (NOGROEI || driveCam || intro || !h) { if (r) { rising.delete(o); riseSet(o, y0); } o.visible = vis; return true; }
+  const from = r ? o.position.y - y0 : -h; // halverwege omkeren = vanaf de huidige hoogte
+  if (vis && !r) riseSet(o, y0 - h);
+  o.visible = true;
+  rising.set(o, { y0, from, to: vis ? 0 : -h, t0: performance.now() });
+  if (!riseOn) { riseOn = true; H.animate(riseTick, 'groei'); }
+  return true;
+};
 function updateDetail() {
   const mv = moveNow; // tijdens bewegen alleen grover (goedkoper) maken; fijner, schaduw en emit('detail') pas bij stilstand
   let ch = setWallMask(isoWallMask());
@@ -111,7 +142,7 @@ function updateDetail() {
       const f = treeF(c, dT), lo = dbs.y / (2 * dT * TAN21) < TREE_LO_PPM; // d × lens → px/m zoals in iso
       const skip = pre105(); // 105: zoomstap is al vooraf op de eindstand gezet (H.lodPre)
       for (const im of c.trees) {
-        const cs = cast && f === 1 && !driveCam; // rijden: bomen werpen geen schaduw (scheelt schaduwpass)
+        const cs = cast && dT < 1800 && !driveCam; // was f === 1 (nu ook ver weg f = 1 → schaduw blijft alleen dichtbij) // rijden: bomen werpen geen schaduw (scheelt schaduwpass)
         if (!skip) { const g = lo ? im.geoLo : im.geoHi; if (im.geometry !== g && (!mv || zoomNow())) { im.geometry = g; ch = true; } } // vorm alleen bij stilstand of verstopt in de zoomstap
         if (!skip && treeCount(im, Math.round(im.full * f), false)) ch = true;
         if (treeTrim(im)) ch = true;

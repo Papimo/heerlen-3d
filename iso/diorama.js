@@ -194,12 +194,13 @@
   }
 
   // ---------- overige app-objecten (linten, bomen, opgelichte panden …) afknippen ----------
+  const OUDPLAIN = /[?&]oudplain\b/.test(location.search);
   let nextScan = 0;
   function scan() {
     nextScan = performance.now() + 3000;
     H.scene.traverse(o => {
       if (!o.isMesh || mine.has(o) || o.userData.chunk) return; // vakken: terrein via H.dioCut (eigenaar), panden via cutChunk
-      if (!Array.isArray(o.material) && !uncut.has(o.material) && inside(o)) { o.material = plain(o.material); return; }
+      if (OUDPLAIN && !Array.isArray(o.material) && !uncut.has(o.material) && inside(o)) { o.material = plain(o.material); return; } // ronde 4: geen |plain-kopie meer (halveert shader-varianten); ?oudplain = oud
       for (const m of [].concat(o.material)) cutMaterial(m); // schaduw: maskShadowNode
     });
   }
@@ -222,6 +223,7 @@
   }
   let ok = false;
   const ensure = () => ok || (ok = init());
+  H.dioCutMat = m => { if (active && !OUDPLAIN) cutMaterial(m); }; // ronde 4 (kern/shaders.js mat 'cel'): nieuw materiaal direct met uitsnede → geen tweede shader na de scan; ?oudplain = oud
   H.on('chunk', c => { if (ensure() && active) { cutChunk(c); if (performance.now() > nextScan) scan(); } });
   H.on('terrain', onTerrain);
   H.on('gem', a => { // A2: gemeente aan/uit zonder herladen → masker, ring en wand opnieuw; panden opnieuw afknippen

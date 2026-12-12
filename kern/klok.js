@@ -21,7 +21,7 @@ const goalFor = m => m === 'dag' ? 0 : m === 'schemer' ? 0.5 : m === 'avond' ? 1
 // tegenlicht (design/27 § 4 c): zon 262° naast de kijkrichting van de standaard-kwartslag (= van achteren), dag 30° hoog (B.sun), vast in de wereld (draait niet mee, isoSun); B = Studio-licht (design/27 § 3 f)
 const ISO_L = {
   B: { sun: 30, sunC: '#ffffff', sunI: 0.8, sky: '#e6e6e6', gnd: '#d4d0c8', ambI: 0.62, hor: '#e3edf3', zen: '#7fb0e6', soft: 0.06, gloss: 1.5, glass: 1.3, mat: 1 },
-  E: { sun: 24, sunC: '#ffdcb2', sunI: 1.15, sky: '#8fb0dc', gnd: '#a8987f', ambI: 0.48, /* 2026-12-09 optimaliseren: was zon 19, #ffd3a0, 1.2, #86a7d6, #9c8a72, 0.4 */ hor: '#f2dcc0', zen: '#7aa5dc', soft: 0.075, gloss: 1.0, glass: 1.1, mat: 1 }, // mat 1 sinds test12: baksteen + lateien ook in Filmisch (anders verdwenen details),
+  E: { sun: 24, sunC: '#ffdcb2', sunI: 1.15, sky: '#8fb0dc', gnd: '#a8987f', ambI: 0.48, /* 2026-12-09 optimaliseren: was zon 19, #ffd3a0, 1.2, #86a7d6, #9c8a72, 0.4 */ hor: '#f2dcc0', zen: '#7aa5dc', soft: 0.075, gloss: 1.0, glass: 1.1, mat: 1, exp: 1.2, glow: 2.5 }, // mat 1 sinds test12: baksteen + lateien ook in Filmisch (anders verdwenen details),
   eve: { sun: 6, sunC: '#ff8f52', sunI: 0.95, sky: '#4d5c94', gnd: '#3b3242', ambI: 0.34, hor: '#f2a070', zen: '#2c3a72' },
   night: { sun: 35, sunC: '#aebfff', sunI: 0.22, sky: '#3c4a78', gnd: '#24222c', ambI: 0.32, hor: '#1c2640', zen: '#070d22' } };
 let isoFilm = 0; // = fxOn.film (applyLook)
@@ -56,13 +56,17 @@ function applyNight() {
   U.uNight.value = w;
   isoCol(n, 'sunC', U.uSunC.value, 'sunI'); isoCol(n, 'sky', U.uSkyC.value, 'ambI'); isoCol(n, 'gnd', U.uGndC.value, 'ambI');
   isoCol(n, 'hor', U.uHor.value); isoCol(n, 'zen', U.uZen.value);
-  for (const [k, u] of [['soft', 'uSoft'], ['gloss', 'uGloss'], ['glass', 'uGlass'], ['mat', 'uMat']]) U[u].value = ISO_L[isoFilm ? 'E' : 'B'][k];
+  for (const [k, u] of [['soft', 'uSoft'], ['gloss', 'uGloss'], ['glass', 'uGlass'], ['mat', 'uMat'], ['exp', 'uFExp'], ['glow', 'uFGlow']]) U[u].value = ISO_L[isoFilm ? 'E' : 'B'][k] ?? ISO_L.E[k];
   for (const m of hlMat.values()) m.emissiveIntensity = HL_GLOW * (1 + 1.6 * w);
   document.body.classList.toggle('night', n > 0.6);
   applyDim();
 }
 H.setLight = (m, keep) => { lightMode = m; nightGoal = goalFor(m); if (!keep) try { localStorage.setItem('h3d.light', m); } catch {} redraw(); emit('light', m); }; // keep: ontwerppagina (niet bewaren)
 H.getLight = () => lightMode;
+// wens 2b (design/34_filmisch.html): Filmisch live bijstellen; H.setFilm({ sun, sunC, sunI, sky, gnd, ambI, hor, zen, exp, glow }) — niet bewaard
+const FILM0 = { ...ISO_L.E };
+H.setFilm = v => { Object.assign(ISO_L.E, FILM0, v || {}); sunKey = ''; applyNight(); redraw(); };
+addEventListener('message', e => { if (e.data?.h3d === 'film') H.setFilm(e.data.v); });
 // verzadiging (schuif Sfeer › Stijl): 0–2, 1 = ongewijzigd, standaard 1,5 (gebruiker test12: aquarel 150%); bewaard in h3d.sat
 try { const v = parseFloat(localStorage.getItem('h3d.sat')); if (v >= 0 && v <= 2) U.uSat.value = v; } catch {}
 H.setSat = v => { U.uSat.value = Math.max(0, Math.min(2, +v || 0)); try { localStorage.setItem('h3d.sat', U.uSat.value); } catch {} redraw(); };
