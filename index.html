@@ -140,6 +140,9 @@ window.H3D_THREE = 'vendor/three.webgpu.js';
 <script>H3Dw("data/spires.js")</script>
 <script>H3Dw("data/maankwartier.js")</script>
 <script>H3Dw("data/mijn.js")</script>
+<script>H3Dw("data/land.js", "land")</script>
+<script>H3Dw("data/spoor.js", "spoor")</script>
+<script>H3Dw("data/wegen.js", "wegen")</script>
 <script>H3Ds("iso/bridges.js")</script>
 <script>H3Ds("iso/rails.js")</script>
 <script>H3Ds("iso/ground.js")</script>
@@ -166,6 +169,10 @@ window.H3D_THREE = 'vendor/three.webgpu.js';
 <script>H3Ds("iso/laden.js")</script>
 <script>H3Ds("iso/drive.js")</script>
 <script>H3Ds("iso/wandel.js")</script>
+<script>H3Ds("iso/tunnels.js")</script>
+<script>H3Ds("iso/spoor.js")</script>
+<script>H3Ds("iso/halte.js")</script>
+<script>H3Ds("iso/land.js")</script>
 <script>H3Ds("iso/bench.js")</script>
 <script>H3Dgo()</script>
 <script>if (/^https?:$/.test(location.protocol) && "serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register("sw.js").catch(() => {}); navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !window.h3dSwR) { window.h3dSwR = 1; location.reload(); } }); } // tweede bezoek uit cache (alleen online); nieuwe versie gepubliceerd → één keer herladen, anders zag je eerst de oude</script>

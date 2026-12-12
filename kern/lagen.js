@@ -1,7 +1,7 @@
 // Zuid-Limburg 3D — kern/lagen.js: lagen (water/spoor/wegen), grenslijn + lagen per vak (B2).
 // Kern = kern/*.js (was app.js), geladen in volgorde (index.html). Gedeelde namen zijn globale const/let/function uit eerdere kern-bestanden (niet op window).
 // ---------- Lagen (data/layers.js): water, spoor, snelwegen als linten op het terrein; labels/bekende gebouwen in labels.js/ui.js ----------
-const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, hoogte: 0 }; // hoogte = tredes iso/ground.js (standaard uit 2026-12-11); routes-laag weg 2026-12-09, wandelpaden 2026-12-11 (gebruiker)
+const layerOn = { straten: 1, wijken: 1, water: 1, spoor: 1, wegen: 1, bomen: 1, gebouwen: 1, hoogte: 0, tunnels: 1, mijnerfgoed: 1, energie: 1, land: 1 }; // hoogte = tredes iso/ground.js (standaard uit 2026-12-11); routes-laag weg 2026-12-09, wandelpaden 2026-12-11 (gebruiker); ronde 7: tunnels (A), mijnerfgoed (B), energie = masten/zon + land = kruisen/hekken/kassen (C); bovenleiding/kappen volgen 'spoor'
 try { Object.assign(layerOn, JSON.parse(localStorage.getItem('h3d.layers') || '{}')); } catch {}
 // effecten aan/uit (menu's Sfeer/Stad in ui.js); elk iso-bestand leest H.fxOn(k) en luistert naar 'fx'
 // zuinig = geen effect maar een stand: gedeelde animatietik 10/s i.p.v. 20/s, water stil, geen contactschaduw (standaard uit)

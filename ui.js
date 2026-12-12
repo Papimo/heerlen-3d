@@ -432,12 +432,12 @@
   showOpen();
   setInterval(() => { if (state.openOnly) rebuildPins(); }, 60000); // tijd loopt door
   // ---------- Lagen aan/uit ----------
-  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', hoogte: 'Hoogtelijnen', gebouwen: '◆ Bekende gebouwen' };
-  const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', hoogte: '〰', mijn: '⛏', gebouwen: '◆' };
+  const LAYERS = { straten: 'Straatnamen', wijken: 'Wijken en stations', water: 'Water', spoor: 'Spoor', wegen: 'Wegen', bomen: 'Bossen', hoogte: 'Hoogtelijnen', tunnels: 'Tunnels', mijnerfgoed: 'Mijnerfgoed', energie: 'Hoogspanning en zonnepanelen', land: 'Kruisen, hekken en kassen', gebouwen: '◆ Bekende gebouwen' };
+  const LIC = { straten: '🏷', wijken: '🚉', water: '💧', spoor: '🛤', wegen: '🛣', bomen: '🌲', hoogte: '〰', mijn: '⛏', tunnels: '🚇', mijnerfgoed: '⛏', energie: '⚡', land: '✝', gebouwen: '◆' };
   // lagen per doel (suggestie 6): 3 schakelaars; losse lagen (incl. Mijnverleden) onder "Losse lagen". Onderweg zet ook bussen en treinen (fx verkeer) mee
   const DOEL = { verkennen: ['🧭', 'Verkennen', 'namen, wijken, stations en bekende gebouwen', ['straten', 'wijken', 'gebouwen'], []],
-    onderweg: ['🛣', 'Onderweg', 'wegen, spoor, bussen en treinen', ['wegen', 'spoor'], ['verkeer']],
-    natuur: ['🌲', 'Natuur', 'water en bossen', ['water', 'bomen'], []] };
+    onderweg: ['🛣', 'Onderweg', 'wegen, spoor, bussen en treinen', ['wegen', 'spoor', 'tunnels'], ['verkeer']],
+    natuur: ['🌲', 'Natuur', 'water, bossen en platteland', ['water', 'bomen', 'land'], []] };
   const layRow = k => `<label><span class="ic">${LIC[k] || ''}</span><span class="nm">${LAYERS[k].replace(/^◆ /, '')}</span><span class="cost"></span><input type="checkbox" class="sw" data-layer="${k}"${H3D.layerOn(k) ? ' checked' : ''}></label>`;
   const doelN = d => { const [, , , L, F] = DOEL[d]; return [L.filter(H3D.layerOn).length + F.filter(k => H3D.fxOn(k)).length, L.length + F.length]; };
   $('layers').innerHTML = Object.entries(DOEL).map(([d, [ic, n, t]]) => `<label title="${t}"><span class="ic">${ic}</span><span class="nm">${n}</span><span class="cost"></span><input type="checkbox" class="sw" data-doel="${d}"></label>`).join('')

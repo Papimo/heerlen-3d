@@ -1,5 +1,5 @@
 // iso/models.js — G eigen modellen (keuze design/8_modellen.html: Maquette · 1,3× hoger · bok + machinegebouw · glazen kap).
-// Glaspaleis, Pancratiuskerk en thermen-overkapping vervangen hun BAG-pand (op de BAG-plattegrond geplaatst); schachtbok op een verzonnen open plek.
+// Glaspaleis, Pancratiuskerk en thermen-overkapping vervangen hun BAG-pand (op de BAG-plattegrond geplaatst); schachtbok op Oranje-Nassau I (ronde 7 B; ?noschacht = oude verzonnen plek). Ronde 7 B onderaan: mijnmonumenten, terrils, Snowworld, station Valkenburg.
 // Modellen staan gewoon in de scène (schaduw, omlijning, A2-bakken); de schachtwielen draaien op de bewegende laag (H.addDynamic, 'post').
 (() => {
   const H = typeof H3D !== 'undefined' ? H3D : null; if (!H || !H.on) return;
@@ -182,7 +182,7 @@
     p.push(part(new THREE.CylinderGeometry(0.45, 0.45, 0.8, 8).rotateX(Math.PI / 2), P.steelD));
     const m = mesh(p); m.castShadow = false; return m;
   }
-  function schacht() {
+  function schacht(o = {}) {
     const p = [], H = 36, b0 = 4.2, b1 = 2.6, r = 0.3, bays = 6, cx = -6;
     const cor = y => { const s = b0 + (b1 - b0) * y / H; return [[cx + s, y, s], [cx - s, y, s], [cx - s, y, -s], [cx + s, y, -s]]; };
     for (let k = 0; k < 4; k++) p.push(rod(cor(0)[k], cor(H)[k], r * 1.3, P.steel));
@@ -200,6 +200,7 @@
       for (let t = 1; t < 4; t++) { const f = t / 4; p.push(rod([cx + b0 + (b1 - b0) * (1 - f), (H - 1) * (1 - f), s * b1], [cx + b1 + (fx - cx - b1) * f, (H - 1) * (1 - f), s * (b1 + 1.5 * f)], r * 0.7, P.steelD)); }
     }
     for (let t = 1; t < 4; t++) { const f = t / 4, x = cx + b1 + (fx - cx - b1) * f, y = (H - 1) * (1 - f); p.push(rod([x, y, -(b1 + 1.5 * f)], [x, y, b1 + 1.5 * f], r * 0.8, P.steelD)); }
+    if (o.toren) return { p, R, wy, cx, b1 }; // ronde 7 B: alleen toren + schoor + as (monument / spookbok)
     p.push(part(box(15, 9, 13), P.brick, { p: [cx, -3, 0] }), gable(15.6, 13.6, 3.2, P.brickR, { p: [cx, 6, 0] })); // schachtgebouw
     for (const s of [1, -1]) for (let k = -1; k <= 1; k++) p.push(part(box(1.6, 3, 0.3), P.win, { p: [cx + k * 4.5, 1.8, s * 6.55], glow: 0.6 }));
     const mx = cx + 26; // ophaalmachinegebouw + schoorsteen + kabels
@@ -349,10 +350,11 @@
     done();
   }
   function onTerrain() {
-    if (shaftDone || !H.areaInfo || !H.chunks.get(Math.floor(SPOT_S[0] / H.areaInfo.km) + '_' + Math.floor(SPOT_S[1] / H.areaInfo.km))?.dem) return;
+    const SP = bokSpot(); // ronde 7 B: echte plek Oranje-Nassau I (data/mijn.js); ?noschacht = oude verzonnen plek
+    if (shaftDone || !SP || !H.areaInfo || !H.chunks.get(Math.floor(SP[0] / H.areaInfo.km) + '_' + Math.floor(SP[1] / H.areaInfo.km))?.dem) return;
     shaftDone = true; start();
-    const sb = schacht(), base = H.heightAt(...SPOT_S) - 0.2, g = group(SPOT_S[0], SPOT_S[1], SHAFT_ANG, base); g.add(sb.body); root.add(g);
-    const gw = group(SPOT_S[0], SPOT_S[1], SHAFT_ANG, base); gw.add(...sb.wheels); wheels = sb.wheels;
+    const sb = schacht(), base = H.heightAt(...SP) - 0.2, g = group(SP[0], SP[1], SHAFT_ANG, base); g.add(sb.body); root.add(g);
+    const gw = group(SP[0], SP[1], SHAFT_ANG, base); gw.add(...sb.wheels); wheels = sb.wheels; BOK.push(g, gw); r7vis();
     if (H.addDynamic) { H.addDynamic(gw); H.animate(tick, 'wielen'); } else g.add(...sb.wheels);
     done();
   }
@@ -377,5 +379,202 @@
     for (const id0 of c.ids || []) { const id = pad(id0), g = MOD.get(id); if (!g) continue; root.remove(g); MOD.delete(id); todo.add(id); ch = true; } // terug op de lijst: bij herladen opnieuw bouwen + pand verbergen
     if (ch) done();
   });
+  // ================= ronde 7 B (design/36_ov-mijn.html): mijnmonumenten C · terrils B · station Valkenburg B =================
+  // Mijnmonumenten per soort op de plekken uit data/mijn.js shafts (bok op Oranje-Nassau I = de schachtbok hierboven, wiel, mijnlamp, gedenksteen + spookbok),
+  // terrils begroeid (overlay-raster 5 m binnen de OSM-ring, leisteen op steile plekken, bomen; per vak), Snowworld wit (grootste pand bij de Wilhelminaberg),
+  // station Valkenburg eigen model (mergel + toren) op het BAG-pand bij het stationspunt (data/spoor.js). Vlaggen ?noschacht ?noterril ?nokap.
+  // Lagen: 'mijnerfgoed' (bok, monumenten, terrils, Snowworld), 'spoor' (station). Werk in stukjes ≤4 ms (eigen werkrij R7Q).
+  const QS7 = new URLSearchParams(location.search), F7 = { schacht: !QS7.has('noschacht'), terril: !QS7.has('noterril'), kap: !QS7.has('nokap') };
+  const MJD = () => window.H3D_DATA?.mijn, SPD = () => window.H3D_DATA?.spoor;
+  const ONI = s => /^Schacht I{1,2}$/.test(s[2]);
+  function bokSpot() {
+    if (!F7.schacht) return SPOT_S;
+    const M = MJD(); if (!M || !H.areaInfo) return null;
+    const on = M.shafts.filter(ONI), O = H.areaInfo.origin; if (!on.length) return SPOT_S;
+    return [O[0] + on.reduce((s, q) => s + q[0], 0) / on.length, O[1] + on.reduce((s, q) => s + q[1], 0) / on.length];
+  }
+  const BOK = [], MJG = new THREE.Group(); MJG.name = 'mijnerfgoed'; root.add(MJG);
+  const isoOn = () => (H.getMode ? H.getMode() === 'iso' : true);
+  function r7vis() {
+    const m = H.layerOn ? H.layerOn('mijnerfgoed') : true;
+    for (const g of BOK) g.visible = m; MJG.visible = m && isoOn();
+    for (const t of TER.values()) t.g.visible = m && isoOn() && (!H.chunkDist || H.chunkDist(t.c) * (H.lens ? H.lens() : 1) < 5000);
+    if (SNOW?.id) H.hideBuilding(SNOW.id, m && isoOn());
+    if (VKS?.id) { const g = MOD.get(pad(VKS.id)), s = H.layerOn ? H.layerOn('spoor') : true; if (g) { g.visible = s && isoOn(); H.hideBuilding(VKS.id, s && isoOn()); } }
+  }
+  // werkrij: generators in stukjes van ±4 ms per beeld
+  const R7Q = []; let r7g = null, r7t = 0, ydl = 0;
+  const yDue = () => performance.now() > ydl, yGo = () => { ydl = performance.now() + 1.5; };
+  function r7run() {
+    r7t = 0; const end = performance.now() + 4;
+    while (performance.now() < end) { if (!r7g) { r7g = R7Q.shift(); if (!r7g) return; } yGo(); if (r7g.next().done) r7g = null; }
+    r7t = setTimeout(r7run, 16);
+  }
+  const r7push = g => { R7Q.push(g); if (!r7t) r7t = setTimeout(r7run, 0); };
+
+  // ---------- mijnmonumenten (soort per plek) ----------
+  let GHOST = null;
+  function ghostMat() {
+    if (GHOST) return GHOST;
+    GHOST = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.38, depthWrite: false });
+    { const L = H.gpuLib(); L.plain(GHOST, () => {}); }
+    return GHOST;
+  }
+  const MC = { beton: '#cbc6ba', lamp: '#3f4347', licht: '#f3d58a', steen: '#8e8a84', plaat: '#a8793c', voet: '#bdb6a8' };
+  function wielParts(R, y) {
+    const p = [part(new THREE.TorusGeometry(R, 0.24, 5, 16), P.steel, { p: [0, y, 0] })];
+    for (let k = 0; k < 4; k++) p.push(part(new THREE.BoxGeometry(2 * R, 0.18, 0.12), P.steelD, { p: [0, y, 0], r: [0, 0, k / 4 * Math.PI] }));
+    p.push(part(new THREE.CylinderGeometry(0.45, 0.45, 0.8, 8).rotateX(Math.PI / 2), P.steelD, { p: [0, y, 0] }));
+    return p;
+  }
+  const wielMonument = () => { const p = [part(box(4, 1.4, 3), P.brick), part(box(4.4, 0.25, 3.4), MC.beton, { p: [0, 1.4, 0] })]; for (const s of [-1, 1]) p.push(rod([s * 0.9, 1.6, 0], [0, 4.6, 0], 0.16, P.steelD)); return p.concat(wielParts(3, 4.6)); };
+  const lampMonument = () => [part(box(3, 1.2, 3), MC.beton), part(cyl(1.0, 1.2, 1.6, 10), MC.lamp, { p: [0, 1.2, 0] }), part(cyl(1.0, 1.0, 3.0, 10), MC.licht, { p: [0, 2.8, 0], glow: 1 }),
+    ...[0, 1, 2, 3].map(k => rod([Math.cos(k * 1.57) * 1.05, 2.8, Math.sin(k * 1.57) * 1.05], [Math.cos(k * 1.57) * 1.05, 5.8, Math.sin(k * 1.57) * 1.05], 0.12, MC.lamp)),
+    part(cyl(1.3, 0.5, 1.4, 10), MC.lamp, { p: [0, 5.8, 0] }), rod([0, 7.2, 0], [0, 8.2, 0], 0.12, MC.lamp)];
+  const steen = () => [part(box(1.4, 1.7, 0.6), MC.steen), part(box(0.9, 0.6, 0.05), MC.plaat, { p: [0, 0.8, 0.32] }), part(new THREE.CylinderGeometry(2.2, 2.2, 0.2, 16).translate(0, 0.1, 0), MC.voet)];
+  function soortB(s) { const [, , nm, k] = s; if (k === 2 || ONI(s)) return 'bok'; if (/lamp/i.test(nm)) return 'lamp'; if (k === 1) return 'wiel'; return 'steen'; }
+  const MONU = new Set(); // shafts-index al gebouwd
+  function monTry() {
+    const M = MJD(); if (!F7.schacht || !M || !H.areaInfo || !H.chunks) return;
+    const O = H.areaInfo.origin, km = H.areaInfo.km;
+    M.shafts.forEach((s, n) => {
+      if (MONU.has(n) || ONI(s)) return; // ON I = de draaiende schachtbok (onTerrain)
+      const X = O[0] + s[0], Y = O[1] + s[1]; if (!H.chunks.get(Math.floor(X / km) + '_' + Math.floor(Y / km))?.dem) return;
+      MONU.add(n); start();
+      const k = soortB(s), g = new THREE.Group(); g.position.set(s[0], H.heightAt(X, Y) - 0.2, -s[1]); g.rotation.y = 0.5 + n * 0.7;
+      if (k === 'bok') { const t = schacht({ toren: true }); g.add(mesh(t.p.concat(...[1, -1].map(z => wielParts(t.R, t.wy).map(q => { q.g.translate(t.cx, 0, z * (t.b1 + 0.6)); return q; }))))); g.scale.y = POP; }
+      else if (k === 'wiel') { const m = mesh(wielMonument()); m.scale.setScalar(1.6); g.add(m); }
+      else if (k === 'lamp') { const m = mesh(lampMonument()); m.scale.setScalar(1.6); g.add(m); }
+      else { const m = mesh(steen()); m.scale.setScalar(1.8); g.add(m); const gh = new THREE.Mesh(merge(schacht({ toren: true }).p), ghostMat()); gh.userData.noNrm = true; gh.scale.y = POP; g.add(gh); }
+      g.name = 'monument ' + s[2]; MJG.add(H.freeze ? H.freeze(g) : g); done();
+    });
+  }
+
+  // ---------- terrils B: begroeid + leisteen, bomen; overlay per vak (raster 5 m op RD-veelvouden → geen naden op de vakgrens) ----------
+  const TER = new Map(); let TMAT = null, TREES = null;
+  const hsh = (a, b) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
+  const inRing = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  let HEAPS = null;
+  function heaps() { // RD absoluut: { nm, P, bb, top }
+    if (HEAPS) return HEAPS; const M = MJD(); if (!M || !H.areaInfo) return null; const O = H.areaInfo.origin;
+    return HEAPS = M.heaps.map(([nm, f, tx, ty]) => { const P = []; for (let k = 0; k < f.length; k += 2) P.push([O[0] + f[k], O[1] + f[k + 1]]);
+      return { nm, P, bb: [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))], top: [O[0] + tx, O[1] + ty] }; });
+  }
+  function terMats() {
+    start(); if (TMAT) return; // start() = mats(): MODEL nodig voor de bomen
+    TMAT = H.celify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), 'terril');
+    const tree = (cone) => merge([part(cyl(0.18, 0.14, 1.6, 5), '#6b5440'), part(new THREE.ConeGeometry(1.5, 3.4, 6).translate(0, 3.1, 0), cone), part(new THREE.ConeGeometry(1.1, 2.4, 6).translate(0, 4.6, 0), cone)]);
+    TREES = [tree('#3f6a3a'), tree('#5a7f40'), tree('#6d8f45')];
+  }
+  function* terril(c) {
+    const HP = heaps(); if (!F7.terril || !HP || !c.dem) return;
+    const k0 = c.i + '_' + c.j; if (TER.has(k0) || c._terril) return;
+    const km = H.areaInfo.km, O = H.areaInfo.origin, X0 = c.i * km, Y0 = c.j * km, S = 5;
+    const hs = HP.filter(h => h.bb[2] > X0 && h.bb[0] < X0 + km && h.bb[3] > Y0 && h.bb[1] < Y0 + km); if (!hs.length) return;
+    c._terril = true; terMats();
+    const pos = [], col = [], trees = [[], [], []], CO = new THREE.Color(), CA = new THREE.Color(), CB = new THREE.Color();
+    for (const h of hs) {
+      const i0 = Math.floor(Math.max(X0, h.bb[0]) / S), i1 = Math.ceil(Math.min(X0 + km, h.bb[2]) / S), j0 = Math.floor(Math.max(Y0, h.bb[1]) / S), j1 = Math.ceil(Math.min(Y0 + km, h.bb[3]) / S);
+      for (let j = j0; j < j1; j++) {
+        for (let i = i0; i < i1; i++) {
+          const x = (i + 0.5) * S, y = (j + 0.5) * S; if (x < X0 || x >= X0 + km || y < Y0 || y >= Y0 + km || !inRing(x, y, h.P)) continue;
+          const xa = i * S, xb = xa + S, ya = j * S, yb = ya + S, e = 0.01; // hoeken net binnen het vak
+          const h00 = H.heightAt(Math.max(xa, X0 + e), Math.max(ya, Y0 + e)), h10 = H.heightAt(Math.min(xb, X0 + km - e), Math.max(ya, Y0 + e)), h01 = H.heightAt(Math.max(xa, X0 + e), Math.min(yb, Y0 + km - e)), h11 = H.heightAt(Math.min(xb, X0 + km - e), Math.min(yb, Y0 + km - e));
+          const sl = Math.hypot((h10 + h11 - h00 - h01) / 2, (h01 + h11 - h00 - h10) / 2) / S, nz = hsh(i % 4096 * 1.7, j % 4096 * 2.3), lei = sl > 0.75 && nz > 0.4;
+          if (lei) CO.copy(CA.set('#4d4d53')).lerp(CB.set('#5e5d63'), nz); else CO.copy(CA.set('#5f7d4e')).lerp(CB.set('#6e8c58'), nz);
+          const v = [[xa, h00, ya], [xb, h10, ya], [xa, h01, yb], [xb, h11, yb]];
+          for (const k of [0, 2, 1, 1, 2, 3]) { pos.push(v[k][0] - O[0], v[k][1] + 0.35, -(v[k][2] - O[1])); col.push(CO.r, CO.g, CO.b); }
+          if (!lei && nz > 0.35 && !((i + j) & 1)) { const tx = x + (hsh(i, j + 9) - 0.5) * 4, ty = y + (hsh(i + 5, j) - 0.5) * 4; trees[Math.floor(hsh(tx, ty) * 2.999)].push([tx, ty, 0.9 + hsh(j, i) * 0.9]); }
+        }
+        if (yDue()) { yield; yGo(); }
+      }
+    }
+    if (H.chunks.get(k0) !== c) { c._terril = false; return; } // intussen ontladen
+    const g = new THREE.Group(); g.name = 'terril ' + k0;
+    if (pos.length) {
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, TMAT); m.receiveShadow = true; g.add(m);
+    }
+    const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), V = new THREE.Vector3(), Sc = new THREE.Vector3();
+    trees.forEach((L, t) => {
+      if (!L.length) return; const im = new THREE.InstancedMesh(TREES[t], MODEL, L.length);
+      L.forEach(([x, y, s], k) => { q.setFromAxisAngle(UP, hsh(x, y) * 6.28); im.setMatrixAt(k, M4.compose(V.set(x - O[0], H.heightAt(x, y) - 0.2, -(y - O[1])), q, Sc.set(s, s, s))); });
+      im.computeBoundingSphere?.(); im.castShadow = im.receiveShadow = true; g.add(im);
+    });
+    if (!g.children.length) return;
+    start(); MJG.add(H.freeze ? H.freeze(g) : g); TER.set(k0, { c, g }); r7vis(); done();
+  }
+  H.on('unchunk', c => { const k0 = c.i + '_' + c.j; c._terril = false; const t = TER.get(k0); if (!t) return; TER.delete(k0); MJG.remove(t.g); for (const o of t.g.children) if (o.geometry !== TREES?.[0] && !TREES?.includes(o.geometry)) o.geometry.dispose(); done(); });
+
+  // ---------- Snowworld: grootste pand ≤ 900 m van de top van de Wilhelminaberg → wit (eigen kopie, BAG-pand verborgen) ----------
+  let SNOW = null; // { id, m }
+  function roofBB(c, b) { // omvang van pand b uit de dakdriehoeken (snel, zonder muren)
+    const I = c.mesh.geometry.index.array, Pp = c.mesh.geometry.attributes.position.array, r0 = c.bR[b], r1 = b + 1 < c.bR.length ? c.bR[b + 1] : c.nr;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let f = r0 * 3; f < r1 * 3; f++) { const v = I[f] * 3; x0 = Math.min(x0, Pp[v]); x1 = Math.max(x1, Pp[v]); z0 = Math.min(z0, Pp[v + 2]); z1 = Math.max(z1, Pp[v + 2]); }
+    return r1 > r0 ? [x0, x1, z0, z1] : null; // scène-coördinaten (x = oost, z = −noord, t.o.v. origin)
+  }
+  function* snowScan(c) {
+    if (SNOW || !c.mesh || !c.ids || !c.bR) return;
+    const wb = heaps()?.find(h => h.nm === 'Wilhelminaberg'); if (!wb) return;
+    const O = H.areaInfo.origin, tx = wb.top[0] - O[0], tz = -(wb.top[1] - O[1]);
+    let best = null;
+    for (let b = 0; b < c.ids.length; b++) {
+      const bb = roofBB(c, b); if (bb && Math.hypot((bb[0] + bb[1]) / 2 - tx, (bb[2] + bb[3]) / 2 - tz) < 900) { const e = Math.hypot(bb[1] - bb[0], bb[3] - bb[2]); if (e > 250 && (!best || e > best.e)) best = { b, e }; }
+      if (!(b & 63) && yDue()) { yield; yGo(); if (H.chunks.get(c.i + '_' + c.j) !== c) return; }
+    }
+    if (!best || SNOW) return;
+    const id = c.ids[best.b], Pp = c.mesh.geometry.attributes.position.array, pos = [];
+    for (const v of H.facesOf(c, best.b)) pos.push(Pp[v * 3], Pp[v * 3 + 1], Pp[v * 3 + 2]);
+    const n = pos.length / 3, geo = new THREE.BufferGeometry(), cl = new Float32Array(n * 3), w = new THREE.Color('#eef3f6');
+    for (let k = 0; k < n; k++) { cl[k * 3] = w.r; cl[k * 3 + 1] = w.g; cl[k * 3 + 2] = w.b; }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(cl, 3)); geo.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n), 1)); geo.computeBoundingSphere();
+    start(); const m = new THREE.Mesh(geo, MODEL); m.castShadow = m.receiveShadow = true; m.name = 'snowworld';
+    SNOW = { id, m }; MJG.add(m); r7vis(); done(); // blijft staan (verbergen geldt ook als het vak later opnieuw laadt)
+  }
+
+  // ---------- station Valkenburg B: mergel + leien zadeldak + toren met kantelen, op het BAG-pand bij het stationspunt ----------
+  const VC = { mergel: '#ead9a6', mergelL: '#f6ecce', lei: '#6a7682', win: '#3c3833' };
+  function valkModel(f) {
+    const w = f.w, l = f.l, p = [], Hh = 6.5;
+    p.push(part(box(w, Hh, l), VC.mergel), part(box(w + 0.15, 0.45, l + 0.15), VC.mergelL, { p: [0, 3.2, 0] }), gable(w + 0.6, l + 0.8, 3.6, VC.lei, { p: [0, Hh, 0] }));
+    for (const s of [1, -1]) for (let u = -w / 2 + 2.2; u <= w / 2 - 6; u += 3) {
+      p.push(part(box(1.1, 2.0, 0.2), VC.win, { p: [u, 0.9, s * (l / 2 + 0.02)], glow: 0.6 }), part(new THREE.ConeGeometry(0.62, 0.7, 4).rotateY(Math.PI / 4).scale(1, 1, 0.25), VC.win, { p: [u, 3.25, s * (l / 2 + 0.02)], glow: 0.6 }));
+      p.push(part(box(1.0, 1.4, 0.2), VC.win, { p: [u, 4.3, s * (l / 2 + 0.02)], glow: 0.6 }));
+    }
+    const tx = w / 2 - 2.6, tw = Math.min(5.2, l + 0.6);
+    p.push(part(box(tw, 12.5, tw), VC.mergel, { p: [tx, 0, 0] }), part(box(tw + 0.4, 0.5, tw + 0.4), VC.mergelL, { p: [tx, 12.0, 0] }));
+    for (let k = 0; k < 4; k++) for (const s of [-1, 0, 1]) { const a = k * Math.PI / 2, dx = Math.cos(a) * (tw / 2), dz = Math.sin(a) * (tw / 2), ex = -Math.sin(a) * s * tw / 3, ez = Math.cos(a) * s * tw / 3; p.push(part(box(0.7, 0.9, 0.7), VC.mergel, { p: [tx + dx + ex, 12.5, dz + ez] })); }
+    for (const s of [1, -1]) p.push(part(box(1.0, 2.4, 0.2), VC.win, { p: [tx, 8, s * (tw / 2 + 0.02)], glow: 0.6 }));
+    const g = group(f.cx, f.cy, f.ang, f.ground - 0.2); g.add(mesh(p)); return g;
+  }
+  let VKS = null; // { id } gevonden pand
+  function* vkScan(c) {
+    const S = SPD(); if (VKS || !F7.kap || !S || !c.mesh || !c.ids || !c.bR || !H.areaInfo) return;
+    const st = S.stations.find(s => s[0] === 'Valkenburg'); if (!st) return;
+    const km = H.areaInfo.km, O = H.areaInfo.origin, X = O[0] + st[1], Y = O[1] + st[2];
+    if (Math.floor(X / km) !== c.i || Math.floor(Y / km) !== c.j) return;
+    let best = null;
+    for (let b = 0; b < c.ids.length; b++) {
+      const bb = roofBB(c, b);
+      if (bb && (bb[1] - bb[0]) * (bb[3] - bb[2]) >= 80) { const d = Math.hypot((bb[0] + bb[1]) / 2 - st[1], (bb[2] + bb[3]) / 2 + st[2]); if (d < 40 && (!best || d < best.d)) best = { d, id: c.ids[b] }; }
+      if (!(b & 63) && yDue()) { yield; yGo(); if (H.chunks.get(c.i + '_' + c.j) !== c) return; }
+    }
+    if (!best || VKS) return;
+    VKS = { id: best.id }; const id = pad(best.id);
+    PANDEN[id] = f => valkModel(f); todo.add(id); onChunk(c); r7vis();
+  }
+
+  // ---------- aanhaken ----------
+  function nearTop(c) { const wb = heaps()?.find(h => h.nm === 'Wilhelminaberg'), km = H.areaInfo.km; return wb && Math.hypot((c.i + 0.5) * km - wb.top[0], (c.j + 0.5) * km - wb.top[1]) < 900 + km * 0.71; }
+  function r7chunk(c) { if (F7.terril) { r7push(terril(c)); if (!SNOW && nearTop(c)) r7push(snowScan(c)); } if (F7.kap && !VKS) r7push(vkScan(c)); }
+  function r7all() { // data/mijn.js en data/spoor.js laden ná deze module: alle vakken die er al zijn nakijken
+    onTerrain(); monTry();
+    if (H.chunks) for (const c of H.chunks.values()) if (c.mesh) r7chunk(c);
+  }
+  H.on('chunk', r7chunk); H.on('terrain', monTry); H.on('loaded', r7all); H.on('grown', () => { if (!shaftDone || (F7.schacht && !MONU.size)) r7all(); });
+  H.on('layer', k => { if (k === 'mijnerfgoed' || k === 'spoor') { r7vis(); done(); } });
+  H.on('mode', r7vis); H.on('detail', r7vis); H.on('lodpre', r7vis);
+  addEventListener('h3d-spoor', r7all);
   if (H.chunks) { for (const c of H.chunks.values()) onChunk(c); onTerrain(); mkTry(); } // module later geladen dan de eerste vakken
 })();

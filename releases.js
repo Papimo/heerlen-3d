@@ -1,6 +1,7 @@
 // Wat is er nieuw (klik op "Zuid-Limburg" linksboven, ui.js openReleases). Nieuwste bovenaan; gewone taal, geen techniek.
 // Bij elke release een regel erbij (skill release / wiki Status is de technische versie).
 window.H3D_RELEASES = [
+  ['0.29', '2026-12-12', 'De kaart is veel completer. Wegen: tunnels met mergel bogen, het ecoduct, pijlen en haaientanden op het wegdek, fietsstroken, drempels, overwegen, graften en volkstuinen. Spoor en mijnverleden: bovenleiding, perronkappen, stationsborden en klokken, een haltebord met vertrektijden, mijnmonumenten, begroeide terrils, Snowworld en het station van Valkenburg. Land: hoogspanningsmasten, zonneweides en zonnepanelen op daken, kassen, wegkruisen en kapelletjes, hekken om de weides en hoogstamboomgaarden.'],
   ['0.28.2', '2026-12-12', 'Minder haperen als je naar een nieuw stuk kaart schuift: wegen, groen, bomen en boerderijen worden nu in kleine stukjes opgebouwd in plaats van in één keer.'],
   ['0.28.1', '2026-12-11', 'Schuiven over de kaart gaat veel soepeler: de straatnamen en pins kostten bij elk beeld veel rekenwerk. Straatnamen hebben nu een scherpe witte rand in plaats van een zachte gloed.'],
   ['0.28', '2026-12-11', 'Veel vloeiender schuiven, zoomen en draaien: de kaart hergebruikt het vorige beeld als je schuift of zoomt, en gras en struiken worden per stuk kaart in één keer getekend.'],

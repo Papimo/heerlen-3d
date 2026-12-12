@@ -290,7 +290,9 @@
       if (d < bd) { bd = d; best = g; }
     }
     if (!best) return false;
-    H.clearSelection?.(); H.emit('pick', { type: 'halte', g: groups.indexOf(best), name: best.name, k: best.k, x: O[0] + best.x, y: O[1] + best.y });
+    const hit = { type: 'halte', g: groups.indexOf(best), name: best.name, k: best.k, x: O[0] + best.x, y: O[1] + best.y, wx: best.x, wy: best.h + (best.k ? 5 : 2.4), wz: -best.y };
+    if (H.halte?.show(hit)) return true; // ronde 7 B: haltebord boven de halte (iso/halte.js); klik op het bord = volledig vertrekbord
+    H.clearSelection?.(); H.emit('pick', hit);
     return true;
   };
   // vertrekken vanaf halte/station gi na 'now' (Date), max n, binnen 'span' s; tijden over middernacht heen (gisteren/morgen)
